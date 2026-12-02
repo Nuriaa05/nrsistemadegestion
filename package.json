@@ -1,0 +1,21 @@
+{
+  "name": "nr-sistema-de-gestion",
+  "version": "0.1.7",
+  "windowsInstallerVersion": "0.1.7",
+  "private": true,
+  "description": "Sistema de gestión independiente",
+  "engines": { "node": ">=24.15.0 <25" },
+  "scripts": {
+    "setup": "node scripts/core.mjs setup",
+    "db:init": "node scripts/core.mjs db:init",
+    "dev": "node scripts/core.mjs dev",
+    "start": "node scripts/core.mjs start",
+    "typecheck": "node scripts/core.mjs typecheck",
+    "lint": "node scripts/core.mjs lint",
+    "test": "node scripts/core.mjs test",
+    "build": "node scripts/core.mjs build",
+    "test:smoke": "node scripts/smoke.cjs",
+    "build:installer": "node scripts/windows/build-installer.mjs",
+    "test:installer": "node --test scripts/windows/runtime.test.cjs"
+  }
+}
