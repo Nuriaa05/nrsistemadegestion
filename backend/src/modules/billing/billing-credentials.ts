@@ -18,6 +18,7 @@ export type BillingProfile = {
   certificate: string;
   privateKey: string;
   ticket?: AccessTicket;
+  registryTicket?: AccessTicket;
 };
 export type BillingState = {
   environment: FiscalEnvironment;

@@ -10,7 +10,12 @@ import type { FiscalAttempt, FiscalDocument, Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { SalesService, type SaleResponse } from "../sales/sales.service";
-import { ArcaClient, type FiscalResult } from "./arca-client";
+import {
+  ARCA_REGISTRY_SERVICE,
+  ArcaClient,
+  ArcaSoapFault,
+  type FiscalResult,
+} from "./arca-client";
 import {
   BillingCredentials,
   validateCertificate,
@@ -20,6 +25,7 @@ import {
 import type {
   IssueCreditNoteDto,
   IssueInvoiceDto,
+  LookupFiscalRecipientDto,
   SaveBillingSettingsDto,
   SetAutomaticBillingDto,
 } from "./billing.dto";
@@ -197,6 +203,7 @@ export class BillingService {
           previous.automatic === true,
         issuer,
         ticket: retainTicket ? previous?.ticket : undefined,
+        registryTicket: retainTicket ? previous?.registryTicket : undefined,
       };
       state.environment = dto.environment;
       await this.credentials.write(state);
@@ -248,6 +255,61 @@ export class BillingService {
       const state = await this.credentials.read();
       const profile = await this.profile(state, state.environment);
       return this.getConditions(state.environment, profile);
+    });
+  }
+
+  lookupRecipient({ cuit: input, environment }: LookupFiscalRecipientDto) {
+    return this.serialize(async () => {
+      const cuit = input.trim().replaceAll("-", "");
+      if (!isTaxId(cuit))
+        throw new BadRequestException("Ingresá un CUIT válido.");
+
+      const state = await this.credentials.read();
+      this.assertReviewEnvironment(environment, state.environment);
+      const profile = state.profiles[environment];
+      if (!profile)
+        throw new ConflictException(
+          "Completá la configuración fiscal de este ambiente.",
+        );
+
+      let ticket = profile.registryTicket;
+      if (!ticket || !(Date.parse(ticket.expiresAt) > Date.now())) {
+        ticket = await this.contactArca(async () => {
+          try {
+            return await this.arca.login(
+              environment,
+              profile,
+              ARCA_REGISTRY_SERVICE,
+            );
+          } catch (error) {
+            if (
+              error instanceof ArcaSoapFault &&
+              /(?:^|:)coe\.notAuthorized$/.test(error.code)
+            ) {
+              throw new ConflictException(
+                "El certificado necesita autorización para Consulta a Padrón en este ambiente.",
+              );
+            }
+            throw error;
+          }
+        });
+        profile.registryTicket = ticket;
+        await this.credentials.write(state);
+      }
+      const registryTicket = ticket;
+      const recipient = await this.contactArca(() =>
+        this.arca.lookupRecipient(
+          environment,
+          profile.issuer.cuit,
+          registryTicket,
+          cuit,
+        ),
+      );
+      if (!recipient)
+        throw new NotFoundException(
+          "ARCA no devolvió una constancia para ese CUIT.",
+        );
+      return recipient;
     });
   }
 

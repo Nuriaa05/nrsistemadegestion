@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ import { formatARS } from "@/lib/formatters";
 const amount = (cents: number) => formatARS(cents / 100);
 const dateAr = (date: string) => date.split("-").reverse().join("/");
 const selectStyle = "h-9 rounded-md border bg-background px-2 text-sm";
+const cuitDigits = (value: string) => value.trim().replaceAll("-", "");
 
 function InvoiceReview({
   details,
@@ -38,11 +40,23 @@ function InvoiceReview({
   submit: (recipient: FiscalRecipient) => void;
 }) {
   const initial = previous?.snapshot.recipient;
-  const [condition, setCondition] = useState(initial?.vatCondition ?? 5);
+  const [condition, setCondition] = useState<number | null>(
+    initial?.vatCondition ?? 5,
+  );
   const [documentType, setDocumentType] = useState(initial?.documentType ?? 99);
+  const [documentNumber, setDocumentNumber] = useState(
+    initial?.documentNumber === "0" ? "" : (initial?.documentNumber ?? ""),
+  );
+  const [name, setName] = useState(
+    (initial?.documentType !== 99 ? initial?.name : undefined) ??
+      details.customerName ??
+      "",
+  );
+  const [address, setAddress] = useState(initial?.address ?? "");
+  const [lookedUpCuit, setLookedUpCuit] = useState<string | null>(null);
   const requiresId = details.requiresRecipientId;
   const type =
-    condition !== 5
+    condition !== null && condition !== 5
       ? 80
       : requiresId && documentType === 99
         ? 96
@@ -54,15 +68,53 @@ function InvoiceReview({
     retry: false,
   });
   const valid = conditions.data?.some(({ id }) => id === condition);
+  const lookup = useMutation({
+    mutationFn: (cuit: string) =>
+      billing.lookupRecipient(details.environment, cuit),
+    gcTime: 0,
+  });
+  const formBusy = busy || lookup.isPending;
+  const cuit = cuitDigits(documentNumber);
+  const canLookup = !formBusy && type === 80 && /^\d{11}$/.test(cuit);
+
+  function searchRecipient() {
+    if (!canLookup) return;
+    lookup.mutate(cuit, {
+      onSuccess: (recipient) => {
+        setLookedUpCuit(recipient.cuit);
+        setDocumentType(80);
+        setName(recipient.name);
+        setAddress(recipient.address ?? "");
+        setCondition(
+          conditions.data?.some(({ id }) => id === recipient.vatCondition)
+            ? recipient.vatCondition
+            : null,
+        );
+      },
+    });
+  }
+
+  function changeDocumentNumber(value: string) {
+    setDocumentNumber(value);
+    const changed = cuit !== cuitDigits(value);
+    if (changed && lookedUpCuit) {
+      setLookedUpCuit(null);
+      setName("");
+      setAddress("");
+      setCondition(null);
+    }
+    if (changed) lookup.reset();
+  }
+
   function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    if (formBusy || !valid || condition === null) return;
     submit({
       vatCondition: condition,
       documentType: type,
-      documentNumber: identified ? String(data.get("number") ?? "") : "0",
-      name: identified ? String(data.get("name") ?? "") : undefined,
-      address: identified ? String(data.get("address") ?? "") : undefined,
+      documentNumber: identified ? documentNumber : "0",
+      name: identified ? name : undefined,
+      address: identified ? address : undefined,
     });
   }
   return (
@@ -129,7 +181,7 @@ function InvoiceReview({
         </div>
       )}
       {conditions.data && (
-        <fieldset className="grid gap-3 sm:grid-cols-2" disabled={busy}>
+        <fieldset className="grid gap-3 sm:grid-cols-2" disabled={formBusy}>
           <div className="grid gap-2">
             <Label htmlFor="fiscal-recipient-condition">
               Condición frente al IVA
@@ -137,8 +189,12 @@ function InvoiceReview({
             <select
               id="fiscal-recipient-condition"
               className={selectStyle}
-              value={valid ? condition : ""}
-              onChange={(event) => setCondition(Number(event.target.value))}
+              value={valid ? (condition ?? "") : ""}
+              onChange={(event) =>
+                setCondition(
+                  event.target.value ? Number(event.target.value) : null,
+                )
+              }
               required
             >
               {!valid && <option value="">Seleccioná una condición</option>}
@@ -155,7 +211,16 @@ function InvoiceReview({
               id="fiscal-recipient-doc"
               className={selectStyle}
               value={type}
-              onChange={(event) => setDocumentType(Number(event.target.value))}
+              onChange={(event) => {
+                if (lookedUpCuit) {
+                  setLookedUpCuit(null);
+                  setName("");
+                  setAddress("");
+                  setDocumentNumber("");
+                }
+                lookup.reset();
+                setDocumentType(Number(event.target.value));
+              }}
               required
             >
               {condition === 5 && !requiresId && (
@@ -173,24 +238,57 @@ function InvoiceReview({
           </div>
           {identified && (
             <>
-              <div className="grid gap-2">
+              <div
+                className={
+                  type === 80 ? "grid gap-2 sm:col-span-2" : "grid gap-2"
+                }
+              >
                 <Label htmlFor="fiscal-recipient-number">
-                  Número de documento
+                  {type === 80 ? "CUIT" : "Número de documento"}
                 </Label>
-                <Input
-                  id="fiscal-recipient-number"
-                  name="number"
-                  inputMode="numeric"
-                  maxLength={16}
-                  required
-                  defaultValue={
-                    initial?.documentNumber !== "0"
-                      ? initial?.documentNumber
-                      : undefined
-                  }
-                />
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    id="fiscal-recipient-number"
+                    name="number"
+                    className="min-w-32 flex-1"
+                    inputMode="numeric"
+                    maxLength={16}
+                    required
+                    value={documentNumber}
+                    onChange={(event) =>
+                      changeDocumentNumber(event.target.value)
+                    }
+                  />
+                  {type === 80 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!canLookup}
+                      onClick={searchRecipient}
+                    >
+                      <Search aria-hidden="true" />
+                      {lookup.isPending ? "Buscando…" : "Buscar en ARCA"}
+                    </Button>
+                  )}
+                </div>
+                {type === 80 && lookup.error && (
+                  <p className="text-sm text-destructive" role="alert">
+                    {lookup.error.message} Podés continuar con la carga manual.
+                  </p>
+                )}
+                {type === 80 && lookup.data && (
+                  <p className="text-sm text-muted-foreground" role="status">
+                    Datos consultados en ARCA. Revisalos antes de emitir.
+                    {!lookup.data.address && " Completá el domicilio."}
+                    {!valid && " Seleccioná la condición frente al IVA."}
+                  </p>
+                )}
               </div>
-              <div className="grid gap-2">
+              <div
+                className={
+                  type === 80 ? "grid gap-2 sm:col-span-2" : "grid gap-2"
+                }
+              >
                 <Label htmlFor="fiscal-recipient-name">
                   Nombre o razón social
                 </Label>
@@ -199,11 +297,8 @@ function InvoiceReview({
                   name="name"
                   maxLength={150}
                   required
-                  defaultValue={
-                    initial?.documentType !== 99
-                      ? (initial?.name ?? details.customerName ?? "")
-                      : (details.customerName ?? "")
-                  }
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
                 />
               </div>
               <div className="grid gap-2 sm:col-span-2">
@@ -213,7 +308,8 @@ function InvoiceReview({
                   name="address"
                   maxLength={230}
                   required
-                  defaultValue={initial?.address}
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
                 />
               </div>
             </>
@@ -221,7 +317,7 @@ function InvoiceReview({
         </fieldset>
       )}
       <div className="flex justify-end">
-        <Button type="submit" disabled={busy || !valid}>
+        <Button type="submit" disabled={formBusy || !valid}>
           {busy ? "Enviando…" : "Emitir factura C"}
         </Button>
       </div>
@@ -391,7 +487,7 @@ export function SaleFiscalDialog({
               (!invoice || invoice.status === "rejected") &&
               !pending && (
                 <InvoiceReview
-                  key={invoice?.id ?? sale.id}
+                  key={`${details.environment}:${invoice?.id ?? sale.id}`}
                   details={details}
                   previous={invoice}
                   busy={action.isPending}

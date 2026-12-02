@@ -30,6 +30,8 @@ npm start
 6. Para una anulación total, abrí la venta facturada y emití la **nota de crédito C**. Después de su autorización, se aplica la anulación comercial. Si la nota quedó autorizada pero la venta todavía figura confirmada, usá **Completar anulación**.
 7. Usá **Producción** solo al tener listo el circuito de pruebas y los datos, el punto de venta y las credenciales de ese ambiente.
 
+Para completar los datos del receptor desde el padrón, elegí **CUIT** como tipo de documento en **Facturar**, ingresá el número y pulsá **Buscar en ARCA**. Revisá el nombre, el domicilio y la condición frente al IVA antes de emitir. La consulta requiere autorizar el certificado del ambiente para el servicio **Consulta a Padrón Constancia de Inscripción** (`ws_sr_constancia_inscripcion`). En Producción se autoriza desde el Administrador de Relaciones y en Homologación desde WSASS. [Catálogo de servicios de ARCA](https://www.arca.gob.ar/ws/documentacion/catalogo.asp)
+
 Los documentos fiscales y sus intentos se incluyen en los respaldos de la base. Las credenciales se guardan protegidas con DPAPI para el usuario de Windows que las cargó. Si se traslada la instalación a otro equipo o usuario, hay que volver a configurarlas. Conservá una copia de las credenciales en un lugar protegido.
 
 La numeración se verifica contra ARCA antes de cada emisión. Si una restauración deja la base atrasada respecto de ARCA, recuperá un respaldo que incluya los últimos comprobantes y verificá los intentos pendientes antes de continuar.

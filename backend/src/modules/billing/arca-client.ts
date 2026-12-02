@@ -21,15 +21,31 @@ const urls = {
   homologation: {
     login: "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
     billing: "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+    registry:
+      "https://awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA5",
   },
   production: {
     login: "https://wsaa.afip.gov.ar/ws/services/LoginCms",
     billing: "https://servicios1.afip.gov.ar/wsfev1/service.asmx",
+    registry: "https://aws.arca.gob.ar/sr-padron/webservices/personaServiceA5",
   },
 };
 
+export const ARCA_REGISTRY_SERVICE = "ws_sr_constancia_inscripcion";
+type ArcaService = "wsfe" | typeof ARCA_REGISTRY_SERVICE;
+export class ArcaSoapFault extends Error {
+  constructor(readonly code: string) {
+    super(
+      code
+        ? `ARCA devolvió un error de servicio (${code}).`
+        : "ARCA devolvió un error de servicio.",
+    );
+  }
+}
+
 const wsfeNamespace = "http://ar.gov.afip.dif.FEV1/";
 const wsaaNamespace = "http://wsaa.view.sua.dvadac.desein.afip.gov";
+const registryNamespace = "http://a5.soap.ws.server.puc.sr/";
 const maxSoapResponseLength = 1_000_000;
 const parser = new XMLParser({ removeNSPrefix: true, parseTagValue: false });
 const soapXml = (body: string) =>
@@ -52,6 +68,44 @@ function object(value: unknown): XmlNode {
     throw new Error("ARCA devolvió una respuesta incompleta.");
   }
   return value as XmlNode;
+}
+
+function optionalNode(value: unknown): XmlNode {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as XmlNode)
+    : {};
+}
+
+const xmlText = (value: unknown) =>
+  typeof value === "string" ? value.trim() : "";
+
+function registryVatCondition(person: XmlNode, details: XmlNode) {
+  if (details.estadoClave !== "ACTIVO" || person.errorConstancia) return null;
+
+  const general = optionalNode(person.datosRegimenGeneral);
+  const monotributo = optionalNode(person.datosMonotributo);
+  const activeTaxes = new Set(
+    [...list(general.impuesto), ...list(monotributo.impuesto)]
+      .map(optionalNode)
+      .filter((tax) => tax.estadoImpuesto === "AC")
+      .map((tax) => tax.idImpuesto),
+  );
+  const category = xmlText(
+    optionalNode(monotributo.categoriaMonotributo).descripcionCategoria,
+  );
+  const conditions = [
+    ...(!person.errorRegimenGeneral && activeTaxes.has("30") ? [1] : []),
+    ...(!person.errorRegimenGeneral && activeTaxes.has("32") ? [4] : []),
+    ...(!person.errorMonotributo &&
+    activeTaxes.has("20") &&
+    /^(?:CATEGOR[IÍ]A\s+)?[A-K](?:\s+(?:LOCACIONES|VENTA|PRESTACIONES|SERVICIOS)\b|$)/i.test(
+      category,
+    )
+      ? [6]
+      : []),
+  ];
+  if (activeTaxes.has("20") && !conditions.includes(6)) return null;
+  return conditions.length === 1 ? conditions[0] : null;
 }
 
 function messages(input: unknown, name: string): ArcaMessage[] {
@@ -145,23 +199,23 @@ async function soap(
   if (result.Fault) {
     const fault = object(result.Fault);
     const code = String(fault.faultcode || "");
-    if (/^[\w.:-]{1,80}$/.test(code))
-      throw new Error("ARCA devolvió un error de servicio (" + code + ").");
-    throw new Error("ARCA devolvió un error de servicio.");
+    throw new ArcaSoapFault(/^[\w.:-]{1,80}$/.test(code) ? code : "");
   }
   if (status < 200 || status >= 300)
     throw new Error("ARCA devolvió HTTP " + status + ".");
   return result;
 }
 
-function signedTicketRequest(profile: BillingProfile) {
+function signedTicketRequest(profile: BillingProfile, service: ArcaService) {
   const now = Date.now();
   const request =
     '<loginTicketRequest version="1.0"><header>' +
     tag("uniqueId", Math.floor(now / 1000)) +
     tag("generationTime", new Date(now - 120_000).toISOString()) +
     tag("expirationTime", new Date(now + 300_000).toISOString()) +
-    "</header><service>wsfe</service></loginTicketRequest>";
+    "</header>" +
+    tag("service", service) +
+    "</loginTicketRequest>";
   const certificate = forge.pki.certificateFromPem(profile.certificate);
   const cms = forge.pkcs7.createSignedData();
   cms.content = forge.util.createBuffer(request, "utf8");
@@ -222,8 +276,9 @@ export class ArcaClient {
   async login(
     environment: FiscalEnvironment,
     profile: BillingProfile,
+    service: ArcaService = "wsfe",
   ): Promise<AccessTicket> {
-    const signed = signedTicketRequest(profile);
+    const signed = signedTicketRequest(profile, service);
     const body = `<loginCms xmlns="${wsaaNamespace}">${tag("in0", signed)}</loginCms>`;
     const reply = await soap(urls[environment].login, "", body);
     const result = object(reply.loginCmsResponse).loginCmsReturn;
@@ -236,6 +291,57 @@ export class ArcaClient {
       throw new Error("ARCA no devolvió un ticket de acceso vigente.");
     }
     return { token, sign, expiresAt };
+  }
+
+  async lookupRecipient(
+    environment: FiscalEnvironment,
+    issuerCuit: string,
+    ticket: AccessTicket,
+    cuit: string,
+  ) {
+    const method = "getPersona_v2";
+    const request =
+      tag("token", ticket.token) +
+      tag("sign", ticket.sign) +
+      tag("cuitRepresentada", issuerCuit) +
+      tag("idPersona", cuit);
+    const response = await soap(
+      urls[environment].registry,
+      "",
+      `<a5:${method} xmlns:a5="${registryNamespace}">${request}</a5:${method}>`,
+    );
+    const person = object(object(response[method + "Response"]).personaReturn);
+    const details = optionalNode(person.datosGenerales);
+    if (person.errorConstancia && !details.idPersona) return null;
+    if (details.idPersona !== cuit)
+      throw new Error(
+        "ARCA devolvió datos que no coinciden con el CUIT consultado.",
+      );
+
+    const name =
+      xmlText(details.razonSocial) ||
+      [details.apellido, details.nombre].map(xmlText).filter(Boolean).join(" ");
+    if (!name) return null;
+
+    const domicile = optionalNode(details.domicilioFiscal);
+    const street = xmlText(domicile.direccion);
+    const postalCode = xmlText(domicile.codPostal);
+    const address = street
+      ? [
+          street,
+          xmlText(domicile.localidad),
+          xmlText(domicile.descripcionProvincia),
+          postalCode ? `CP ${postalCode}` : "",
+        ]
+          .filter(Boolean)
+          .join(", ")
+      : null;
+    return {
+      cuit,
+      name,
+      address,
+      vatCondition: registryVatCondition(person, details),
+    };
   }
 
   async #request(
@@ -279,7 +385,8 @@ export class ArcaClient {
         Number(point.Nro) === profile.issuer.pointOfSale &&
         point.Bloqueado === "N" &&
         (!point.FchBaja || point.FchBaja === "NULL") &&
-        (point.EmisionTipo === "CAE" || point.EmisionTipo === "CAE - Monotributo"),
+        (point.EmisionTipo === "CAE" ||
+          point.EmisionTipo === "CAE - Monotributo"),
     );
   }
 

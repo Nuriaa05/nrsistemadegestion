@@ -121,6 +121,13 @@ export const billing = {
     apiClient.get<{ id: number; name: string }[]>(
       "/billing/recipient-conditions",
     ),
+  lookupRecipient: (environment: FiscalEnvironment, cuit: string) =>
+    apiClient.post<{
+      cuit: string;
+      name: string;
+      address: string | null;
+      vatCondition: number | null;
+    }>("/billing/recipient-lookup", { environment, cuit }),
   issue: (
     id: string,
     operationId: string,

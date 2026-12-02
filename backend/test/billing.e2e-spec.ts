@@ -2,7 +2,7 @@ import { INestApplication, ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { AppModule } from "../src/app.module";
-import { ArcaClient } from "../src/modules/billing/arca-client";
+import { ArcaClient, ArcaSoapFault } from "../src/modules/billing/arca-client";
 import {
   BillingCredentials,
   type BillingState,
@@ -22,6 +22,8 @@ describe("Facturación C", () => {
     expiresAt: "2029-12-31",
   };
   const arca = {
+    login: jest.fn(),
+    lookupRecipient: jest.fn(),
     pointOfSaleEnabled: jest.fn(),
     latest: jest.fn(),
     issue: jest.fn(),
@@ -125,6 +127,86 @@ describe("Facturación C", () => {
     };
     return state.profiles.homologation;
   }
+
+  it("consulta el padrón con un ticket separado y sin emitir", async () => {
+    const profile = enableBilling();
+    const invoiceTicket = profile.ticket;
+    const registryTicket = {
+      token: "registry-token",
+      sign: "registry-signature",
+      expiresAt: "2099-01-01T00:00:00Z",
+    };
+    arca.login.mockResolvedValue(registryTicket);
+    arca.lookupRecipient.mockResolvedValue({
+      cuit: "30000000007",
+      name: "Comercio de prueba",
+      address: "Calle 1",
+      vatCondition: 1,
+    });
+    const lookup = () =>
+      request(app.getHttpServer())
+        .post("/api/billing/recipient-lookup")
+        .send({ cuit: "30-00000000-7", environment: "homologation" });
+
+    const response = await lookup()
+      .expect("Cache-Control", "no-store")
+      .expect(200);
+    await lookup().expect(200);
+    expect(response.body).toEqual({
+      cuit: "30000000007",
+      name: "Comercio de prueba",
+      address: "Calle 1",
+      vatCondition: 1,
+    });
+    expect(arca.login).toHaveBeenCalledTimes(1);
+    expect(arca.login).toHaveBeenCalledWith(
+      "homologation",
+      profile,
+      "ws_sr_constancia_inscripcion",
+    );
+    expect(arca.lookupRecipient).toHaveBeenCalledWith(
+      "homologation",
+      profile.issuer.cuit,
+      registryTicket,
+      "30000000007",
+    );
+    expect(profile.ticket).toEqual(invoiceTicket);
+    expect(arca.issue).not.toHaveBeenCalled();
+  });
+
+  it("rechaza CUIT inválido, cambio de ambiente y consultas desde otro sitio", async () => {
+    enableBilling();
+    const lookup = () =>
+      request(app.getHttpServer()).post("/api/billing/recipient-lookup");
+    await lookup()
+      .send({ cuit: "30000000008", environment: "homologation" })
+      .expect(400);
+    await lookup()
+      .send({ cuit: "30000000007", environment: "production" })
+      .expect(409);
+    await lookup()
+      .set("Origin", "https://otro-sitio.example")
+      .send({ cuit: "30000000007", environment: "homologation" })
+      .expect(403);
+    expect(arca.login).not.toHaveBeenCalled();
+    expect(arca.lookupRecipient).not.toHaveBeenCalled();
+  });
+
+  it("indica cuándo falta autorizar el servicio de padrón", async () => {
+    const profile = enableBilling();
+    arca.login.mockRejectedValue(new ArcaSoapFault("ns1:coe.notAuthorized"));
+
+    const result = await request(app.getHttpServer())
+      .post("/api/billing/recipient-lookup")
+      .send({ cuit: "30000000007", environment: "homologation" })
+      .expect(409);
+    expect(result.body.message).toContain(
+      "autorización para Consulta a Padrón",
+    );
+    expect(profile.registryTicket).toBeUndefined();
+    expect(arca.lookupRecipient).not.toHaveBeenCalled();
+    expect(arca.issue).not.toHaveBeenCalled();
+  });
 
   it("prueba la conexión de homologación consultando la serie de Factura C", async () => {
     enableBilling().enabled = false;

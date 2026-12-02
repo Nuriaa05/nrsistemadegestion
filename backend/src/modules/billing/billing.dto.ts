@@ -45,6 +45,11 @@ export class SetAutomaticBillingDto {
   @IsBoolean() automatic!: boolean;
 }
 
+export class LookupFiscalRecipientDto {
+  @IsIn(["homologation", "production"]) environment!: FiscalEnvironment;
+  @IsString() @MaxLength(16) cuit!: string;
+}
+
 class FiscalRecipientDto implements FiscalRecipient {
   @IsInt() @Min(1) @Max(99) vatCondition!: number;
   @IsIn([80, 86, 87, 96, 99]) documentType!: number;

@@ -14,6 +14,7 @@ import type { ServerResponse } from "node:http";
 import {
   IssueCreditNoteDto,
   IssueInvoiceDto,
+  LookupFiscalRecipientDto,
   SaveBillingSettingsDto,
   SetAutomaticBillingDto,
 } from "./billing.dto";
@@ -51,6 +52,13 @@ export class BillingController {
   @Get("recipient-conditions")
   recipientConditions() {
     return this.billing.recipientConditions();
+  }
+
+  @Post("recipient-lookup")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  lookupRecipient(@Body() dto: LookupFiscalRecipientDto) {
+    return this.billing.lookupRecipient(dto);
   }
 
   @Get("sales/:id")
