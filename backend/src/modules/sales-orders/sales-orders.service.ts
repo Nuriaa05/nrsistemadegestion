@@ -23,7 +23,7 @@ import type {
   QuoteSalesOrderDto,
 } from "./sales-orders.dto";
 
-const orderInclude = {
+export const orderInclude = {
   items: { orderBy: { productName: "asc" } },
   payments: { orderBy: { createdAt: "asc" } },
   sale: { select: { id: true, number: true, status: true } },
@@ -31,7 +31,7 @@ const orderInclude = {
 type Order = Prisma.SalesOrderGetPayload<{ include: typeof orderInclude }>;
 type PaymentKind = "OrderDeposit" | "OrderBalance" | "OrderRefund";
 
-function orderSummary(order: Order) {
+export function orderSummary(order: Order) {
   const deposit = order.payments.find((p) => p.kind === "OrderDeposit");
   const balance = order.payments.find((p) => p.kind === "OrderBalance");
   const refund = order.payments.find((p) => p.kind === "OrderRefund");

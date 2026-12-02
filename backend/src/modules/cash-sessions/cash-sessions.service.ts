@@ -68,8 +68,9 @@ function cashSummary(
 export class CashSessionsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(page: number) {
-    const skip = cashHistoryOffset(page);
+  async list(page: number | "all") {
+    const paginated = page !== "all";
+    const skip = paginated ? cashHistoryOffset(page) : undefined;
     return this.prisma.$transaction(async (tx) => {
       const active = await tx.cashSession.findFirst({
         where: { closedAt: null },
@@ -79,12 +80,14 @@ export class CashSessionsService {
         include: administrativeTransfer,
         orderBy: [{ closedAt: "desc" }, { id: "desc" }],
         skip,
-        take: HISTORY_PAGE_SIZE + 1,
+        take: paginated ? HISTORY_PAGE_SIZE + 1 : undefined,
       });
-      const orderTotals = await this.cashOrderTotals(tx, [
-        ...(active ? [active.id] : []),
-        ...history.map((session) => session.id),
-      ]);
+      const orderTotals = await this.cashOrderTotals(
+        tx,
+        paginated
+          ? [...(active ? [active.id] : []), ...history.map(({ id }) => id)]
+          : undefined,
+      );
       return {
         active: active
           ? cashSummary(
@@ -94,17 +97,18 @@ export class CashSessionsService {
               orderTotals.get(active.id),
             )
           : null,
-        history: history
-          .slice(0, HISTORY_PAGE_SIZE)
-          .map((session) =>
-            cashSummary(
-              session,
-              undefined,
-              undefined,
-              orderTotals.get(session.id),
-            ),
+        history: (paginated
+          ? history.slice(0, HISTORY_PAGE_SIZE)
+          : history
+        ).map((session) =>
+          cashSummary(
+            session,
+            undefined,
+            undefined,
+            orderTotals.get(session.id),
           ),
-        hasMore: history.length > HISTORY_PAGE_SIZE,
+        ),
+        hasMore: paginated && history.length > HISTORY_PAGE_SIZE,
       };
     });
   }
@@ -186,15 +190,18 @@ export class CashSessionsService {
     return sales.reduce((sum, sale) => sum + BigInt(sale.totalAmountCents), 0n);
   }
 
-  private async cashOrderTotals(tx: Prisma.TransactionClient, ids: string[]) {
-    if (!ids.length) return new Map<string, bigint>();
+  private async cashOrderTotals(tx: Prisma.TransactionClient, ids?: string[]) {
+    if (ids?.length === 0) return new Map<string, bigint>();
+    const sessionFilter = ids
+      ? Prisma.sql`AND "cashSessionId" IN (${Prisma.join(ids)})`
+      : Prisma.empty;
     const rows = await tx.$queryRaw<
       { cashSessionId: string; amount: bigint }[]
     >`
       SELECT "cashSessionId",
         SUM(CASE WHEN "kind" = 'OrderRefund' THEN -"amountCents" ELSE "amountCents" END) AS "amount"
       FROM "SalesOrderPayment"
-      WHERE "cashSessionId" IN (${Prisma.join(ids)})
+      WHERE "cashSessionId" IS NOT NULL ${sessionFilter}
       GROUP BY "cashSessionId"
     `;
     return new Map(rows.map((row) => [row.cashSessionId, BigInt(row.amount)]));

@@ -19,5 +19,6 @@ import { CashSessionsService } from "./cash-sessions.service";
     AdministrativeCashService,
     CashMovementsService,
   ],
+  exports: [CashSessionsService, CashMovementsService],
 })
 export class CashSessionsModule {}

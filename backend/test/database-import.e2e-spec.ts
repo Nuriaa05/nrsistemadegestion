@@ -164,6 +164,12 @@ describe("Database import", () => {
     expect(preview.body.counts).toMatchObject({
       priceLists: 1,
       priceListPrices: 0,
+      salesOrders: 0,
+      salesOrderItems: 0,
+      salesOrderPayments: 0,
+      cashSessions: 0,
+      administrativeCashMovements: 0,
+      fiscalDocuments: 0,
     });
     expect(readFileSync(oldPath)).toEqual(older);
     await request(app.getHttpServer())

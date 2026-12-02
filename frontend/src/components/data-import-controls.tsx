@@ -52,6 +52,12 @@ const countLabels: Record<keyof DatabaseImportPreview["counts"], string> = {
   inventoryAllocations: "Asignaciones de stock FIFO",
   priceListTiers: "Escalas de listas de precios",
   financialOperations: "Operaciones con protección contra duplicados",
+  salesOrders: "Órdenes de pedido",
+  salesOrderItems: "Productos de pedidos",
+  salesOrderPayments: "Pagos y devoluciones de pedidos",
+  cashSessions: "Aperturas de caja diaria",
+  administrativeCashMovements: "Movimientos de caja administrativa",
+  fiscalDocuments: "Comprobantes fiscales",
 };
 
 export function DataImportControls({
@@ -139,10 +145,9 @@ export function DataImportControls({
         id="data-import-description"
         className="mt-1 text-sm text-muted-foreground"
       >
-        Incluye catálogo, ventas, cobranzas, deudas con proveedores, stock por
-        origen y listas de precios. Conserva las fechas de entrega y los costos
-        históricos usados para calcular ganancias. Reemplaza los datos actuales
-        después de validar el respaldo.
+        Restaura los datos del sistema, incluidos pedidos, cajas y comprobantes
+        fiscales. El certificado y la clave de ARCA se configuran en
+        Facturación.
       </p>
       <input
         ref={fileInput}
@@ -190,7 +195,7 @@ export function DataImportControls({
             <AlertDialogDescription>
               {result
                 ? "La importación terminó. Se guardó una copia de los datos anteriores."
-                : "Se reemplazarán todos los datos actuales, incluidos clientes, cobranzas, proveedores, stock, listas de precios y configuración. Antes de importar se creará una copia de seguridad."}
+                : "Se reemplazarán los datos actuales con los del respaldo, incluidos los pedidos, las cajas y los comprobantes fiscales. Se creará una copia de seguridad antes del reemplazo."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {result ? (

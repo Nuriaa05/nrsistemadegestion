@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { APP_INTERCEPTOR } from "@nestjs/core";
 
 import { PrismaModule } from "../../prisma/prisma.module";
+import { CashSessionsModule } from "../cash-sessions/cash-sessions.module";
 import { BackupsController } from "./backups.controller";
 import { BackupsService } from "./backups.service";
 import { DailyBackupsService } from "./daily-backups.service";
@@ -12,7 +13,7 @@ import { DataExportsController } from "./data-exports.controller";
 import { DataExportsService } from "./data-exports.service";
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, CashSessionsModule],
   controllers: [
     BackupsController,
     DatabaseImportController,

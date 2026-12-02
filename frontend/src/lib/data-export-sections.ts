@@ -11,6 +11,52 @@ import { stockRepository } from "./repositories/stock-repository";
 
 export const additionalDataExportOptions = [
   {
+    id: "sales-orders",
+    label: "Órdenes de pedido",
+    filename: "ordenes-pedido",
+    description: "Estado, cliente, seña, saldo pendiente y venta asociada.",
+  },
+  {
+    id: "sales-order-items",
+    label: "Detalle de pedidos",
+    filename: "detalle-pedidos",
+    description: "Productos, cantidades y precios acordados de cada pedido.",
+  },
+  {
+    id: "sales-order-payments",
+    label: "Pagos y devoluciones de pedidos",
+    filename: "pagos-pedidos",
+    description: "Señas, saldos y devoluciones, con su medio de pago y caja.",
+  },
+  {
+    id: "cash-sessions",
+    label: "Caja diaria",
+    filename: "caja-diaria",
+    description:
+      "Aperturas y cierres con fondo de cambio, efectivo y transferencias.",
+  },
+  {
+    id: "administrative-cash",
+    label: "Caja administrativa",
+    filename: "caja-administrativa",
+    description:
+      "Transferencias recibidas desde caja diaria y egresos registrados.",
+  },
+  {
+    id: "cash-movements",
+    label: "Movimientos de caja",
+    filename: "movimientos-caja",
+    description:
+      "Historial de movimientos de ambas cajas, incluidas las señas en efectivo.",
+  },
+  {
+    id: "fiscal-documents",
+    label: "Facturas y notas de crédito ARCA",
+    filename: "comprobantes-arca",
+    description:
+      "Comprobantes fiscales con venta asociada, ambiente, estado y CAE.",
+  },
+  {
     id: "stock-summary",
     label: "Resumen de Stock",
     filename: "resumen-stock",

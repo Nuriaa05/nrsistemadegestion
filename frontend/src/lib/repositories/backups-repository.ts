@@ -45,6 +45,12 @@ export type DatabaseImportPreview = {
     inventoryAllocations?: number;
     priceListTiers?: number;
     financialOperations?: number;
+    salesOrders?: number;
+    salesOrderItems?: number;
+    salesOrderPayments?: number;
+    cashSessions?: number;
+    administrativeCashMovements?: number;
+    fiscalDocuments?: number;
   };
 };
 

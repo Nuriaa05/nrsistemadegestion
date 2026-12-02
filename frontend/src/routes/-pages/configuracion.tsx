@@ -1562,15 +1562,15 @@ export function ConfigPage() {
                   )}
                 </div>
               </SettingsRow>
+              <DataImportControls
+                backupDirectory={backupLocationQuery.data?.directory}
+              />
             </SettingsCard>
             <SettingsCard
               title="Exportar datos"
               description="Descargá una tabla CSV para Excel o Google Sheets."
             >
               <DataExportControls />
-              <DataImportControls
-                backupDirectory={backupLocationQuery.data?.directory}
-              />
             </SettingsCard>
           </section>
         </div>

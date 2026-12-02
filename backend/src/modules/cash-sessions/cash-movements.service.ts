@@ -41,8 +41,16 @@ function cashDateFilter(date?: string) {
 export class CashMovementsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list({ page = 0, kind, box, date }: ListCashMovementsDto) {
-    const offset = cashHistoryOffset(page);
+  async list({
+    page = 0,
+    kind,
+    box,
+    date,
+  }: Omit<ListCashMovementsDto, "page"> & { page?: number | "all" }) {
+    const paginated = page !== "all";
+    const pagination = paginated
+      ? Prisma.sql`LIMIT ${HISTORY_PAGE_SIZE + 1} OFFSET ${cashHistoryOffset(page)}`
+      : Prisma.empty;
     const dateFilter = cashDateFilter(date);
     const kindFilter = kind ? Prisma.sql`AND "kind" = ${kind}` : Prisma.empty;
     const cashFilter =
@@ -110,15 +118,17 @@ export class CashMovementsService {
       FROM movements
       WHERE "occurredAt" IS NOT NULL ${dateFilter} ${kindFilter} ${cashFilter}
       ORDER BY "occurredAt" DESC, "kind" DESC, "id" DESC
-      LIMIT ${HISTORY_PAGE_SIZE + 1} OFFSET ${offset}
+      ${pagination}
     `;
     return {
-      history: rows.slice(0, HISTORY_PAGE_SIZE).map((row) => ({
-        ...row,
-        occurredAt: new Date(Number(row.occurredAt)).toISOString(),
-        amountCents: safeAmount(BigInt(row.amountCents)),
-      })),
-      hasMore: rows.length > HISTORY_PAGE_SIZE,
+      history: (paginated ? rows.slice(0, HISTORY_PAGE_SIZE) : rows).map(
+        (row) => ({
+          ...row,
+          occurredAt: new Date(Number(row.occurredAt)).toISOString(),
+          amountCents: safeAmount(BigInt(row.amountCents)),
+        }),
+      ),
+      hasMore: paginated && rows.length > HISTORY_PAGE_SIZE,
     };
   }
 }

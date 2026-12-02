@@ -55,6 +55,12 @@ export type ImportCounts = {
   inventoryAllocations: number;
   priceListTiers: number;
   financialOperations: number;
+  salesOrders: number;
+  salesOrderItems: number;
+  salesOrderPayments: number;
+  cashSessions: number;
+  administrativeCashMovements: number;
+  fiscalDocuments: number;
 };
 
 export function getImportProjectPaths() {
@@ -280,6 +286,12 @@ export function validateImportData(
       inventoryAllocations: count("InventoryAllocation"),
       priceListTiers: count("PriceListTier"),
       financialOperations: count("FinancialOperation"),
+      salesOrders: count("SalesOrder"),
+      salesOrderItems: count("SalesOrderItem"),
+      salesOrderPayments: count("SalesOrderPayment"),
+      cashSessions: count("CashSession"),
+      administrativeCashMovements: count("AdministrativeCashMovement"),
+      fiscalDocuments: count("FiscalDocument"),
     };
   } finally {
     mirror.close();

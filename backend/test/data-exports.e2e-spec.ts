@@ -49,6 +49,7 @@ describe("complete financial exports and backup round trip", () => {
   let profitProductId: string;
   let profitSaleId: string;
   let pendingProfitSaleId: string;
+  let orderId: string;
   beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), "vape-export-import-"));
     db = await createSeededTestDatabase();
@@ -74,6 +75,7 @@ describe("complete financial exports and backup round trip", () => {
     await collectionFixtures();
     await purchaseAndCardFixtures();
     await profitFixtures();
+    await operationFixtures();
   });
   afterAll(async () => {
     await app?.close();
@@ -92,6 +94,13 @@ describe("complete financial exports and backup round trip", () => {
       "inventory-lots",
       "inventory-allocations",
       "sale-profits",
+      "sales-orders",
+      "sales-order-items",
+      "sales-order-payments",
+      "cash-sessions",
+      "administrative-cash",
+      "cash-movements",
+      "fiscal-documents",
     ]) {
       const response = await request(app.getHttpServer())
         .get(`/api/data-exports/${section}`)
@@ -102,6 +111,129 @@ describe("complete financial exports and backup round trip", () => {
     await request(app.getHttpServer())
       .get("/api/data-exports/financial-operations")
       .expect(404);
+  });
+
+  async function operationFixtures() {
+    const server = app.getHttpServer();
+    const customer = await db.prisma.customer.create({
+      data: { name: "Cliente con pedido", phone: "3624000000" },
+    });
+    const session = await request(server)
+      .post("/api/cash-sessions/open")
+      .send({ openingAmountCents: 1000 })
+      .expect(201);
+    const order = await request(server)
+      .post("/api/sales-orders")
+      .send({
+        operationId: "export-order",
+        customerId: customer.id,
+        items: [{ productId: profitProductId, qty: 1 }],
+        depositAmountCents: 5000,
+        paymentMethodId: "pm1",
+      })
+      .expect(201);
+    orderId = order.body.id;
+    await request(server)
+      .post(`/api/cash-sessions/${session.body.id}/close`)
+      .send({ countedAmountCents: 6000 })
+      .expect(200);
+    await request(server)
+      .post("/api/administrative-cash/expenses")
+      .send({
+        operationId: "63dfb31c-6f7b-4636-876e-8541d59efdce",
+        amountCents: 1250,
+        description: "Egreso de prueba",
+      })
+      .expect(201);
+    await db.prisma.administrativeCashMovement.createMany({
+      data: Array.from({ length: 15 }, (_, index) => ({
+        kind: "Expense",
+        description: `Egreso anterior ${index + 1}`,
+        amountCents: 1n,
+        createdAt: new Date("2026-01-01T12:00:00Z"),
+      })),
+    });
+
+    const sale = await db.prisma.sale.findUniqueOrThrow({
+      where: { id: profitSaleId },
+    });
+    const snapshot = JSON.stringify({
+      issuer: {
+        cuit: "30000000007",
+        name: "Emisor de prueba",
+        address: "Domicilio de prueba",
+        activityStart: "2020-01-01",
+        pointOfSale: 5,
+      },
+      recipient: { documentType: 99, documentNumber: "0" },
+      date: "2024-02-29",
+      totalAmountCents: sale.totalAmountCents,
+      lines: [],
+    });
+    await db.prisma.fiscalDocument.create({
+      data: {
+        saleId: sale.id,
+        environment: "production",
+        type: 11,
+        issuerCuit: "30000000007",
+        pointOfSale: 5,
+        number: 1,
+        status: "authorized",
+        snapshot,
+        cae: "12345678901234",
+        caeExpiresAt: "2024-03-10",
+        attempts: {
+          create: {
+            id: "export-fiscal-attempt",
+            number: 1,
+            snapshot,
+            outcome: "authorized",
+          },
+        },
+      },
+    });
+  }
+
+  it("exports order deposits, cash transfers and the fiscal document by sale", async () => {
+    const results = await Promise.all(
+      [
+        "sales-orders",
+        "sales-order-items",
+        "sales-order-payments",
+        "cash-sessions",
+        "administrative-cash",
+        "cash-movements",
+        "fiscal-documents",
+      ].map((section) =>
+        request(app.getHttpServer())
+          .get(`/api/data-exports/${section}`)
+          .expect(200),
+      ),
+    );
+    const [orders, items, payments, daily, administrative, movements, fiscal] =
+      results.map(({ body }) => body as Rows);
+    expect(cell(orders, "ID pedido")).toBe(orderId);
+    expect(cell(orders, "Seña ARS")).toBe(50);
+    expect(cell(items, "Cantidad")).toBe(1);
+    expect(cell(payments, "Importe ARS")).toBe(50);
+    expect(cell(daily, "Señas y saldos netos ARS")).toBe(50);
+    expect(cell(daily, "Transferido a caja administrativa ARS")).toBe(50);
+    expect(
+      administrative
+        .slice(1)
+        .map((_, index) => cell(administrative, "Importe ARS", index + 1)),
+    ).toEqual(expect.arrayContaining([-12.5, 50]));
+    expect(movements).toHaveLength(21);
+    expect(
+      movements
+        .slice(1)
+        .map((_, index) => cell(movements, "Movimiento", index + 1)),
+    ).toEqual(
+      expect.arrayContaining(["Seña de pedido", "Transferencia", "Egreso"]),
+    );
+    expect(cell(fiscal, "ID venta")).toBe(profitSaleId);
+    expect(cell(fiscal, "Número fiscal")).toBe("00005-00000001");
+    expect(cell(fiscal, "CAE")).toBe("12345678901234");
   });
 
   async function profitFixtures() {
@@ -524,13 +656,21 @@ describe("complete financial exports and backup round trip", () => {
       where: { productId: profitProductId },
       data: { unitCostAmountCents: 1 },
     });
+    await db.prisma.salesOrder.update({
+      where: { id: orderId },
+      data: { notes: "Cambio posterior al respaldo" },
+    });
+    await db.prisma.administrativeCashMovement.updateMany({
+      where: { description: "Egreso de prueba" },
+      data: { description: "Egreso editado después del respaldo" },
+    });
     const preview = await request(app.getHttpServer())
       .post("/api/backups/import/validate")
       .set("Content-Type", "application/vnd.sqlite3")
       .send(readFileSync(path))
       .expect(201);
     expect(preview.body.counts).toMatchObject({
-      customers: 2,
+      customers: 3,
       receivablePlans: 1,
       receivableInstallments: 1,
       collections: 101,
@@ -546,6 +686,12 @@ describe("complete financial exports and backup round trip", () => {
       purchaseItems: expect.any(Number),
       comboItems: expect.any(Number),
       financialOperations: expect.any(Number),
+      salesOrders: 1,
+      salesOrderItems: 1,
+      salesOrderPayments: 1,
+      cashSessions: 1,
+      administrativeCashMovements: 17,
+      fiscalDocuments: 1,
     });
     expect(
       (

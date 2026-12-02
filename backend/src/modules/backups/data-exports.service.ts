@@ -1,28 +1,68 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
+import {
+  CREDIT_NOTE_C,
+  displayFiscalNumber,
+  readSnapshot,
+} from "../billing/fiscal-document";
+import { safeAmount } from "../cash-sessions/cash-history";
+import { CashMovementsService } from "../cash-sessions/cash-movements.service";
+import { CashSessionsService } from "../cash-sessions/cash-sessions.service";
 import { getCostedSales } from "../reports/sales-profit";
+import {
+  orderInclude,
+  orderSummary,
+} from "../sales-orders/sales-orders.service";
 
 type CsvCell = string | number | boolean | null;
 type ExportRows = CsvCell[][];
 const pesos = (amount: number | null): number | null =>
   amount === null ? null : amount / 100;
 const calendarDate = (date: string) => date.split("-").reverse().join("/");
+const dateTimeFormatter = new Intl.DateTimeFormat("es-AR", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 const dateTime = (date: Date | null) =>
-  date === null
-    ? null
-    : new Intl.DateTimeFormat("es-AR", {
-        timeZone: "America/Argentina/Buenos_Aires",
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-      }).format(date);
+  date === null ? null : dateTimeFormatter.format(date);
+
+const orderStatuses: Record<string, string> = {
+  Reserved: "Reservado",
+  Completed: "Completado",
+  Cancelled: "Anulado",
+};
+const orderPayments: Record<string, string> = {
+  OrderDeposit: "Seña de pedido",
+  OrderBalance: "Saldo de pedido",
+  OrderRefund: "Devolución de seña",
+};
+const cashMovementLabels: Record<string, string> = {
+  ...orderPayments,
+  Opening: "Apertura",
+  CashSale: "Venta en efectivo",
+  Closing: "Cierre",
+  Transfer: "Transferencia",
+  Expense: "Egreso",
+};
+const fiscalStatuses: Record<string, string> = {
+  issuing: "En emisión",
+  pending: "Pendiente",
+  authorized: "Autorizado",
+  rejected: "Rechazado",
+};
 
 @Injectable()
 export class DataExportsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cashSessions: CashSessionsService,
+    private readonly cashMovements: CashMovementsService,
+  ) {}
 
   async rows(section: string): Promise<ExportRows> {
     switch (section) {
@@ -44,9 +84,286 @@ export class DataExportsService {
         return this.lots();
       case "inventory-allocations":
         return this.inventoryAllocations();
+      case "sales-orders":
+        return this.salesOrders();
+      case "sales-order-items":
+        return this.salesOrderItems();
+      case "sales-order-payments":
+        return this.salesOrderPayments();
+      case "cash-sessions":
+        return this.dailyCash();
+      case "administrative-cash":
+        return this.administrativeCash();
+      case "cash-movements":
+        return this.cashHistory();
+      case "fiscal-documents":
+        return this.fiscalDocuments();
       default:
         throw new NotFoundException("La sección de exportación no existe.");
     }
+  }
+
+  private async salesOrders(): Promise<ExportRows> {
+    const orders = await this.prisma.salesOrder.findMany({
+      include: orderInclude,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    return [
+      [
+        "ID pedido",
+        "Pedido",
+        "Fecha y hora",
+        "Cliente",
+        "Celular",
+        "Estado",
+        "Total ARS",
+        "Seña ARS",
+        "Saldo pendiente ARS",
+        "Seña devuelta ARS",
+        "Número de venta",
+        "Notas",
+        "Motivo de anulación",
+      ],
+      ...orders.map((row) => {
+        const order = orderSummary(row);
+        return [
+          order.id,
+          `PED-${order.number}`,
+          dateTime(order.createdAt),
+          order.customerName,
+          order.customerPhone,
+          orderStatuses[order.status] ?? order.status,
+          pesos(order.totalAmountCents),
+          pesos(order.depositAmountCents),
+          pesos(order.balanceAmountCents),
+          pesos(order.refundAmountCents),
+          order.sale?.number ?? null,
+          order.notes,
+          order.cancelReason,
+        ];
+      }),
+    ];
+  }
+
+  private async salesOrderItems(): Promise<ExportRows> {
+    const items = await this.prisma.salesOrderItem.findMany({
+      include: { order: { select: { number: true } } },
+      orderBy: [
+        { order: { createdAt: "desc" } },
+        { orderId: "desc" },
+        { id: "asc" },
+      ],
+    });
+    return [
+      [
+        "ID pedido",
+        "Pedido",
+        "ID producto",
+        "Producto",
+        "Código de barras",
+        "Cantidad",
+        "Precio unitario ARS",
+        "Subtotal ARS",
+      ],
+      ...items.map((item) => [
+        item.orderId,
+        `PED-${item.order.number}`,
+        item.productId,
+        item.productName,
+        item.barcode,
+        item.qty,
+        pesos(item.unitPriceAmountCents),
+        pesos(item.qty * item.unitPriceAmountCents),
+      ]),
+    ];
+  }
+
+  private async salesOrderPayments(): Promise<ExportRows> {
+    const payments = await this.prisma.salesOrderPayment.findMany({
+      include: { order: { select: { number: true } } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    return [
+      [
+        "ID pago",
+        "ID pedido",
+        "Pedido",
+        "Fecha y hora",
+        "Movimiento",
+        "Medio de pago",
+        "Importe ARS",
+        "ID caja diaria",
+      ],
+      ...payments.map((payment) => [
+        payment.id,
+        payment.orderId,
+        `PED-${payment.order.number}`,
+        dateTime(payment.createdAt),
+        orderPayments[payment.kind] ?? payment.kind,
+        payment.paymentMethodName,
+        pesos(
+          payment.kind === "OrderRefund"
+            ? -payment.amountCents
+            : payment.amountCents,
+        ),
+        payment.cashSessionId,
+      ]),
+    ];
+  }
+
+  private async dailyCash(): Promise<ExportRows> {
+    const { active, history } = await this.cashSessions.list("all");
+    const sessions = active ? [active, ...history] : history;
+    return [
+      [
+        "ID caja diaria",
+        "Apertura",
+        "Cierre",
+        "Estado",
+        "Fondo de cambio ARS",
+        "Ventas en efectivo ARS",
+        "Señas y saldos netos ARS",
+        "Esperado ARS",
+        "Contado ARS",
+        "Diferencia ARS",
+        "Transferido a caja administrativa ARS",
+        "Efectivo retenido ARS",
+        "Faltante de cambio ARS",
+      ],
+      ...sessions.map((session) => [
+        session.id,
+        dateTime(session.openedAt),
+        dateTime(session.closedAt),
+        session.closedAt ? "Cerrada" : "Abierta",
+        pesos(session.openingAmountCents),
+        pesos(session.cashSalesAmountCents),
+        pesos(session.cashOrderNetAmountCents),
+        pesos(session.expectedAmountCents),
+        pesos(session.countedAmountCents),
+        pesos(session.differenceAmountCents),
+        pesos(session.transferredAmountCents),
+        pesos(session.retainedAmountCents),
+        pesos(session.changeShortfallCents),
+      ]),
+    ];
+  }
+
+  private async administrativeCash(): Promise<ExportRows> {
+    const movements = await this.prisma.administrativeCashMovement.findMany({
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    return [
+      [
+        "ID movimiento",
+        "Fecha y hora",
+        "Movimiento",
+        "Concepto",
+        "Importe ARS",
+        "ID caja diaria",
+      ],
+      ...movements.map((movement) => [
+        movement.id,
+        dateTime(movement.createdAt),
+        cashMovementLabels[movement.kind] ?? movement.kind,
+        movement.description,
+        pesos(
+          safeAmount(
+            movement.kind === "Expense"
+              ? -movement.amountCents
+              : movement.amountCents,
+          ),
+        ),
+        movement.dailySessionId,
+      ]),
+    ];
+  }
+
+  private async cashHistory(): Promise<ExportRows> {
+    const { history } = await this.cashMovements.list({ page: "all" });
+    return [
+      [
+        "ID movimiento",
+        "Fecha y hora",
+        "Movimiento",
+        "Caja",
+        "Concepto",
+        "Importe ARS",
+        "Estado de venta",
+      ],
+      ...history.map((movement) => [
+        movement.id,
+        dateTime(new Date(movement.occurredAt)),
+        cashMovementLabels[movement.kind] ?? movement.kind,
+        movement.kind === "Transfer"
+          ? "Caja diaria → Caja administrativa"
+          : movement.kind === "Expense"
+            ? "Caja administrativa"
+            : "Caja diaria",
+        movement.description,
+        pesos(
+          movement.kind === "Expense" || movement.kind === "OrderRefund"
+            ? -movement.amountCents
+            : movement.amountCents,
+        ),
+        movement.saleStatus === "VoidedAfterClose"
+          ? "Anulada después del cierre"
+          : movement.saleStatus === "Voided"
+            ? "Anulada"
+            : null,
+      ]),
+    ];
+  }
+
+  private async fiscalDocuments(): Promise<ExportRows> {
+    const documents = await this.prisma.fiscalDocument.findMany({
+      include: {
+        sale: { select: { number: true } },
+        invoice: { select: { number: true, pointOfSale: true } },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    return [
+      [
+        "ID comprobante fiscal",
+        "ID venta",
+        "Número de venta",
+        "Ambiente",
+        "Tipo",
+        "Fecha fiscal",
+        "CUIT emisor",
+        "Punto de venta",
+        "Número fiscal",
+        "Estado",
+        "CAE",
+        "Vencimiento CAE",
+        "Total ARS",
+        "Factura asociada",
+        "Motivo de anulación",
+      ],
+      ...documents.map((document) => {
+        const snapshot = readSnapshot(document.snapshot);
+        const { invoice, number, pointOfSale } = document;
+        return [
+          document.id,
+          document.saleId,
+          document.sale.number,
+          document.environment === "production" ? "Producción" : "Homologación",
+          document.type === CREDIT_NOTE_C ? "Nota de crédito C" : "Factura C",
+          calendarDate(snapshot.date),
+          document.issuerCuit,
+          pointOfSale,
+          number === null ? null : displayFiscalNumber(pointOfSale, number),
+          fiscalStatuses[document.status] ?? document.status,
+          document.cae,
+          document.caeExpiresAt ? calendarDate(document.caeExpiresAt) : null,
+          pesos(snapshot.totalAmountCents),
+          invoice?.number != null
+            ? displayFiscalNumber(invoice.pointOfSale, invoice.number)
+            : null,
+          document.cancelReason,
+        ];
+      }),
+    ];
   }
 
   private async saleProfits(): Promise<ExportRows> {
