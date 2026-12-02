@@ -82,6 +82,14 @@ export class CashMovementsService {
           ${timestamp(Prisma.sql`"createdAt"`)}, "description", "amountCents", NULL
         FROM "AdministrativeCashMovement"
         UNION ALL
+        SELECT 'order-payment:' || payment."id", payment."kind",
+          ${timestamp(Prisma.sql`payment."createdAt"`)},
+          'Pedido PED-' || saleOrder."number" || ' · ' || payment."paymentMethodName",
+          payment."amountCents", NULL
+        FROM "SalesOrderPayment" payment
+        JOIN "SalesOrder" saleOrder ON saleOrder."id" = payment."orderId"
+        WHERE payment."cashSessionId" IS NOT NULL
+        UNION ALL
         SELECT 'sale:' || sale."id", 'CashSale', sale."sold", 'Venta ' || sale."number", sale."totalAmountCents",
           CASE
             WHEN sale."status" <> 'Anulada' THEN NULL

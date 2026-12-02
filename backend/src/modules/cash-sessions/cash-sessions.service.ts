@@ -22,9 +22,10 @@ function cashSummary(
   session: SessionWithTransfer,
   cashSales = session.cashSalesAmountCents ?? 0n,
   transfer = session.administrativeTransfer?.amountCents,
+  cashOrderNet = 0n,
 ) {
   const expectedAmountCents = safeAmount(
-    session.openingAmountCents + cashSales,
+    session.openingAmountCents + cashSales + cashOrderNet,
   );
   const countedAmountCents =
     session.countedAmountCents === null
@@ -47,6 +48,7 @@ function cashSummary(
     closedAt: session.closedAt,
     openingAmountCents,
     cashSalesAmountCents: safeAmount(cashSales),
+    cashOrderNetAmountCents: safeAmount(cashOrderNet),
     expectedAmountCents,
     countedAmountCents,
     differenceAmountCents:
@@ -79,16 +81,29 @@ export class CashSessionsService {
         skip,
         take: HISTORY_PAGE_SIZE + 1,
       });
+      const orderTotals = await this.cashOrderTotals(tx, [
+        ...(active ? [active.id] : []),
+        ...history.map((session) => session.id),
+      ]);
       return {
         active: active
           ? cashSummary(
               active,
               await this.cashSales(tx, active.openedAt, new Date()),
+              undefined,
+              orderTotals.get(active.id),
             )
           : null,
         history: history
           .slice(0, HISTORY_PAGE_SIZE)
-          .map((session) => cashSummary(session)),
+          .map((session) =>
+            cashSummary(
+              session,
+              undefined,
+              undefined,
+              orderTotals.get(session.id),
+            ),
+          ),
         hasMore: history.length > HISTORY_PAGE_SIZE,
       };
     });
@@ -130,15 +145,16 @@ export class CashSessionsService {
         include: administrativeTransfer,
       });
       if (!session) throw new NotFoundException("No se encontró la caja.");
+      const orderTotal = (await this.cashOrderTotals(tx, [id])).get(id);
       if (!changed.count) {
         if (session.countedAmountCents === counted)
-          return cashSummary(session);
+          return cashSummary(session, undefined, undefined, orderTotal);
         throw new ConflictException("La caja ya está cerrada.");
       }
       const cashSales = await this.cashSales(tx, session.openedAt, closedAt);
       const excess = counted - session.openingAmountCents;
       const transferred = excess > 0n ? excess : 0n;
-      const summary = cashSummary(session, cashSales, transferred);
+      const summary = cashSummary(session, cashSales, transferred, orderTotal);
       await tx.cashSession.update({
         where: { id },
         data: { cashSalesAmountCents: cashSales },
@@ -168,5 +184,19 @@ export class CashSessionsService {
       select: { totalAmountCents: true },
     });
     return sales.reduce((sum, sale) => sum + BigInt(sale.totalAmountCents), 0n);
+  }
+
+  private async cashOrderTotals(tx: Prisma.TransactionClient, ids: string[]) {
+    if (!ids.length) return new Map<string, bigint>();
+    const rows = await tx.$queryRaw<
+      { cashSessionId: string; amount: bigint }[]
+    >`
+      SELECT "cashSessionId",
+        SUM(CASE WHEN "kind" = 'OrderRefund' THEN -"amountCents" ELSE "amountCents" END) AS "amount"
+      FROM "SalesOrderPayment"
+      WHERE "cashSessionId" IN (${Prisma.join(ids)})
+      GROUP BY "cashSessionId"
+    `;
+    return new Map(rows.map((row) => [row.cashSessionId, BigInt(row.amount)]));
   }
 }

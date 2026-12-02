@@ -31,6 +31,9 @@ import { cn } from "@/lib/utils";
 const movementLabels: Record<CashMovementKind, string> = {
   Opening: "Apertura",
   CashSale: "Venta en efectivo",
+  OrderDeposit: "Seña de pedido",
+  OrderBalance: "Saldo de pedido",
+  OrderRefund: "Devolución de seña",
   Closing: "Cierre",
   Transfer: "Transferencia",
   Expense: "Egreso",
@@ -38,6 +41,9 @@ const movementLabels: Record<CashMovementKind, string> = {
 const movementBoxes: Record<CashMovementKind, string> = {
   Opening: "Caja diaria",
   CashSale: "Caja diaria",
+  OrderDeposit: "Caja diaria",
+  OrderBalance: "Caja diaria",
+  OrderRefund: "Caja diaria",
   Closing: "Caja diaria",
   Transfer: "Caja diaria → Caja administrativa",
   Expense: "Caja administrativa",
@@ -47,11 +53,14 @@ function signedAmount(movement: CashMovement, box: CashMovementBox | "all") {
   const amount = formatAmountCentsAsARS(movement.amountCents);
   if (
     movement.kind === "Expense" ||
+    movement.kind === "OrderRefund" ||
     (movement.kind === "Transfer" && box === "Daily")
   )
     return `−${amount}`;
   if (
     movement.kind === "CashSale" ||
+    movement.kind === "OrderDeposit" ||
+    movement.kind === "OrderBalance" ||
     (movement.kind === "Transfer" && box === "Administrative")
   )
     return `+${amount}`;

@@ -217,13 +217,21 @@ export function CajaDiariaPage() {
                     onSubmit={reviewClose}
                     className="space-y-4"
                   >
-                    <dl className="grid gap-3 sm:grid-cols-2">
+                    <dl className="grid gap-3 sm:grid-cols-3">
                       <div>
                         <dt className="text-sm text-muted-foreground">
                           Ventas en efectivo
                         </dt>
                         <dd className="mt-1 font-medium tabular-nums">
                           {amount(active.cashSalesAmountCents)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-sm text-muted-foreground">
+                          Pedidos en efectivo
+                        </dt>
+                        <dd className="mt-1 font-medium tabular-nums">
+                          {amount(active.cashOrderNetAmountCents)}
                         </dd>
                       </div>
                       <div>
@@ -323,6 +331,12 @@ export function CajaDiariaPage() {
                       scope="col"
                       className="px-3 py-2 text-right font-medium"
                     >
+                      Pedidos en efectivo
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-3 py-2 text-right font-medium"
+                    >
                       Esperado
                     </th>
                     <th
@@ -361,6 +375,9 @@ export function CajaDiariaPage() {
                         {amount(active.cashSalesAmountCents)}
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums">
+                        {amount(active.cashOrderNetAmountCents)}
+                      </td>
+                      <td className="px-3 py-3 text-right tabular-nums">
                         {amount(active.expectedAmountCents)}
                       </td>
                       <td className="px-3 py-3 text-right text-muted-foreground">
@@ -391,6 +408,9 @@ export function CajaDiariaPage() {
                         {amount(session.cashSalesAmountCents)}
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums">
+                        {amount(session.cashOrderNetAmountCents)}
+                      </td>
+                      <td className="px-3 py-3 text-right tabular-nums">
                         {amount(session.expectedAmountCents)}
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums">
@@ -419,7 +439,7 @@ export function CajaDiariaPage() {
                   {history.length === 0 && !(page === 0 && active) && (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={9}
                         className="px-3 py-8 text-center text-muted-foreground"
                       >
                         Todavía no hay registros de caja.

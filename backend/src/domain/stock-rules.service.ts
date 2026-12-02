@@ -52,43 +52,48 @@ export class StockRulesService {
       return new Map();
     }
 
-    const [groupedProductItems, groupedComboComponents] = await Promise.all([
-      client.saleItem.groupBy({
-        by: ["productId"],
-        where: {
-          productId: { in: productIds },
-          itemType: "Product",
-          sale: {
-            status: "Confirmada",
-            deliveryStatus: "Pendiente",
-          },
-        },
-        _sum: {
-          qty: true,
-        },
-      }),
-      client.saleItemComponent.groupBy({
-        by: ["productId"],
-        where: {
-          productId: { in: productIds },
-          saleItem: {
+    const [groupedProductItems, groupedComboComponents, reservedOrders] =
+      await Promise.all([
+        client.saleItem.groupBy({
+          by: ["productId"],
+          where: {
+            productId: { in: productIds },
+            itemType: "Product",
             sale: {
               status: "Confirmada",
               deliveryStatus: "Pendiente",
             },
           },
-        },
-        _sum: {
-          totalQty: true,
-        },
-      }),
-    ]);
+          _sum: {
+            qty: true,
+          },
+        }),
+        client.saleItemComponent.groupBy({
+          by: ["productId"],
+          where: {
+            productId: { in: productIds },
+            saleItem: {
+              sale: {
+                status: "Confirmada",
+                deliveryStatus: "Pendiente",
+              },
+            },
+          },
+          _sum: {
+            totalQty: true,
+          },
+        }),
+        this.getOrderReservations(productIds, client),
+      ]);
 
-    const reservedByProduct = new Map<string, number>();
+    const reservedByProduct = new Map(reservedOrders);
 
     for (const item of groupedProductItems) {
       if (!item.productId) continue;
-      reservedByProduct.set(item.productId, item._sum.qty ?? 0);
+      reservedByProduct.set(
+        item.productId,
+        (reservedByProduct.get(item.productId) ?? 0) + (item._sum.qty ?? 0),
+      );
     }
 
     for (const component of groupedComboComponents) {
@@ -100,6 +105,15 @@ export class StockRulesService {
     }
 
     return reservedByProduct;
+  }
+
+  async getOrderReservations(productIds: string[], client: StockRulesClient) {
+    const rows = await client.salesOrderItem.groupBy({
+      by: ["productId"],
+      where: { productId: { in: productIds }, order: { status: "Reserved" } },
+      _sum: { qty: true },
+    });
+    return new Map(rows.map((row) => [row.productId, row._sum.qty ?? 0]));
   }
 
   async getStockForProducts(

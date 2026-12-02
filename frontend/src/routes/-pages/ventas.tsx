@@ -1,6 +1,6 @@
 import { pricingContextLabel } from "@/lib/price-lists";
 import { Card, CardHeader, CardToolbar } from "@/components/ui/card";
-import { useSearch } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import {
   useInfiniteQuery,
   useMutation,
@@ -296,7 +296,15 @@ export function VentasPage() {
   };
 
   return (
-    <AppShell title="Ventas" subtitle="Historial operativo de ventas">
+    <AppShell
+      title="Ventas"
+      subtitle="Historial operativo de ventas"
+      actions={
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/ventas/pedidos">Pedidos</Link>
+        </Button>
+      }
+    >
       {(salesQuery.isLoading || settingsQuery.isLoading) && (
         <Card className="app-card-body text-sm text-muted-foreground">
           Cargando ventas...

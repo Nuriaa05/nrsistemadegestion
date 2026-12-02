@@ -24,6 +24,7 @@ export type CashSession = {
   closedAt: string | null;
   openingAmountCents: number;
   cashSalesAmountCents: number;
+  cashOrderNetAmountCents: number;
   expectedAmountCents: number;
   countedAmountCents: number | null;
   differenceAmountCents: number | null;
@@ -86,6 +87,9 @@ export const cashSessions = {
 export type CashMovementKind =
   | "Opening"
   | "CashSale"
+  | "OrderDeposit"
+  | "OrderBalance"
+  | "OrderRefund"
   | "Closing"
   | "Transfer"
   | "Expense";

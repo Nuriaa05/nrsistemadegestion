@@ -18,6 +18,9 @@ export class CloseCashSessionDto {
 const movementKinds = [
   "Opening",
   "CashSale",
+  "OrderDeposit",
+  "OrderBalance",
+  "OrderRefund",
   "Closing",
   "Transfer",
   "Expense",

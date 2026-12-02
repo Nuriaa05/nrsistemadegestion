@@ -1,0 +1,101 @@
+import { Type } from "class-transformer";
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from "class-validator";
+
+class OrderItemDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  productId!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  qty!: number;
+}
+
+export class QuoteSalesOrderDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  customerId!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => OrderItemDto)
+  items!: OrderItemDto[];
+}
+
+export class CreateSalesOrderDto extends QuoteSalesOrderDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  operationId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  paymentMethodId!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  depositAmountCents!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  expectedPricingFingerprint?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}
+
+export class OrderPaymentDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  paymentMethodId?: string;
+}
+
+export class CancelSalesOrderDto {
+  @IsString()
+  @MaxLength(500)
+  reason!: string;
+}
+
+const statuses = ["Reserved", "Completed", "Cancelled"] as const;
+
+export class ListSalesOrdersDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  page?: number;
+
+  @IsOptional()
+  @IsIn(statuses)
+  status?: (typeof statuses)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  search?: string;
+}

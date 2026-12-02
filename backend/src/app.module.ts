@@ -15,6 +15,7 @@ import { ProductsModule } from "./modules/products/products.module";
 import { PurchasesModule } from "./modules/purchases/purchases.module";
 import { ReportsModule } from "./modules/reports/reports.module";
 import { PriceListsModule } from "./modules/price-lists/price-lists.module";
+import { SalesOrdersModule } from "./modules/sales-orders/sales-orders.module";
 import { SalesModule } from "./modules/sales/sales.module";
 import { SalesController } from "./modules/sales/sales.controller";
 import { SettingsModule } from "./modules/settings/settings.module";
@@ -44,6 +45,7 @@ import { StartupChecksService } from "./startup-checks.service";
     PurchasesModule,
     ReportsModule,
     SalesModule,
+    SalesOrdersModule,
     PriceListsModule,
     SuppliersModule,
     SupplierPayablesModule,

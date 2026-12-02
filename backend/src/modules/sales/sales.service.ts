@@ -404,6 +404,44 @@ export class SalesService {
     });
   }
 
+  async deliverOrder(
+    tx: Prisma.TransactionClient,
+    order: Prisma.SalesOrderGetPayload<{ include: { items: true } }>,
+    paymentMethodId: string | null,
+    paymentMethodName: string,
+  ): Promise<SaleResponse> {
+    await this.assertAvailableStock(tx, order.items, { allowNegativeStock: false });
+    const sale = await tx.sale.create({
+      data: {
+        number: await this.receiptNumberService.nextSaleNumber(tx),
+        date: new Date(),
+        status: "Confirmada",
+        deliveryStatus: "Entregado",
+        customerId: order.customerId,
+        customerName: order.customerName,
+        customerPhone: order.customerPhone,
+        paymentMethodId,
+        paymentMethodName,
+        subtotalAmountCents: order.totalAmountCents,
+        totalAmountCents: order.totalAmountCents,
+        pricingSnapshot: order.pricingSnapshot,
+        items: {
+          create: order.items.map((item) => ({
+            productId: item.productId,
+            productName: item.productName,
+            barcode: item.barcode,
+            qty: item.qty,
+            unitPriceAmountCents: item.unitPriceAmountCents,
+            lineTotalAmountCents: item.qty * item.unitPriceAmountCents,
+          })),
+        },
+      },
+      include: saleInclude,
+    });
+    await this.applyDeliveredStock(tx, sale.id, order.items);
+    return this.serializeSale(sale);
+  }
+
   async cancel(id: string, dto: CancelSaleDto): Promise<SaleResponse> {
     return this.cancelSale(id, dto);
   }
@@ -875,13 +913,11 @@ export class SalesService {
     requirements: StockRequirement[],
     options: { allowNegativeStock: boolean },
   ): Promise<void> {
-    if (options.allowNegativeStock) {
-      return;
-    }
-
     const productIds = requirements.map((item) => item.productId);
     const [reservedByProduct, products] = await Promise.all([
-      this.stockRulesService.getReservedStockByProductIds(productIds, tx),
+      options.allowNegativeStock
+        ? this.stockRulesService.getOrderReservations(productIds, tx)
+        : this.stockRulesService.getReservedStockByProductIds(productIds, tx),
       tx.product.findMany({
         where: { id: { in: productIds } },
         select: { id: true, physicalStock: true },
@@ -898,6 +934,7 @@ export class SalesService {
       }
 
       const reservedStock = reservedByProduct.get(requirement.productId) ?? 0;
+      if (options.allowNegativeStock && reservedStock === 0) continue;
       const availableStock = physicalStock - reservedStock;
 
       if (requirement.qty > availableStock) {

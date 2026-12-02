@@ -1,0 +1,70 @@
+import { apiClient, getApiBaseUrl } from "@/lib/api-client";
+
+export type OrderStatus = "Reserved" | "Completed" | "Cancelled";
+type OrderItem = { productId: string; qty: number };
+type PricedItem = OrderItem & {
+  productName: string;
+  unitPriceAmountCents: number;
+};
+type OrderCart = { customerId: string; items: OrderItem[] };
+
+export type SalesOrder = {
+  id: string;
+  number: string;
+  status: OrderStatus;
+  createdAt: string;
+  customerName: string;
+  customerPhone: string;
+  totalAmountCents: number;
+  depositAmountCents: number;
+  depositPaymentMethod: string;
+  balanceAmountCents: number;
+  balancePaymentMethod: string | null;
+  refundAmountCents: number;
+  refundPaymentMethod: string | null;
+  notes: string;
+  cancelReason: string | null;
+  items: PricedItem[];
+  sale: { id: string; number: string; status: string } | null;
+};
+
+export const salesOrders = {
+  list: (query: { page: number; status?: OrderStatus; search?: string }) =>
+    apiClient.get<{ items: SalesOrder[]; hasMore: boolean }>(
+      "/sales-orders",
+      query,
+    ),
+  quote: (cart: OrderCart) =>
+    apiClient.post<{
+      items: PricedItem[];
+      totalAmountCents: number;
+      fingerprint: string;
+    }>("/sales-orders/quote", cart),
+  create: (
+    payload: OrderCart & {
+      operationId: string;
+      expectedPricingFingerprint: string;
+      depositAmountCents: number;
+      paymentMethodId: string;
+      notes: string;
+    },
+  ) => apiClient.post<SalesOrder>("/sales-orders", payload),
+  complete: (id: string, paymentMethodId?: string) =>
+    apiClient.post<
+      SalesOrder & {
+        automaticBilling?: "skipped" | "rejected" | "authorized" | "pending";
+      }
+    >(`/sales-orders/${encodeURIComponent(id)}/complete`, { paymentMethodId }),
+  cancel: (id: string, reason: string) =>
+    apiClient.post<SalesOrder>(
+      `/sales-orders/${encodeURIComponent(id)}/cancel`,
+      { reason },
+    ),
+  refund: (id: string, paymentMethodId: string) =>
+    apiClient.post<SalesOrder>(
+      `/sales-orders/${encodeURIComponent(id)}/refund`,
+      { paymentMethodId },
+    ),
+  receiptUrl: (id: string) =>
+    `${getApiBaseUrl()}/sales-orders/${encodeURIComponent(id)}/receipt`,
+};

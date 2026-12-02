@@ -82,6 +82,7 @@ model Product {
   purchaseItems    PurchaseItem[]
   stockMovements   StockMovement[]
   inventoryLots    InventoryLot[]
+  orderItems       SalesOrderItem[]
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
@@ -157,6 +158,7 @@ model Sale {
   coupon                  Coupon?          @relation(fields: [couponId], references: [id], onDelete: Restrict)
   items                   SaleItem[]
   fiscalDocuments         FiscalDocument[]
+  salesOrder              SalesOrder?
   createdAt               DateTime         @default(now())
   updatedAt               DateTime         @updatedAt
 
@@ -175,6 +177,7 @@ model CashSession {
   cashSalesAmountCents BigInt?
   countedAmountCents   BigInt?
   administrativeTransfer AdministrativeCashMovement?
+  orderPayments          SalesOrderPayment[]
 
   @@index([closedAt, id])
 }
@@ -189,6 +192,60 @@ model AdministrativeCashMovement {
   dailySession   CashSession? @relation(fields: [dailySessionId], references: [id], onDelete: Restrict)
 
   @@index([createdAt, id])
+}
+
+model SalesOrder {
+  id                String              @id @default(cuid())
+  number            String              @unique
+  operationId       String              @unique
+  operationPayload  String
+  customerId        String?
+  customerName      String
+  customerPhone     String
+  status            String              @default("Reserved")
+  totalAmountCents  Int
+  pricingSnapshot   String
+  notes             String              @default("")
+  cancelReason      String?
+  saleId            String?             @unique
+  createdAt         DateTime            @default(now())
+  customer          Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  sale              Sale?               @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  items             SalesOrderItem[]
+  payments          SalesOrderPayment[]
+
+  @@index([status, createdAt])
+}
+
+model SalesOrderItem {
+  id                   String     @id @default(cuid())
+  orderId              String
+  productId            String
+  productName          String
+  barcode              String
+  qty                  Int
+  unitPriceAmountCents Int
+  order                SalesOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product              Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, productId])
+  @@index([productId])
+}
+
+model SalesOrderPayment {
+  id                String       @id @default(cuid())
+  orderId           String
+  kind              String
+  amountCents       Int
+  paymentMethodId   String
+  paymentMethodName String
+  cashSessionId     String?
+  createdAt         DateTime     @default(now())
+  order             SalesOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  cashSession       CashSession? @relation(fields: [cashSessionId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, kind])
+  @@index([cashSessionId, createdAt])
 }
 
 model FiscalDocument {
@@ -381,6 +438,7 @@ model Customer {
   sales       Sale[]
   plans       ReceivablePlan[]
   collections Collection[]
+  salesOrders SalesOrder[]
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 
