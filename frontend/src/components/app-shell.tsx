@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Menu,
   Receipt,
+  ClipboardList,
   History,
   Wallet,
   Banknote,
@@ -41,6 +42,7 @@ type SidebarRoute =
   | "/combos"
   | "/nueva-venta"
   | "/ventas"
+  | "/ventas/pedidos"
   | "/compras"
   | "/stock"
   | "/clientes-cobranzas"
@@ -64,7 +66,23 @@ type NavGroup = Pick<NavItem, "label" | "icon"> & { children: NavItem[] };
 const navItems: (NavItem | NavGroup)[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { to: "/nueva-venta", label: "Nueva venta", icon: ScanBarcode },
-  { to: "/ventas", label: "Ventas", icon: Receipt },
+  {
+    label: "Ventas",
+    icon: Receipt,
+    children: [
+      {
+        to: "/ventas",
+        label: "Historial de ventas",
+        icon: History,
+        exact: true,
+      },
+      {
+        to: "/ventas/pedidos",
+        label: "Órdenes de pedido",
+        icon: ClipboardList,
+      },
+    ],
+  },
   { to: "/productos", label: "Productos", icon: Package },
   { to: "/combos", label: "Combos", icon: PackagePlus },
   { to: "/stock", label: "Stock", icon: Boxes },
