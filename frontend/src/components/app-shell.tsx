@@ -286,7 +286,7 @@ export function AppShell({
       </nav>
       <div className="mt-auto flex items-center gap-2.5 rounded-lg border border-sidebar-border bg-card p-2.5">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white">
-          VS
+          NR
         </span>
         <div className="min-w-0 leading-tight">
           <div className="text-sm font-semibold text-sidebar-foreground">
