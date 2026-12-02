@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
+import { request as httpsRequest } from "node:https";
 import forge from "node-forge";
 import type { AccessTicket, BillingProfile } from "./billing-credentials";
 import {
@@ -29,6 +30,7 @@ const urls = {
 
 const wsfeNamespace = "http://ar.gov.afip.dif.FEV1/";
 const wsaaNamespace = "http://wsaa.view.sua.dvadac.desein.afip.gov";
+const maxSoapResponseLength = 1_000_000;
 const parser = new XMLParser({ removeNSPrefix: true, parseTagValue: false });
 const soapXml = (body: string) =>
   `<?xml version="1.0" encoding="UTF-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>${body}</soap:Body></soap:Envelope>`;
@@ -73,23 +75,71 @@ function parseXml(xml: string): XmlNode {
   return object(parser.parse(xml));
 }
 
+function postProductionBilling(
+  headers: Record<string, string>,
+  payload: string,
+  signal: AbortSignal,
+) {
+  return new Promise<{ status: number; xml: string }>((resolve, reject) => {
+    const request = httpsRequest(
+      urls.production.billing,
+      {
+        method: "POST",
+        headers: { ...headers, "Content-Length": Buffer.byteLength(payload) },
+        signal,
+        minVersion: "TLSv1.2",
+        // ARCA puede elegir un grupo DHE demasiado pequeño si se le ofrece.
+        ciphers: "ECDHE+AESGCM",
+      },
+      (response) => {
+        let xml = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          xml += chunk;
+          if (xml.length > maxSoapResponseLength) {
+            response.destroy(
+              new Error("ARCA devolvió una respuesta demasiado extensa."),
+            );
+          }
+        });
+        response.once("error", reject);
+        response.once("end", () => {
+          resolve({ status: response.statusCode ?? 0, xml });
+        });
+      },
+    );
+    request.once("error", reject);
+    request.end(payload);
+  });
+}
+
 async function soap(
   url: string,
   action: string,
   body: string,
 ): Promise<XmlNode> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "text/xml; charset=utf-8",
-      SOAPAction: `"${action}"`,
-    },
-    body: soapXml(body),
-    signal: AbortSignal.timeout(18_000),
-    redirect: "error",
-  });
-  const xml = await response.text();
-  if (xml.length > 1_000_000)
+  const headers = {
+    "Content-Type": "text/xml; charset=utf-8",
+    SOAPAction: `"${action}"`,
+  };
+  const payload = soapXml(body);
+  const signal = AbortSignal.timeout(18_000);
+  let status: number;
+  let xml: string;
+  if (url === urls.production.billing) {
+    ({ status, xml } = await postProductionBilling(headers, payload, signal));
+  } else {
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: payload,
+      signal,
+      redirect: "error",
+    });
+    status = response.status;
+    xml = await response.text();
+  }
+  if (xml.length > maxSoapResponseLength)
     throw new Error("ARCA devolvió una respuesta demasiado extensa.");
   const result = object(object(parseXml(xml).Envelope).Body);
   if (result.Fault) {
@@ -99,8 +149,8 @@ async function soap(
       throw new Error("ARCA devolvió un error de servicio (" + code + ").");
     throw new Error("ARCA devolvió un error de servicio.");
   }
-  if (!response.ok)
-    throw new Error("ARCA devolvió HTTP " + response.status + ".");
+  if (status < 200 || status >= 300)
+    throw new Error("ARCA devolvió HTTP " + status + ".");
   return result;
 }
 
@@ -228,8 +278,8 @@ export class ArcaClient {
       (point) =>
         Number(point.Nro) === profile.issuer.pointOfSale &&
         point.Bloqueado === "N" &&
-        !point.FchBaja &&
-        point.EmisionTipo === "CAE",
+        (!point.FchBaja || point.FchBaja === "NULL") &&
+        (point.EmisionTipo === "CAE" || point.EmisionTipo === "CAE - Monotributo"),
     );
   }
 
