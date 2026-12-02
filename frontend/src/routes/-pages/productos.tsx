@@ -149,6 +149,7 @@ export function ProductosPage() {
   const [listsOpened, setListsOpened] = useState(false);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("Todas");
+  const [subcategoryFilterId, setSubcategoryFilterId] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<Editing>(null);
   const [archiving, setArchiving] = useState<Product | null>(null);
@@ -163,20 +164,37 @@ export function ProductosPage() {
       name: supplier.name,
     })) ?? [];
   const categories = ["Todas", ...catOptions.map((category) => category.name)];
+  const subcategoryFilters = catOptions
+    .filter((category) => cat === "Todas" || category.name === cat)
+    .flatMap((category) =>
+      (category.subcategories ?? []).map((subcategory) => ({
+        id: subcategory.id,
+        label:
+          cat === "Todas"
+            ? `${category.name} / ${subcategory.name}`
+            : subcategory.name,
+      })),
+    );
+  const activeSubcategoryFilter = subcategoryFilters.some(
+    (subcategory) => subcategory.id === subcategoryFilterId,
+  )
+    ? subcategoryFilterId
+    : "";
 
   const filtered = useMemo(
     () =>
       filterProductsForList(items, {
         query: q,
         category: cat,
+        subcategoryId: activeSubcategoryFilter,
         showArchived,
       }),
-    [items, q, cat, showArchived],
+    [items, q, cat, activeSubcategoryFilter, showArchived],
   );
 
   useEffect(() => {
     setVisibleProductsCount(PAGE_LIST_INCREMENT);
-  }, [q, cat, showArchived]);
+  }, [q, cat, activeSubcategoryFilter, showArchived]);
 
   const visibleProducts = useMemo(
     () => getVisibleItems(filtered, visibleProductsCount),
@@ -311,8 +329,17 @@ export function ProductosPage() {
                 className="pl-9"
               />
             </div>
-            <Select value={cat} onValueChange={setCat}>
-              <SelectTrigger className="md:w-56">
+            <Select
+              value={cat}
+              onValueChange={(value) => {
+                setCat(value);
+                setSubcategoryFilterId("");
+              }}
+            >
+              <SelectTrigger
+                aria-label="Filtrar por categoría"
+                className="md:w-56"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -323,6 +350,29 @@ export function ProductosPage() {
                 ))}
               </SelectContent>
             </Select>
+            {subcategoryFilters.length > 0 && (
+              <Select
+                value={activeSubcategoryFilter || "all"}
+                onValueChange={(value) =>
+                  setSubcategoryFilterId(value === "all" ? "" : value)
+                }
+              >
+                <SelectTrigger
+                  aria-label="Filtrar por subcategoría"
+                  className="md:w-56"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas las subcategorías</SelectItem>
+                  {subcategoryFilters.map(({ id, label }) => (
+                    <SelectItem key={id} value={id}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <label className="flex items-center gap-2 text-sm text-muted-foreground px-2">
               <Switch
                 checked={showArchived}
@@ -381,6 +431,9 @@ export function ProductosPage() {
                       </td>
                       <td className="px-5 py-3 text-muted-foreground">
                         {p.category}
+                        {p.subcategory && (
+                          <div className="text-xs">{p.subcategory}</div>
+                        )}
                       </td>
                       <td className="px-5 py-3 text-right tabular-nums">
                         {p.stock}
@@ -582,6 +635,9 @@ function ProductDialog({
   const [categoryId, setCategoryId] = useState<string>(
     initial?.categoryId ?? catOptions[0]?.id ?? "",
   );
+  const [subcategoryId, setSubcategoryId] = useState(
+    initial?.subcategoryId ?? "",
+  );
   const [supplierId, setSupplierId] = useState<string>(
     initial?.supplierId ?? supplierOptions[0]?.id ?? "",
   );
@@ -613,6 +669,15 @@ function ProductDialog({
   })();
   const price = amountCentsToPesos(priceAmountCents);
   const category = catOptions.find((option) => option.id === categoryId);
+  const subcategories = category?.subcategories ?? [];
+  const selectedSubcategory = subcategories.find(
+    (subcategory) => subcategory.id === subcategoryId,
+  );
+
+  const changeCategory = (id: string) => {
+    if (id !== categoryId) setSubcategoryId("");
+    setCategoryId(id);
+  };
 
   const canSave =
     !saving &&
@@ -666,6 +731,7 @@ function ProductDialog({
       barcode: barcode.trim(),
       categoryId,
       category: category.name as Product["category"],
+      subcategoryId: selectedSubcategory?.id ?? null,
       supplierId,
       cost,
       marginPct: margin,
@@ -706,13 +772,13 @@ function ProductDialog({
         <Field label="Categoría">
           <Combobox
             value={categoryId}
-            onChange={setCategoryId}
+            onChange={changeCategory}
             options={catOptions.map((c) => ({ value: c.id, label: c.name }))}
             onCreate={async (name) => {
               const v = name.trim();
               if (!v) return;
               const created = await onCreateCategory(v);
-              setCategoryId(created.id);
+              changeCategory(created.id);
             }}
             placeholder="Buscar o crear categoría"
             createLabel="Crear categoría"
@@ -735,6 +801,27 @@ function ProductDialog({
             placeholder="Buscar o crear proveedor"
             createLabel="Crear proveedor"
           />
+        </Field>
+        <Field label="Subcategoría (opcional)" htmlFor="product-subcategory">
+          <Select
+            value={selectedSubcategory?.id ?? "none"}
+            onValueChange={(value) =>
+              setSubcategoryId(value === "none" ? "" : value)
+            }
+            disabled={subcategories.length === 0}
+          >
+            <SelectTrigger id="product-subcategory" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sin subcategoría</SelectItem>
+              {subcategories.map((subcategory) => (
+                <SelectItem key={subcategory.id} value={subcategory.id}>
+                  {subcategory.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
         <Field label="Precio de costo">
           <Input

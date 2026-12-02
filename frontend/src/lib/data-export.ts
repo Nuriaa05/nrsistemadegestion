@@ -234,6 +234,8 @@ export function buildProductExportRows(
       "Stock físico",
       "Stock mínimo",
       "Archivado",
+      "ID subcategoría",
+      "Subcategoría",
     ],
     ...products.map((product) => [
       product.id,
@@ -249,6 +251,8 @@ export function buildProductExportRows(
       product.stock,
       product.minStock,
       product.archived ?? false,
+      product.subcategoryId,
+      product.subcategory,
     ]),
   ];
 }

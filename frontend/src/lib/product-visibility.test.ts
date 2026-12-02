@@ -75,6 +75,23 @@ describe("product visibility helpers", () => {
     ).toEqual(["active", "legacy-disabled", "legacy", "archived"]);
   });
 
+  it("narrows the catalog to the selected subcategory ID", () => {
+    const candidates = [
+      { ...baseProduct, id: "match", subcategoryId: "selected" },
+      { ...baseProduct, id: "other", subcategoryId: "elsewhere" },
+      baseProduct,
+    ];
+    const filters = {
+      query: "",
+      category: "Todas",
+      subcategoryId: "selected",
+      showArchived: false,
+    };
+    expect(
+      filterProductsForList(candidates, filters).map((item) => item.id),
+    ).toEqual(["match"]);
+  });
+
   it("offers every active product for sale and excludes archived products", () => {
     expect(getSaleableProducts(products).map((item) => item.id)).toEqual([
       "active",

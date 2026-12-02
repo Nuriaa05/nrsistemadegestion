@@ -45,6 +45,8 @@ export interface Product extends Partial<InventoryValuation> {
   name: string;
   categoryId?: string;
   category: Category;
+  subcategoryId?: string | null;
+  subcategory?: string;
   supplierId: string;
   cost: number;
   marginPct: number;
@@ -174,6 +176,12 @@ export interface ReceiptSettings {
 }
 
 export interface CategorySetting {
+  id: string;
+  name: string;
+  subcategories?: SubcategorySetting[];
+}
+
+export interface SubcategorySetting {
   id: string;
   name: string;
 }

@@ -249,6 +249,20 @@ export function validateImportData(
     validateFiscalImport(mirror);
     validateSupplierInventoryImport(mirror);
     validatePricingImport(mirror);
+    const mismatchedSubcategory = mirror
+      .prepare(`
+        SELECT 1
+        FROM Product p
+        JOIN Subcategory s ON s.id = p.subcategoryId
+        WHERE s.categoryId <> p.categoryId
+        LIMIT 1
+      `)
+      .get();
+    if (mismatchedSubcategory) {
+      throw new BadRequestException(
+        "El respaldo contiene productos con subcategorías de otra categoría.",
+      );
+    }
     const count = (table: string) =>
       Number(
         mirror.prepare(`SELECT COUNT(*) AS value FROM ${quote(table)}`).get()!

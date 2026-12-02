@@ -7,6 +7,7 @@ export type ApiProduct = {
   barcode: string | null;
   name: string;
   category: { id: string; name: string };
+  subcategory?: { id: string; name: string } | null;
   supplier: { id: string; name: string } | null;
   costAmountCents: number;
   priceAmountCents: number;
@@ -28,6 +29,10 @@ export function toProduct(product: ApiProduct): Product {
     name: product.name,
     categoryId: product.category.id,
     category: product.category.name as Category,
+    ...(product.subcategory && {
+      subcategoryId: product.subcategory.id,
+      subcategory: product.subcategory.name,
+    }),
     supplierId: product.supplier?.id ?? "",
     cost: amountCentsToPesos(product.costAmountCents),
     marginPct: product.marginPct,
@@ -43,6 +48,7 @@ function toProductPayload(product: ProductSaveInput) {
     barcode: product.barcode.trim() || null,
     name: product.name,
     categoryId: product.categoryId ?? product.category,
+    subcategoryId: product.subcategoryId,
     supplierId: product.supplierId || null,
     costAmountCents: pesosToAmountCents(product.cost),
     priceAmountCents: pesosToAmountCents(product.price),

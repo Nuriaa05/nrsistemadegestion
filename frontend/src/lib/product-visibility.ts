@@ -11,10 +11,12 @@ export function filterProductsForList(
   {
     query,
     category,
+    subcategoryId,
     showArchived,
   }: {
     query: string;
     category: string;
+    subcategoryId?: string;
     showArchived: boolean;
   },
 ): Product[] {
@@ -24,10 +26,14 @@ export function filterProductsForList(
     const matchesArchived = showArchived || !product.archived;
     const matchesCategory =
       category === "Todas" || product.category === category;
+    const matchesSubcategory =
+      !subcategoryId || product.subcategoryId === subcategoryId;
     const matchesQuery =
       normalizedQuery.length === 0 ||
       product.name.toLowerCase().includes(normalizedQuery) ||
       product.barcode.toLowerCase().includes(normalizedQuery);
-    return matchesArchived && matchesCategory && matchesQuery;
+    return (
+      matchesArchived && matchesCategory && matchesSubcategory && matchesQuery
+    );
   });
 }

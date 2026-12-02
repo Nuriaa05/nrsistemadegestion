@@ -139,6 +139,73 @@ describe("Phase 3 endpoints", () => {
       });
   });
 
+  it("keeps optional product subcategories scoped to the selected category", async () => {
+    const api = () => request(app.getHttpServer());
+    const path = "/api/settings/categories";
+    const { body: parent } = await api()
+      .post(path)
+      .send({ name: "Accesorios de prueba" })
+      .expect(201);
+    const subcategories = `${path}/${parent.id}/subcategories`;
+    const { body: subcategory } = await api()
+      .post(subcategories)
+      .send({ name: " Fundas " })
+      .expect(201);
+    await api().post(subcategories).send({ name: "Fundas" }).expect(409);
+    await api().delete(`${path}/${parent.id}`).expect(409);
+    await api()
+      .get("/api/settings")
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.categories).toContainEqual(
+          expect.objectContaining({
+            id: parent.id,
+            subcategories: [{ id: subcategory.id, name: "Fundas" }],
+          }),
+        );
+      });
+
+    const payload = {
+      name: "Funda de prueba",
+      categoryId: parent.id,
+      subcategoryId: subcategory.id,
+      costAmountCents: 1000,
+      priceAmountCents: 1500,
+      marginPct: 50,
+      physicalStock: 0,
+      minStock: 0,
+    };
+    await api()
+      .post("/api/products")
+      .send({ ...payload, categoryId: "c0" })
+      .expect(400);
+    const { body: product } = await api()
+      .post("/api/products")
+      .send(payload)
+      .expect(201);
+    const productPath = `/api/products/${product.id}`;
+    const subcategoryPath = `${subcategories}/${subcategory.id}`;
+    expect(product.subcategory).toEqual({ id: subcategory.id, name: "Fundas" });
+    await api().delete(subcategoryPath).expect(409);
+    await api().patch(subcategoryPath).send({ name: "Estuches" }).expect(200);
+    await api()
+      .patch(productPath)
+      .send({ minStock: 2 })
+      .expect(200)
+      .expect(({ body }) => expect(body.subcategory.name).toBe("Estuches"));
+    await api()
+      .patch(productPath)
+      .send({ categoryId: "c0", subcategoryId: subcategory.id })
+      .expect(400);
+    await api()
+      .patch(productPath)
+      .send({ categoryId: "c0" })
+      .expect(200)
+      .expect(({ body }) => expect(body.subcategory).toBeNull());
+    await api().delete(subcategoryPath).expect(200);
+    await api().delete(`${path}/${parent.id}`).expect(200);
+  });
+
   it("updates supplier status", async () => {
     await request(app.getHttpServer())
       .patch("/api/suppliers/s2/status")

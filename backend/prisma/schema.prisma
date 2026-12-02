@@ -25,12 +25,23 @@ model Supplier {
 }
 
 model Category {
-  id        String    @id
-  name      String    @unique
-  active    Boolean   @default(true)
-  products  Product[]
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id            String        @id
+  name          String        @unique
+  active        Boolean       @default(true)
+  products      Product[]
+  subcategories Subcategory[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model Subcategory {
+  id         String    @id @default(cuid())
+  name       String
+  categoryId String
+  category   Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  products   Product[]
+
+  @@unique([categoryId, name])
 }
 
 model PaymentMethod {
@@ -65,6 +76,7 @@ model Product {
   barcode          String?             @unique
   name             String
   categoryId       String
+  subcategoryId    String?
   supplierId       String?
   costAmountCents  Int
   priceAmountCents Int
@@ -74,6 +86,7 @@ model Product {
   saleEnabled      Boolean             @default(true)
   archived         Boolean             @default(false)
   category         Category            @relation(fields: [categoryId], references: [id])
+  subcategory      Subcategory?        @relation(fields: [subcategoryId], references: [id], onDelete: Restrict)
   supplier         Supplier?           @relation(fields: [supplierId], references: [id])
   saleItems        SaleItem[]
   listPrices       PriceListPrice[]
@@ -87,6 +100,7 @@ model Product {
   updatedAt        DateTime            @updatedAt
 
   @@index([categoryId])
+  @@index([subcategoryId])
   @@index([supplierId])
   @@index([name])
 }

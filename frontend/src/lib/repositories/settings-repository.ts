@@ -3,6 +3,7 @@ import type {
   CategorySetting,
   LocalSettings,
   PaymentMethodSetting,
+  SubcategorySetting,
 } from "@/lib/contracts";
 
 type ApiSettings = {
@@ -60,6 +61,7 @@ function toSettings(settings: ApiSettings): LocalSettings {
     categories: settings.categories.map((category) => ({
       id: category.id,
       name: category.name,
+      subcategories: category.subcategories,
     })),
     paymentMethods: settings.paymentMethods.map(toPaymentMethod),
   };
@@ -77,6 +79,7 @@ export const settingsRepository = {
     return categories.map((category) => ({
       id: category.id,
       name: category.name,
+      subcategories: category.subcategories,
     }));
   },
 
@@ -101,6 +104,26 @@ export const settingsRepository = {
 
   async deleteCategory(id: string): Promise<void> {
     await apiClient.delete(`/settings/categories/${id}`);
+  },
+
+  async createSubcategory(categoryId: string, name: string) {
+    return apiClient.post<SubcategorySetting>(
+      `/settings/categories/${categoryId}/subcategories`,
+      { name },
+    );
+  },
+
+  async updateSubcategory(categoryId: string, id: string, name: string) {
+    return apiClient.patch<SubcategorySetting>(
+      `/settings/categories/${categoryId}/subcategories/${id}`,
+      { name },
+    );
+  },
+
+  async deleteSubcategory(categoryId: string, id: string): Promise<void> {
+    await apiClient.delete(
+      `/settings/categories/${categoryId}/subcategories/${id}`,
+    );
   },
 
   async findPaymentMethods(): Promise<PaymentMethodSetting[]> {

@@ -22,6 +22,11 @@ export class CreateProductDto {
 
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
+  subcategoryId?: string | null;
+
+  @IsOptional()
+  @IsString()
   supplierId?: string | null;
 
   @IsInt()
@@ -58,6 +63,11 @@ export class UpdateProductDto {
   @IsString()
   @IsNotEmpty()
   categoryId?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  subcategoryId?: string | null;
 
   @IsOptional()
   @IsString()

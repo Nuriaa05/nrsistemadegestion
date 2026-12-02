@@ -6,6 +6,7 @@ import { AppearanceControl } from "@/components/appearance-control";
 import { InterfaceScaleControl } from "@/components/interface-scale-control";
 import { DataExportControls } from "@/components/data-export-controls";
 import { DataImportControls } from "@/components/data-import-controls";
+import { ProductSubcategoriesSettings } from "@/components/product-subcategories-settings";
 import { SettingsReceiptPreview } from "@/components/settings-receipt-preview";
 import {
   SettingsSectionNavigation,
@@ -1170,6 +1171,7 @@ export function ConfigPage() {
                     !verifying &&
                     productsQuery.data !== undefined &&
                     !canDeleteCategory(c, products);
+                  const hasSubcategories = Boolean(c.subcategories?.length);
                   return (
                     <li
                       key={c.id}
@@ -1194,14 +1196,17 @@ export function ConfigPage() {
                             deleteCategoryMutation.isPending ||
                             verifying ||
                             blocked ||
+                            hasSubcategories ||
                             Boolean(productsQuery.error)
                           }
                           title={
-                            verifying
-                              ? "Verificando productos asociados"
-                              : blocked
-                                ? "No se puede eliminar: tiene productos asociados"
-                                : "Eliminar categoría"
+                            hasSubcategories
+                              ? "No se puede eliminar: tiene subcategorías"
+                              : verifying
+                                ? "Verificando productos asociados"
+                                : blocked
+                                  ? "No se puede eliminar: tiene productos asociados"
+                                  : "Eliminar categoría"
                           }
                           onClick={() => void deleteCategory(c)}
                           className="text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -1221,8 +1226,15 @@ export function ConfigPage() {
                 )}
               </ul>
               <p className="text-xs text-muted-foreground">
-                Solo se pueden borrar categorías sin productos asociados.
+                Solo se pueden borrar categorías sin productos ni subcategorías
+                asociadas.
               </p>
+            </SettingsCard>
+            <SettingsCard title="Subcategorías">
+              <ProductSubcategoriesSettings
+                categories={cats}
+                products={products}
+              />
             </SettingsCard>
           </section>
           <section

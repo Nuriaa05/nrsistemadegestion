@@ -19,6 +19,7 @@ import {
 
 const productInclude = {
   category: true,
+  subcategory: { select: { id: true, name: true } },
   supplier: true,
 } satisfies Prisma.ProductInclude;
 
@@ -111,6 +112,11 @@ export class ProductsService {
         const productId = randomUUID();
         const barcode = this.barcodeService.normalize(dto.barcode);
 
+        await this.assertSubcategoryBelongsToCategory(
+          tx,
+          dto.categoryId,
+          dto.subcategoryId,
+        );
         await this.barcodeService.assertAvailable(barcode, { client: tx });
 
         const product = await tx.product.create({
@@ -125,6 +131,9 @@ export class ProductsService {
             minStock: dto.minStock,
             archived: false,
             category: { connect: { id: dto.categoryId } },
+            subcategory: dto.subcategoryId
+              ? { connect: { id: dto.subcategoryId } }
+              : undefined,
             supplier: dto.supplierId
               ? { connect: { id: dto.supplierId } }
               : undefined,
@@ -161,12 +170,30 @@ export class ProductsService {
   }
 
   async update(id: string, dto: UpdateProductDto): Promise<ProductResponse> {
-    await this.findById(id);
     await this.assertCategoryExists(dto.categoryId);
     await this.assertSupplierExists(dto.supplierId);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const current = await tx.product.findUnique({
+          where: { id },
+          select: { categoryId: true },
+        });
+        if (!current) {
+          throw new NotFoundException("Producto no encontrado.");
+        }
+
+        const categoryId = dto.categoryId ?? current.categoryId;
+        const subcategoryId =
+          dto.subcategoryId === undefined && categoryId !== current.categoryId
+            ? null
+            : dto.subcategoryId;
+        await this.assertSubcategoryBelongsToCategory(
+          tx,
+          categoryId,
+          subcategoryId,
+        );
+
         const barcode =
           dto.barcode === undefined
             ? undefined
@@ -191,6 +218,12 @@ export class ProductsService {
             category: dto.categoryId
               ? { connect: { id: dto.categoryId } }
               : undefined,
+            subcategory:
+              subcategoryId === null
+                ? { disconnect: true }
+                : subcategoryId
+                  ? { connect: { id: subcategoryId } }
+                  : undefined,
             supplier:
               dto.supplierId === null
                 ? { disconnect: true }
@@ -236,6 +269,24 @@ export class ProductsService {
 
     if (!category) {
       throw new BadRequestException("La categoría indicada no existe.");
+    }
+  }
+
+  private async assertSubcategoryBelongsToCategory(
+    client: Prisma.TransactionClient,
+    categoryId: string,
+    subcategoryId?: string | null,
+  ): Promise<void> {
+    if (!subcategoryId) return;
+
+    const subcategory = await client.subcategory.findUnique({
+      where: { id: subcategoryId, categoryId },
+      select: { id: true },
+    });
+    if (!subcategory) {
+      throw new BadRequestException(
+        "La subcategoría indicada no pertenece a la categoría del producto.",
+      );
     }
   }
 

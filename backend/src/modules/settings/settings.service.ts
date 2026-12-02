@@ -11,6 +11,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import {
   CreateCategoryDto,
   CreatePaymentMethodDto,
+  SaveSubcategoryDto,
   UpdateBusinessSettingsDto,
   UpdateCategoryDto,
   UpdateComboTicketModeDto,
@@ -33,7 +34,12 @@ export type SettingsResponse = {
   defaultMarginPct: number;
   defaultMargin: number;
   comboTicketMode: "ComboLine" | "ComboWithComponents";
-  categories: Array<{ id: string; name: string; active: boolean }>;
+  categories: Array<{
+    id: string;
+    name: string;
+    active: boolean;
+    subcategories: Array<{ id: string; name: string }>;
+  }>;
   paymentMethods: Array<{
     id: string;
     name: string;
@@ -138,7 +144,15 @@ export class SettingsService {
   async findCategories() {
     return this.prisma.category.findMany({
       orderBy: { name: "asc" },
-      select: { id: true, name: true, active: true },
+      select: {
+        id: true,
+        name: true,
+        active: true,
+        subcategories: {
+          orderBy: { name: "asc" },
+          select: { id: true, name: true },
+        },
+      },
     });
   }
 
@@ -186,9 +200,95 @@ export class SettingsService {
       );
     }
 
-    await this.prisma.category.delete({ where: { id } });
+    try {
+      await this.prisma.category.delete({ where: { id } });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2003"
+      ) {
+        throw new ConflictException(
+          "No se puede eliminar la categoría porque tiene productos o subcategorías asociados.",
+        );
+      }
+      throw error;
+    }
 
     return { id, deleted: true };
+  }
+
+  async createSubcategory(categoryId: string, dto: SaveSubcategoryDto) {
+    try {
+      return await this.prisma.subcategory.create({
+        data: {
+          name: dto.name,
+          category: { connect: { id: categoryId } },
+        },
+        select: { id: true, name: true },
+      });
+    } catch (error) {
+      this.handleUniqueError(
+        error,
+        "Ya existe una subcategoría con ese nombre en esta categoría.",
+      );
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2025"
+      ) {
+        throw new NotFoundException("Categoría no encontrada.");
+      }
+      throw error;
+    }
+  }
+
+  async updateSubcategory(
+    categoryId: string,
+    id: string,
+    dto: SaveSubcategoryDto,
+  ) {
+    try {
+      return await this.prisma.subcategory.update({
+        where: { id, categoryId },
+        data: { name: dto.name },
+        select: { id: true, name: true },
+      });
+    } catch (error) {
+      this.handleUniqueError(
+        error,
+        "Ya existe una subcategoría con ese nombre en esta categoría.",
+      );
+      this.handleMissingSubcategory(error);
+      throw error;
+    }
+  }
+
+  async deleteSubcategory(categoryId: string, id: string) {
+    try {
+      await this.prisma.subcategory.delete({ where: { id, categoryId } });
+      return { id, deleted: true };
+    } catch (error) {
+      this.handleMissingSubcategory(error);
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2003"
+      ) {
+        throw new ConflictException(
+          "No se puede eliminar la subcategoría porque tiene productos asociados.",
+        );
+      }
+      throw error;
+    }
+  }
+
+  private handleMissingSubcategory(error: unknown): void {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2025"
+    ) {
+      throw new NotFoundException(
+        "Subcategoría no encontrada en esta categoría.",
+      );
+    }
   }
 
   async findPaymentMethods() {
