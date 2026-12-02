@@ -13,6 +13,10 @@ import {
   Menu,
   Receipt,
   History,
+  Wallet,
+  Banknote,
+  Landmark,
+  List,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState, type ReactNode } from "react";
@@ -41,6 +45,9 @@ type SidebarRoute =
   | "/stock"
   | "/clientes-cobranzas"
   | "/proveedores"
+  | "/tesoreria/caja-diaria"
+  | "/tesoreria/caja-administrativa"
+  | "/tesoreria/movimientos-caja"
   | "/reportes"
   | "/historial"
   | "/configuracion";
@@ -52,7 +59,9 @@ type NavItem = {
   exact?: boolean;
 };
 
-const navItems: NavItem[] = [
+type NavGroup = Pick<NavItem, "label" | "icon"> & { children: NavItem[] };
+
+const navItems: (NavItem | NavGroup)[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { to: "/nueva-venta", label: "Nueva venta", icon: ScanBarcode },
   { to: "/ventas", label: "Ventas", icon: Receipt },
@@ -62,6 +71,23 @@ const navItems: NavItem[] = [
   { to: "/compras", label: "Compras", icon: Truck },
   { to: "/clientes-cobranzas", label: "Clientes", icon: Users },
   { to: "/proveedores", label: "Proveedores", icon: Users },
+  {
+    label: "Tesorería",
+    icon: Wallet,
+    children: [
+      { to: "/tesoreria/caja-diaria", label: "Caja diaria", icon: Banknote },
+      {
+        to: "/tesoreria/caja-administrativa",
+        label: "Caja administrativa",
+        icon: Landmark,
+      },
+      {
+        to: "/tesoreria/movimientos-caja",
+        label: "Movimientos de caja",
+        icon: List,
+      },
+    ],
+  },
   { to: "/historial", label: "Historial", icon: History },
   { to: "/reportes", label: "Reportes", icon: BarChart3 },
   { to: "/configuracion", label: "Configuración", icon: Settings },
@@ -83,6 +109,9 @@ export function AppShell({
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [menuOpen, setMenuOpen] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<
+    Partial<Record<string, boolean>>
+  >({});
 
   function isActive(item: NavItem) {
     return item.exact ? pathname === item.to : pathname.startsWith(item.to);
@@ -203,7 +232,39 @@ export function AppShell({
         className="flex-1 space-y-0.5 py-5"
       >
         <div className="px-2 pb-2 text-xs text-sidebar-muted">Menú</div>
-        {navItems.map((item) => renderSidebarItem(item))}
+        {navItems.map((item) => {
+          if (!("children" in item)) return renderSidebarItem(item);
+          const expanded =
+            expandedGroups[item.label] ?? item.children.some(isActive);
+          const Icon = item.icon;
+          return (
+            <div key={item.label}>
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() =>
+                  setExpandedGroups((groups) => ({
+                    ...groups,
+                    [item.label]: !expanded,
+                  }))
+                }
+                className="flex w-full items-center gap-2.5 rounded-md px-2 py-2.5 text-left text-[15.5px] font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar"
+              >
+                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                {item.label}
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn(
+                    "ml-auto size-4 transition-transform",
+                    expanded && "rotate-90",
+                  )}
+                />
+              </button>
+              {expanded &&
+                item.children.map((child) => renderSidebarItem(child, true))}
+            </div>
+          );
+        })}
       </nav>
       <div className="mt-auto flex items-center gap-2.5 rounded-lg border border-sidebar-border bg-card p-2.5">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white">

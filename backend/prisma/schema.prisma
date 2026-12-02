@@ -167,6 +167,30 @@ model Sale {
   @@index([couponId])
 }
 
+model CashSession {
+  id                   String    @id @default(cuid())
+  openedAt             DateTime  @default(now())
+  closedAt             DateTime?
+  openingAmountCents   BigInt
+  cashSalesAmountCents BigInt?
+  countedAmountCents   BigInt?
+  administrativeTransfer AdministrativeCashMovement?
+
+  @@index([closedAt, id])
+}
+
+model AdministrativeCashMovement {
+  id             String       @id @default(cuid())
+  kind           String
+  description    String
+  amountCents    BigInt
+  createdAt      DateTime     @default(now())
+  dailySessionId String?      @unique
+  dailySession   CashSession? @relation(fields: [dailySessionId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt, id])
+}
+
 model FiscalDocument {
   id           String          @id @default(cuid())
   saleId       String

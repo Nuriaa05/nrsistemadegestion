@@ -21,6 +21,9 @@ import { Route as ComprasRouteImport } from './routes/compras'
 import { Route as CombosRouteImport } from './routes/combos'
 import { Route as ClientesCobranzasRouteImport } from './routes/clientes-cobranzas'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as TesoreriaMovimientosCajaRouteImport } from './routes/tesoreria.movimientos-caja'
+import { Route as TesoreriaCajaDiariaRouteImport } from './routes/tesoreria.caja-diaria'
+import { Route as TesoreriaCajaAdministrativaRouteImport } from './routes/tesoreria.caja-administrativa'
 
 const VentasRoute = VentasRouteImport.update({
   id: '/ventas',
@@ -82,6 +85,23 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TesoreriaMovimientosCajaRoute =
+  TesoreriaMovimientosCajaRouteImport.update({
+    id: '/tesoreria/movimientos-caja',
+    path: '/tesoreria/movimientos-caja',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const TesoreriaCajaDiariaRoute = TesoreriaCajaDiariaRouteImport.update({
+  id: '/tesoreria/caja-diaria',
+  path: '/tesoreria/caja-diaria',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TesoreriaCajaAdministrativaRoute =
+  TesoreriaCajaAdministrativaRouteImport.update({
+    id: '/tesoreria/caja-administrativa',
+    path: '/tesoreria/caja-administrativa',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -96,6 +116,9 @@ export interface FileRoutesByFullPath {
   '/reportes': typeof ReportesRoute
   '/stock': typeof StockRoute
   '/ventas': typeof VentasRoute
+  '/tesoreria/caja-administrativa': typeof TesoreriaCajaAdministrativaRoute
+  '/tesoreria/caja-diaria': typeof TesoreriaCajaDiariaRoute
+  '/tesoreria/movimientos-caja': typeof TesoreriaMovimientosCajaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -110,6 +133,9 @@ export interface FileRoutesByTo {
   '/reportes': typeof ReportesRoute
   '/stock': typeof StockRoute
   '/ventas': typeof VentasRoute
+  '/tesoreria/caja-administrativa': typeof TesoreriaCajaAdministrativaRoute
+  '/tesoreria/caja-diaria': typeof TesoreriaCajaDiariaRoute
+  '/tesoreria/movimientos-caja': typeof TesoreriaMovimientosCajaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -125,6 +151,9 @@ export interface FileRoutesById {
   '/reportes': typeof ReportesRoute
   '/stock': typeof StockRoute
   '/ventas': typeof VentasRoute
+  '/tesoreria/caja-administrativa': typeof TesoreriaCajaAdministrativaRoute
+  '/tesoreria/caja-diaria': typeof TesoreriaCajaDiariaRoute
+  '/tesoreria/movimientos-caja': typeof TesoreriaMovimientosCajaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -141,6 +170,9 @@ export interface FileRouteTypes {
     | '/reportes'
     | '/stock'
     | '/ventas'
+    | '/tesoreria/caja-administrativa'
+    | '/tesoreria/caja-diaria'
+    | '/tesoreria/movimientos-caja'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -155,6 +187,9 @@ export interface FileRouteTypes {
     | '/reportes'
     | '/stock'
     | '/ventas'
+    | '/tesoreria/caja-administrativa'
+    | '/tesoreria/caja-diaria'
+    | '/tesoreria/movimientos-caja'
   id:
     | '__root__'
     | '/'
@@ -169,6 +204,9 @@ export interface FileRouteTypes {
     | '/reportes'
     | '/stock'
     | '/ventas'
+    | '/tesoreria/caja-administrativa'
+    | '/tesoreria/caja-diaria'
+    | '/tesoreria/movimientos-caja'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -184,6 +222,9 @@ export interface RootRouteChildren {
   ReportesRoute: typeof ReportesRoute
   StockRoute: typeof StockRoute
   VentasRoute: typeof VentasRoute
+  TesoreriaCajaAdministrativaRoute: typeof TesoreriaCajaAdministrativaRoute
+  TesoreriaCajaDiariaRoute: typeof TesoreriaCajaDiariaRoute
+  TesoreriaMovimientosCajaRoute: typeof TesoreriaMovimientosCajaRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -272,6 +313,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tesoreria/movimientos-caja': {
+      id: '/tesoreria/movimientos-caja'
+      path: '/tesoreria/movimientos-caja'
+      fullPath: '/tesoreria/movimientos-caja'
+      preLoaderRoute: typeof TesoreriaMovimientosCajaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tesoreria/caja-diaria': {
+      id: '/tesoreria/caja-diaria'
+      path: '/tesoreria/caja-diaria'
+      fullPath: '/tesoreria/caja-diaria'
+      preLoaderRoute: typeof TesoreriaCajaDiariaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tesoreria/caja-administrativa': {
+      id: '/tesoreria/caja-administrativa'
+      path: '/tesoreria/caja-administrativa'
+      fullPath: '/tesoreria/caja-administrativa'
+      preLoaderRoute: typeof TesoreriaCajaAdministrativaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -288,6 +350,9 @@ const rootRouteChildren: RootRouteChildren = {
   ReportesRoute: ReportesRoute,
   StockRoute: StockRoute,
   VentasRoute: VentasRoute,
+  TesoreriaCajaAdministrativaRoute: TesoreriaCajaAdministrativaRoute,
+  TesoreriaCajaDiariaRoute: TesoreriaCajaDiariaRoute,
+  TesoreriaMovimientosCajaRoute: TesoreriaMovimientosCajaRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
