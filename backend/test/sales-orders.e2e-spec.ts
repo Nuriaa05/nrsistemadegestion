@@ -2,6 +2,7 @@ import { type INestApplication, ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { AppModule } from "../src/app.module";
+import { businessToday } from "../src/modules/collections/finance-rules";
 import { BillingCredentials } from "../src/modules/billing/billing-credentials";
 import {
   createSeededTestDatabase,
@@ -40,7 +41,12 @@ describe("Pedidos con seña", () => {
     await db?.cleanup();
   });
 
-  function order(operationId: string, qty: number, paymentMethodId = "pm1") {
+  function order(
+    operationId: string,
+    qty: number,
+    paymentMethodId = "pm1",
+    pickupDate?: string,
+  ) {
     return http()
       .post("/api/sales-orders")
       .send({
@@ -49,6 +55,7 @@ describe("Pedidos con seña", () => {
         items: [{ productId: "p1", qty }],
         depositAmountCents: 10000,
         paymentMethodId,
+        pickupDate,
       });
   }
 
@@ -165,5 +172,63 @@ describe("Pedidos con seña", () => {
       .send({ countedAmountCents: 5000 })
       .expect(200);
     expect(response.body.expectedAmountCents).toBe(5000);
+  });
+
+  it("filtra los pedidos demorados sin liberar sus reservas hasta anularlos", async () => {
+    const overdueDate = "2000-01-01";
+    const { body: late } = await order(
+      "pedido-demorado",
+      2,
+      "pm2",
+      overdueDate,
+    ).expect(201);
+    expect(late.pickupDate).toBe(overdueDate);
+    const { body: dueToday } = await order(
+      "pedido-retiro-hoy",
+      1,
+      "pm2",
+      businessToday(),
+    ).expect(201);
+    const { body: undated } = await order("pedido-sin-fecha", 1, "pm2").expect(
+      201,
+    );
+    expect(undated.pickupDate).toBeNull();
+    await order("pedido-fecha-invalida", 1, "pm2", "2026-02-30").expect(400);
+
+    const listOverdue = () =>
+      http().get("/api/sales-orders").query({ status: "Overdue" }).expect(200);
+    expect(
+      (await listOverdue()).body.items.map(({ id }: { id: string }) => id),
+    ).toEqual([late.id]);
+    expect(await stock()).toMatchObject({ reservedStock: 4 });
+    const receipt = await http()
+      .get(`/api/sales-orders/${late.id}/receipt`)
+      .expect(200);
+    expect(receipt.text).toContain("Fecha de retiro");
+    expect(receipt.text).toContain("01/01/2000");
+
+    const reschedule = (id: string, pickupDate: string | null) =>
+      http().patch(`/api/sales-orders/${id}/pickup-date`).send({ pickupDate });
+    const { body: rescheduled } = await reschedule(
+      late.id,
+      "2099-01-01",
+    ).expect(200);
+    expect(rescheduled).toMatchObject({
+      status: "Reserved",
+      pickupDate: "2099-01-01",
+      balanceAmountCents: late.balanceAmountCents,
+    });
+    expect((await listOverdue()).body.items).toEqual([]);
+    expect(await stock()).toMatchObject({ reservedStock: 4 });
+    expect(
+      (await reschedule(dueToday.id, null).expect(200)).body.pickupDate,
+    ).toBeNull();
+
+    await http()
+      .post(`/api/sales-orders/${late.id}/cancel`)
+      .send({ reason: "Retiro no concretado" })
+      .expect(200);
+    expect(await stock()).toMatchObject({ reservedStock: 2 });
+    await reschedule(late.id, overdueDate).expect(409);
   });
 });

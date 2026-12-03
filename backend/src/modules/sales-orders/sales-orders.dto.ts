@@ -11,6 +11,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from "class-validator";
 
@@ -65,6 +66,16 @@ export class CreateSalesOrderDto extends QuoteSalesOrderDto {
   @IsString()
   @MaxLength(500)
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  pickupDate?: string;
+}
+
+export class UpdateSalesOrderPickupDateDto {
+  @ValidateIf((_dto, value) => value !== null)
+  @IsString()
+  pickupDate!: string | null;
 }
 
 export class OrderPaymentDto {
@@ -81,7 +92,7 @@ export class CancelSalesOrderDto {
   reason!: string;
 }
 
-const statuses = ["Reserved", "Completed", "Cancelled"] as const;
+const statuses = ["Reserved", "Completed", "Cancelled", "Overdue"] as const;
 
 export class ListSalesOrdersDto {
   @IsOptional()

@@ -220,6 +220,7 @@ model SalesOrder {
   totalAmountCents  Int
   pricingSnapshot   String
   notes             String              @default("")
+  pickupDate        String?
   cancelReason      String?
   saleId            String?             @unique
   createdAt         DateTime            @default(now())
@@ -229,6 +230,7 @@ model SalesOrder {
   payments          SalesOrderPayment[]
 
   @@index([status, createdAt])
+  @@index([status, pickupDate])
 }
 
 model SalesOrderItem {

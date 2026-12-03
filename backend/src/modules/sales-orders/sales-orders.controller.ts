@@ -5,6 +5,7 @@ import {
   Header,
   HttpCode,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -19,6 +20,7 @@ import {
   ListSalesOrdersDto,
   OrderPaymentDto,
   QuoteSalesOrderDto,
+  UpdateSalesOrderPickupDateDto,
 } from "./sales-orders.dto";
 import { printSalesOrder } from "./sales-order-print";
 import { SalesOrdersService } from "./sales-orders.service";
@@ -45,6 +47,14 @@ export class SalesOrdersController {
   @Post()
   create(@Body() dto: CreateSalesOrderDto) {
     return this.orders.create(dto);
+  }
+
+  @Patch(":id/pickup-date")
+  updatePickupDate(
+    @Param("id") id: string,
+    @Body() dto: UpdateSalesOrderPickupDateDto,
+  ) {
+    return this.orders.updatePickupDate(id, dto.pickupDate);
   }
 
   @Post(":id/complete")

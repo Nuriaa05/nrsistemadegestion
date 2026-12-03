@@ -1,6 +1,7 @@
 import { apiClient, getApiBaseUrl } from "@/lib/api-client";
 
 export type OrderStatus = "Reserved" | "Completed" | "Cancelled";
+export type OrderFilter = OrderStatus | "Overdue";
 type OrderItem = { productId: string; qty: number };
 type PricedItem = OrderItem & {
   productName: string;
@@ -13,6 +14,7 @@ export type SalesOrder = {
   number: string;
   status: OrderStatus;
   createdAt: string;
+  pickupDate: string | null;
   customerName: string;
   customerPhone: string;
   totalAmountCents: number;
@@ -29,7 +31,7 @@ export type SalesOrder = {
 };
 
 export const salesOrders = {
-  list: (query: { page: number; status?: OrderStatus; search?: string }) =>
+  list: (query: { page: number; status?: OrderFilter; search?: string }) =>
     apiClient.get<{ items: SalesOrder[]; hasMore: boolean }>(
       "/sales-orders",
       query,
@@ -47,8 +49,14 @@ export const salesOrders = {
       depositAmountCents: number;
       paymentMethodId: string;
       notes: string;
+      pickupDate?: string;
     },
   ) => apiClient.post<SalesOrder>("/sales-orders", payload),
+  updatePickupDate: (id: string, pickupDate: string | null) =>
+    apiClient.patch<SalesOrder>(
+      `/sales-orders/${encodeURIComponent(id)}/pickup-date`,
+      { pickupDate },
+    ),
   complete: (id: string, paymentMethodId?: string) =>
     apiClient.post<
       SalesOrder & {

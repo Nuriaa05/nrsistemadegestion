@@ -36,6 +36,7 @@ export function NewSalesOrderDialog({
   const [deposit, setDeposit] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
   const [notes, setNotes] = useState("");
+  const [pickupDate, setPickupDate] = useState("");
   const [operationId] = useState(() => crypto.randomUUID());
   const searchTerm = useDeferredValue(search.trim().toLocaleLowerCase("es-AR"));
   const stock = useQuery({
@@ -130,6 +131,7 @@ export function NewSalesOrderDialog({
               depositAmountCents,
               paymentMethodId,
               notes,
+              pickupDate: pickupDate || undefined,
               operationId,
               expectedPricingFingerprint: quote.data.fingerprint,
             });
@@ -296,6 +298,17 @@ export function NewSalesOrderDialog({
                 )}
               </div>
             )}
+            <div className="space-y-1.5">
+              <Label htmlFor="order-pickup-date">
+                Fecha de retiro (opcional)
+              </Label>
+              <Input
+                id="order-pickup-date"
+                type="date"
+                value={pickupDate}
+                onChange={(event) => setPickupDate(event.target.value)}
+              />
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="order-notes">Observaciones (opcional)</Label>
               <Textarea

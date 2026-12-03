@@ -12,7 +12,12 @@ import {
   cashHistoryOffset,
   HISTORY_PAGE_SIZE,
 } from "../cash-sessions/cash-history";
-import { canonicalPayload, money } from "../collections/finance-rules";
+import {
+  businessToday,
+  canonicalPayload,
+  money,
+  validateBusinessDate,
+} from "../collections/finance-rules";
 import { PricingResolver } from "../price-lists/pricing-resolver";
 import { SalesService } from "../sales/sales.service";
 import type {
@@ -41,6 +46,7 @@ export function orderSummary(order: Order) {
     number: order.number,
     status: order.status,
     createdAt: order.createdAt,
+    pickupDate: order.pickupDate,
     customerName: order.customerName,
     customerPhone: order.customerPhone,
     totalAmountCents: order.totalAmountCents,
@@ -83,7 +89,9 @@ export class SalesOrdersService {
     const q = search?.trim();
     const orders = await this.prisma.salesOrder.findMany({
       where: {
-        status,
+        ...(status === "Overdue"
+          ? { status: "Reserved", pickupDate: { lt: businessToday() } }
+          : { status }),
         OR: q
           ? [
               { number: { contains: q.replace(/^PED-/i, "") || q } },
@@ -154,6 +162,10 @@ export class SalesOrdersService {
           customerName: customer.name,
           customerPhone: customer.phone ?? "",
           notes: dto.notes?.trim() ?? "",
+          pickupDate:
+            dto.pickupDate == null
+              ? null
+              : validateBusinessDate(dto.pickupDate),
           totalAmountCents,
           pricingSnapshot: JSON.stringify(snapshot),
           items: { create: items },
@@ -161,6 +173,20 @@ export class SalesOrdersService {
         },
         include: orderInclude,
       });
+      return orderSummary(order);
+    });
+  }
+
+  updatePickupDate(id: string, pickupDate: string | null) {
+    const date = pickupDate === null ? null : validateBusinessDate(pickupDate);
+    return this.prisma.$transaction(async (tx) => {
+      const changed = await tx.salesOrder.updateMany({
+        where: { id, status: "Reserved" },
+        data: { pickupDate: date },
+      });
+      const order = await this.find(tx, id);
+      if (!changed.count)
+        throw new ConflictException("El pedido ya no está reservado.");
       return orderSummary(order);
     });
   }

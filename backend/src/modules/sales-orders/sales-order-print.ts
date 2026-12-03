@@ -58,6 +58,7 @@ ${business?.phone ? `<p>${escape(business.phone)}</p>` : ""}
 <p>${escape(date.format(order.createdAt))} · ${status}</p></header>
 <section><p><strong>Cliente</strong> ${escape(order.customerName)}</p>
 ${order.customerPhone ? `<p><strong>Celular</strong> ${escape(order.customerPhone)}</p>` : ""}
+${order.pickupDate ? `<p><strong>Fecha de retiro</strong> ${escape(order.pickupDate.split("-").reverse().join("/"))}</p>` : ""}
 ${order.notes ? `<p><strong>Observaciones</strong> ${escape(order.notes)}</p>` : ""}
 ${order.cancelReason ? `<p><strong>Motivo de anulación</strong> ${escape(order.cancelReason)}</p>` : ""}
 ${order.sale ? `<p><strong>Venta vinculada</strong> ${escape(order.sale.number)}${order.sale.status === "Anulada" ? " · anulada" : ""}</p>` : ""}

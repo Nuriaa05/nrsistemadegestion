@@ -10,12 +10,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formatAmountCentsAsARS as amount } from "@/lib/money";
 import { salesOrders, type SalesOrder } from "@/lib/sales-orders";
 
-export type SalesOrderAction = "complete" | "cancel" | "refund";
+export type SalesOrderAction = "complete" | "cancel" | "refund" | "pickup";
 
 export function SalesOrderActionDialog({
   action,
@@ -30,8 +31,11 @@ export function SalesOrderActionDialog({
 }) {
   const [paymentMethodId, setPaymentMethodId] = useState("");
   const [reason, setReason] = useState("");
+  const [pickupDate, setPickupDate] = useState(order.pickupDate ?? "");
   const save = useMutation({
     mutationFn: () => {
+      if (action === "pickup")
+        return salesOrders.updatePickupDate(order.id, pickupDate || null);
       if (action === "cancel")
         return salesOrders.cancel(order.id, reason.trim());
       if (action === "refund")
@@ -51,6 +55,7 @@ export function SalesOrderActionDialog({
     complete: "Entregar pedido",
     cancel: "Anular pedido",
     refund: "Registrar devolución",
+    pickup: "Cambiar fecha de retiro",
   }[action];
   const description = {
     complete:
@@ -59,6 +64,7 @@ export function SalesOrderActionDialog({
         : "El pedido ya está pagado. Confirmá la entrega para generar la venta.",
     cancel:
       "Se liberarán los productos reservados. Podés registrar la devolución cuando entregues la seña.",
+    pickup: "Podés dejar la fecha vacía. El pedido conserva su reserva.",
     refund: `Confirmá cuando hayas devuelto los ${amount(order.depositAmountCents)} de la seña.`,
   }[action];
 
@@ -89,6 +95,18 @@ export function SalesOrderActionDialog({
               onChange={setPaymentMethodId}
               disabled={save.isPending}
             />
+          )}
+          {action === "pickup" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="pickup-date">Fecha de retiro</Label>
+              <Input
+                id="pickup-date"
+                type="date"
+                value={pickupDate}
+                disabled={save.isPending}
+                onChange={(event) => setPickupDate(event.target.value)}
+              />
+            </div>
           )}
           {action === "cancel" && (
             <div className="space-y-1.5">
@@ -122,7 +140,11 @@ export function SalesOrderActionDialog({
               disabled={disabled}
               variant={action === "cancel" ? "destructive" : "default"}
             >
-              {save.isPending ? "Guardando…" : title}
+              {save.isPending
+                ? "Guardando…"
+                : action === "pickup"
+                  ? "Guardar fecha"
+                  : title}
             </Button>
           </DialogFooter>
         </form>

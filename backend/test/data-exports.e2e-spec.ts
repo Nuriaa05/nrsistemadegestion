@@ -126,6 +126,7 @@ describe("complete financial exports and backup round trip", () => {
       .post("/api/sales-orders")
       .send({
         operationId: "export-order",
+        pickupDate: "2026-12-05",
         customerId: customer.id,
         items: [{ productId: profitProductId, qty: 1 }],
         depositAmountCents: 5000,
@@ -214,6 +215,7 @@ describe("complete financial exports and backup round trip", () => {
       results.map(({ body }) => body as Rows);
     expect(cell(orders, "ID pedido")).toBe(orderId);
     expect(cell(orders, "Seña ARS")).toBe(50);
+    expect(cell(orders, "Fecha de retiro")).toBe("2026-12-05");
     expect(cell(items, "Cantidad")).toBe(1);
     expect(cell(payments, "Importe ARS")).toBe(50);
     expect(cell(daily, "Señas y saldos netos ARS")).toBe(50);
@@ -658,7 +660,7 @@ describe("complete financial exports and backup round trip", () => {
     });
     await db.prisma.salesOrder.update({
       where: { id: orderId },
-      data: { notes: "Cambio posterior al respaldo" },
+      data: { notes: "Cambio posterior al respaldo", pickupDate: null },
     });
     await db.prisma.administrativeCashMovement.updateMany({
       where: { description: "Egreso de prueba" },

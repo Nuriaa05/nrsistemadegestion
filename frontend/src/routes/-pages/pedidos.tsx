@@ -4,7 +4,9 @@ import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarDays,
   Ellipsis,
+  MessageCircle,
   Plus,
   Printer,
   RotateCcw,
@@ -39,9 +41,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatDateTimeAR } from "@/lib/formatters";
+import { formatDateInputAR, formatDateTimeAR } from "@/lib/formatters";
 import { formatAmountCentsAsARS as amount } from "@/lib/money";
 import {
+  formatOrderPickupDate,
+  isOrderOverdue,
+  orderWhatsAppUrl,
+} from "@/lib/sales-order-follow-up";
+import {
+  type OrderFilter,
   type OrderStatus,
   salesOrders,
   type SalesOrder,
@@ -61,7 +69,7 @@ const statusTone = {
 export function PedidosPage() {
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<OrderStatus | "all">("all");
+  const [status, setStatus] = useState<OrderFilter | "all">("all");
   const [creating, setCreating] = useState(false);
   const [active, setActive] = useState<{
     order: SalesOrder;
@@ -78,6 +86,7 @@ export function PedidosPage() {
     queryFn: () => salesOrders.list(query),
   });
   const queryClient = useQueryClient();
+  const today = formatDateInputAR();
 
   function refresh(order: SalesOrder) {
     const keys = [
@@ -134,7 +143,7 @@ export function PedidosPage() {
           <Select
             value={status}
             onValueChange={(value) => {
-              setStatus(value as OrderStatus | "all");
+              setStatus(value as OrderFilter | "all");
               setPage(0);
             }}
           >
@@ -143,6 +152,7 @@ export function PedidosPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todos los estados</SelectItem>
+              <SelectItem value="Overdue">Demorados</SelectItem>
               {Object.entries(statusLabel).map(([key, label]) => (
                 <SelectItem key={key} value={key}>
                   {label}
@@ -167,13 +177,14 @@ export function PedidosPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[770px] text-left text-sm">
+            <table className="w-full min-w-[880px] text-left text-sm">
               <thead className="border-y">
                 <tr>
                   {[
                     "Pedido",
                     "Cliente",
                     "Estado",
+                    "Fecha de retiro",
                     "Total",
                     "Seña",
                     "Saldo",
@@ -182,7 +193,7 @@ export function PedidosPage() {
                     <th
                       key={label}
                       scope="col"
-                      className={`px-3 py-2 font-medium ${index >= 3 ? "text-right" : ""}`}
+                      className={`px-3 py-2 font-medium ${index >= 4 ? "text-right" : ""}`}
                     >
                       {label}
                     </th>
@@ -190,108 +201,154 @@ export function PedidosPage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {orders.data?.items.map((order) => (
-                  <tr key={order.id}>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <div className="font-semibold">PED-{order.number}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {formatDateTimeAR(order.createdAt)}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      {order.customerName}
-                      {order.customerPhone && (
+                {orders.data?.items.map((order) => {
+                  const overdue = isOrderOverdue(order, today);
+                  const whatsappUrl = orderWhatsAppUrl(order);
+                  return (
+                    <tr key={order.id}>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <div className="font-semibold">PED-{order.number}</div>
                         <div className="text-xs text-muted-foreground">
-                          {order.customerPhone}
+                          {formatDateTimeAR(order.createdAt)}
                         </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-3">
-                      <StatusBadge tone={statusTone[order.status]}>
-                        {statusLabel[order.status]}
-                      </StatusBadge>
-                      {order.sale && (
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          Venta {order.sale.number}
-                          {order.sale.status === "Anulada" ? " · anulada" : ""}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
-                      {amount(order.totalAmountCents)}
-                    </td>
-                    <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
-                      {amount(order.depositAmountCents)}
-                      {order.refundAmountCents > 0 && (
-                        <div className="text-xs text-muted-foreground">
-                          Devuelta
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
-                      {order.status === "Cancelled"
-                        ? "—"
-                        : amount(order.balanceAmountCents)}
-                    </td>
-                    <td className="px-3 py-3 text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label={`Acciones de pedido PED-${order.number}`}
-                          >
-                            <Ellipsis aria-hidden="true" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem asChild>
-                            <a
-                              href={salesOrders.receiptUrl(order.id)}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                      </td>
+                      <td className="px-3 py-3">
+                        {order.customerName}
+                        {order.customerPhone && (
+                          <div className="text-xs text-muted-foreground">
+                            {order.customerPhone}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3">
+                        <StatusBadge
+                          tone={
+                            overdue ? "destructive" : statusTone[order.status]
+                          }
+                        >
+                          {overdue ? "Demorado" : statusLabel[order.status]}
+                        </StatusBadge>
+                        {order.sale && (
+                          <div className="mt-1 text-xs text-muted-foreground">
+                            Venta {order.sale.number}
+                            {order.sale.status === "Anulada"
+                              ? " · anulada"
+                              : ""}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        {order.pickupDate ? (
+                          <time dateTime={order.pickupDate}>
+                            {formatOrderPickupDate(order.pickupDate)}
+                          </time>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            Sin fecha
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
+                        {amount(order.totalAmountCents)}
+                      </td>
+                      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
+                        {amount(order.depositAmountCents)}
+                        {order.refundAmountCents > 0 && (
+                          <div className="text-xs text-muted-foreground">
+                            Devuelta
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
+                        {order.status === "Cancelled"
+                          ? "—"
+                          : amount(order.balanceAmountCents)}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              aria-label={`Acciones de pedido PED-${order.number}`}
                             >
-                              <Printer aria-hidden="true" /> Imprimir orden
-                            </a>
-                          </DropdownMenuItem>
-                          {order.status === "Reserved" && (
-                            <>
-                              <DropdownMenuItem
-                                onSelect={() =>
-                                  setActive({ order, action: "complete" })
-                                }
+                              <Ellipsis aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem asChild>
+                              <a
+                                href={salesOrders.receiptUrl(order.id)}
+                                target="_blank"
+                                rel="noopener noreferrer"
                               >
-                                <Truck aria-hidden="true" /> Entregar pedido
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onSelect={() =>
-                                  setActive({ order, action: "cancel" })
-                                }
-                              >
-                                <XCircle aria-hidden="true" /> Anular pedido
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                          {order.status === "Cancelled" &&
-                            !order.refundAmountCents && (
-                              <DropdownMenuItem
-                                onSelect={() =>
-                                  setActive({ order, action: "refund" })
-                                }
-                              >
-                                <RotateCcw aria-hidden="true" /> Registrar
-                                devolución
-                              </DropdownMenuItem>
+                                <Printer aria-hidden="true" /> Imprimir orden
+                              </a>
+                            </DropdownMenuItem>
+                            {order.status === "Reserved" && (
+                              <>
+                                <DropdownMenuItem
+                                  onSelect={() =>
+                                    setActive({ order, action: "pickup" })
+                                  }
+                                >
+                                  <CalendarDays aria-hidden="true" /> Cambiar
+                                  fecha de retiro
+                                </DropdownMenuItem>
+                                {whatsappUrl ? (
+                                  <DropdownMenuItem asChild>
+                                    <a
+                                      href={whatsappUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                    >
+                                      <MessageCircle aria-hidden="true" />{" "}
+                                      Avisar por WhatsApp
+                                    </a>
+                                  </DropdownMenuItem>
+                                ) : (
+                                  <DropdownMenuItem disabled>
+                                    <MessageCircle aria-hidden="true" />
+                                    WhatsApp · falta un celular válido
+                                  </DropdownMenuItem>
+                                )}
+                                <DropdownMenuItem
+                                  onSelect={() =>
+                                    setActive({ order, action: "complete" })
+                                  }
+                                >
+                                  <Truck aria-hidden="true" /> Entregar pedido
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onSelect={() =>
+                                    setActive({ order, action: "cancel" })
+                                  }
+                                >
+                                  <XCircle aria-hidden="true" /> Anular pedido
+                                </DropdownMenuItem>
+                              </>
                             )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </td>
-                  </tr>
-                ))}
+                            {order.status === "Cancelled" &&
+                              !order.refundAmountCents && (
+                                <DropdownMenuItem
+                                  onSelect={() =>
+                                    setActive({ order, action: "refund" })
+                                  }
+                                >
+                                  <RotateCcw aria-hidden="true" /> Registrar
+                                  devolución
+                                </DropdownMenuItem>
+                              )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {(orders.isPending || orders.data?.items.length === 0) && (
                   <tr>
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       className="px-3 py-8 text-center text-muted-foreground"
                     >
                       {orders.isPending
@@ -344,6 +401,13 @@ export function PedidosPage() {
           onClose={() => setActive(null)}
           onSaved={(order) => {
             setActive(null);
+            if (active.action === "pickup") {
+              void queryClient.invalidateQueries({
+                queryKey: ["sales-orders"],
+              });
+              toast.success("Fecha de retiro guardada.");
+              return;
+            }
             refresh(order);
             if (active.action === "complete") {
               toast.success(

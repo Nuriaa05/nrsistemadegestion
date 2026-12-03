@@ -123,6 +123,7 @@ export class DataExportsService {
         "Número de venta",
         "Notas",
         "Motivo de anulación",
+        "Fecha de retiro",
       ],
       ...orders.map((row) => {
         const order = orderSummary(row);
@@ -140,6 +141,7 @@ export class DataExportsService {
           order.sale?.number ?? null,
           order.notes,
           order.cancelReason,
+          order.pickupDate,
         ];
       }),
     ];
