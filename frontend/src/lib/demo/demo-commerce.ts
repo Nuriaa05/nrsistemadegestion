@@ -1128,11 +1128,34 @@ export function demoCommerceRequest(
   }
   if (path === "/sales") {
     if (method === "GET") {
+      const categoryId = query.get("categoryId");
+      const subcategoryId = query.get("subcategoryId");
+      let sales = state.sales;
+      if (categoryId || subcategoryId) {
+        const matchingProductIds = new Set(
+          catalog.products
+            .filter(
+              (product) =>
+                (!categoryId || product.category.id === categoryId) &&
+                (!subcategoryId || product.subcategory?.id === subcategoryId),
+            )
+            .map((product) => product.id),
+        );
+        sales = sales.filter((sale) =>
+          sale.items.some(
+            (item) =>
+              (item.productId && matchingProductIds.has(item.productId)) ||
+              item.components?.some(({ productId }) =>
+                matchingProductIds.has(productId),
+              ),
+          ),
+        );
+      }
       const skip = Math.max(0, Number(query.get("skip")) || 0);
       const take = query.has("take")
         ? Math.max(0, Number(query.get("take")) || 0)
-        : state.sales.length;
-      return state.sales.slice(skip, skip + take);
+        : sales.length;
+      return sales.slice(skip, skip + take);
     }
     if (method === "POST") return createSale(state, catalog, body);
   }

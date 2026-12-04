@@ -103,11 +103,18 @@ const SALES_FETCH_PAGE_SIZE = 200;
 export function VentasPage() {
   const queryClient = useQueryClient();
   const search = useSearch({ from: "/ventas" });
+  const [categoryId, setCategoryId] = useState("");
+  const [subcategoryId, setSubcategoryId] = useState("");
   const salesQuery = useInfiniteQuery({
-    queryKey: ["sales", "history"],
+    queryKey: ["sales", "history", categoryId, subcategoryId],
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
-      salesRepository.findAll({ take: SALES_FETCH_PAGE_SIZE, skip: pageParam }),
+      salesRepository.findAll({
+        take: SALES_FETCH_PAGE_SIZE,
+        skip: pageParam,
+        categoryId: categoryId || undefined,
+        subcategoryId: subcategoryId || undefined,
+      }),
     getNextPageParam: (lastPage, allPages) =>
       lastPage.length === SALES_FETCH_PAGE_SIZE
         ? allPages.length * SALES_FETCH_PAGE_SIZE
@@ -117,6 +124,15 @@ export function VentasPage() {
     queryKey: ["settings"],
     queryFn: () => settingsRepository.getSettings(),
   });
+  const categories = settingsQuery.data?.categories ?? [];
+  const subcategories = categories
+    .filter(({ id }) => !categoryId || id === categoryId)
+    .flatMap((category) =>
+      (category.subcategories ?? []).map(({ id, name }) => ({
+        id,
+        label: categoryId ? name : `${category.name} / ${name}`,
+      })),
+    );
   const fiscalSettings = useQuery({
     queryKey: ["billing", "settings"],
     queryFn: billing.settings,
@@ -203,13 +219,13 @@ export function VentasPage() {
 
   useEffect(() => {
     setVisibleSalesCount(PAGE_LIST_INCREMENT);
-  }, [q, date, payment, quick]);
+  }, [q, date, payment, quick, categoryId, subcategoryId]);
 
   const fiscalConfig = fiscalSettings.data;
   const environment = fiscalConfig?.environment;
   useEffect(() => {
     setSelectedSales(new Set());
-  }, [q, date, payment, quick, environment]);
+  }, [q, date, payment, quick, categoryId, subcategoryId, environment]);
 
   const batchBlock = (sale: Sale) => {
     if (!fiscalConfig?.enabled || !fiscalConfig.issueDate)
@@ -267,11 +283,15 @@ export function VentasPage() {
   };
 
   const counts = useMemo(() => salesRepository.getCounts(sales), [sales]);
-  const paymentOptions = useMemo(
-    () =>
-      getPaymentFilterOptions(settingsQuery.data?.paymentMethods ?? [], sales),
-    [settingsQuery.data?.paymentMethods, sales],
-  );
+  const paymentOptions = useMemo(() => {
+    const options = getPaymentFilterOptions(
+      settingsQuery.data?.paymentMethods ?? [],
+      sales,
+    );
+    return payment !== "all" && !options.includes(payment)
+      ? [...options, payment]
+      : options;
+  }, [settingsQuery.data?.paymentMethods, sales, payment]);
   const receiptHeaderLines = settingsQuery.data
     ? buildReceiptHeaderLines(settingsQuery.data)
     : [];
@@ -327,20 +347,17 @@ export function VentasPage() {
         </Button>
       }
     >
-      {(salesQuery.isLoading || settingsQuery.isLoading) && (
+      {settingsQuery.isLoading && (
         <Card className="app-card-body text-sm text-muted-foreground">
           Cargando ventas...
         </Card>
       )}
-      {(salesQuery.error || settingsQuery.error) && (
-        <Card className="app-card-body text-sm text-destructive">
-          No se pudieron cargar las ventas.
-        </Card>
-      )}
-      {!salesQuery.isLoading &&
-        !settingsQuery.isLoading &&
-        !salesQuery.error &&
-        !settingsQuery.error && (
+      {!settingsQuery.isLoading &&
+        (settingsQuery.error ? (
+          <Card className="app-card-body text-sm text-destructive">
+            No se pudieron cargar las ventas.
+          </Card>
+        ) : (
           <>
             <div className="flex flex-wrap items-center gap-1.5">
               {(
@@ -411,8 +428,8 @@ export function VentasPage() {
                   </div>
                 }
               />
-              <CardToolbar className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-0">
-                <div className="relative md:col-span-2">
+              <CardToolbar className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-0">
+                <div className="relative sm:col-span-2">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
                     value={q}
@@ -439,6 +456,44 @@ export function VentasPage() {
                     {paymentOptions.map((option) => (
                       <SelectItem key={option} value={option}>
                         {option}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={categoryId || "all"}
+                  onValueChange={(value) => {
+                    setCategoryId(value === "all" ? "" : value);
+                    setSubcategoryId("");
+                  }}
+                >
+                  <SelectTrigger aria-label="Filtrar por rubro">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos los rubros</SelectItem>
+                    {categories.map(({ id, name }) => (
+                      <SelectItem key={id} value={id}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={subcategoryId || "all"}
+                  onValueChange={(value) =>
+                    setSubcategoryId(value === "all" ? "" : value)
+                  }
+                  disabled={!subcategories.length}
+                >
+                  <SelectTrigger aria-label="Filtrar por subrubro">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos los subrubros</SelectItem>
+                    {subcategories.map(({ id, label }) => (
+                      <SelectItem key={id} value={id}>
+                        {label}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -503,7 +558,11 @@ export function VentasPage() {
                           colSpan={10}
                           className="px-5 py-10 text-center text-muted-foreground"
                         >
-                          Sin ventas para los filtros aplicados.
+                          {salesQuery.isPending
+                            ? "Cargando ventas..."
+                            : salesQuery.isError
+                              ? "No se pudieron cargar las ventas."
+                              : "Sin ventas para los filtros aplicados."}
                         </td>
                       </tr>
                     )}
@@ -1069,7 +1128,7 @@ export function VentasPage() {
               </AlertDialogContent>
             </AlertDialog>
           </>
-        )}
+        ))}
       {billingSale && (
         <SaleFiscalDialog
           key={billingSale.id}

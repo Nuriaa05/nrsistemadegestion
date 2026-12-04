@@ -17,7 +17,13 @@ import {
   type CouponResponse,
   CouponsService,
 } from "../coupons/coupons.service";
-import { CancelSaleDto, CreateSaleDto, QuoteSaleDto, SaleCutModelDto } from "./dto/sale.dto";
+import {
+  CancelSaleDto,
+  CreateSaleDto,
+  type ListSalesQueryDto,
+  QuoteSaleDto,
+  SaleCutModelDto,
+} from "./dto/sale.dto";
 import {
   aggregatePricingItems,
   PricingResolver,
@@ -231,16 +237,31 @@ export class SalesService {
     private readonly inventoryLotsService: InventoryLotsService = new InventoryLotsService(),
   ) {}
 
-  async findAll(
-    options: { take?: number; skip?: number } = {},
-  ): Promise<SaleResponse[]> {
+  async findAll({
+    categoryId,
+    subcategoryId,
+    take,
+    skip,
+  }: ListSalesQueryDto = {}): Promise<SaleResponse[]> {
+    const product = { categoryId, subcategoryId };
+    const where: Prisma.SaleWhereInput | undefined =
+      categoryId || subcategoryId
+        ? {
+            items: {
+              some: {
+                OR: [{ product }, { components: { some: { product } } }],
+              },
+            },
+          }
+        : undefined;
     const sales = await this.prisma.sale.findMany({
+      where,
       include: saleInclude,
       // El desempate por id mantiene estable la paginacion entre paginas
       // cuando varias ventas comparten la misma fecha.
       orderBy: [{ date: "desc" }, { id: "desc" }],
-      ...(options.take !== undefined ? { take: options.take } : {}),
-      ...(options.skip !== undefined ? { skip: options.skip } : {}),
+      take,
+      skip,
     });
 
     return sales.map((sale) => this.serializeSale(sale));

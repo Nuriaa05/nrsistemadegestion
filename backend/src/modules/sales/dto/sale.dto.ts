@@ -18,6 +18,18 @@ import {
 
 export class ListSalesQueryDto {
   @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  categoryId?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  subcategoryId?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)

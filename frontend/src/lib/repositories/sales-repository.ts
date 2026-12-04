@@ -252,11 +252,18 @@ export const salesRepository = {
   },
 
   async findAll(
-    options: { take?: number; skip?: number } = {},
+    options: {
+      take?: number;
+      skip?: number;
+      categoryId?: string;
+      subcategoryId?: string;
+    } = {},
   ): Promise<Sale[]> {
     const sales = await apiClient.get<ApiSale[]>("/sales", {
       take: options.take,
       skip: options.skip,
+      categoryId: options.categoryId,
+      subcategoryId: options.subcategoryId,
     });
     return sales.map(toSale);
   },

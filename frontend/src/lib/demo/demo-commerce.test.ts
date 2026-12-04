@@ -67,6 +67,26 @@ function setup() {
 }
 
 describe("demo commerce", () => {
+  it("applies the product filters before paginating demo sales", () => {
+    const { commerce, request, product } = setup();
+    product.subcategory = { id: "demo-subcategory", name: "Velas" };
+    const matching = commerce.sales[0];
+    commerce.sales.unshift({
+      ...matching,
+      id: "sale-other-category",
+      items: [{ ...matching.items[0], productId: "other-product" }],
+    });
+
+    const query = new URLSearchParams({
+      categoryId: product.category.id,
+      subcategoryId: product.subcategory.id,
+      take: "1",
+    });
+    expect(request("GET", "/sales", {}, query)).toEqual([matching]);
+    query.set("categoryId", "other-category");
+    expect(request("GET", "/sales", {}, query)).toEqual([]);
+  });
+
   it("uses the same product prices in preview, quote, and sale creation", () => {
     const { request, product } = setup();
     const initialStock = product.physicalStock;

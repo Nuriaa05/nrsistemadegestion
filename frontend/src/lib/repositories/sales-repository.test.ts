@@ -103,6 +103,25 @@ describe("sales repository customer details", () => {
     expect(sales[1].customerName).toBeUndefined();
     expect(sales[1].customerPhone).toBeUndefined();
   });
+
+  it("sends category and subcategory with sales pagination", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json([]));
+
+    await salesRepository.findAll({
+      categoryId: "cat-1",
+      subcategoryId: "sub-1",
+      take: 200,
+      skip: 200,
+    });
+
+    const url = new URL(String(vi.mocked(fetch).mock.calls[0][0]));
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      categoryId: "cat-1",
+      subcategoryId: "sub-1",
+      take: "200",
+      skip: "200",
+    });
+  });
 });
 
 describe("sales repository date filter", () => {

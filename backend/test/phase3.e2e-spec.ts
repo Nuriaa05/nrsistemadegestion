@@ -61,6 +61,85 @@ describe("Phase 3 endpoints", () => {
     });
   });
 
+  it("filters complete sales by product classification before pagination", async () => {
+    const subcategory = await db.prisma.subcategory.create({
+      data: { categoryId: "c0", name: "Subrubro de prueba" },
+    });
+    await db.prisma.product.update({
+      where: { id: "p1" },
+      data: { subcategoryId: subcategory.id },
+    });
+    const line = {
+      productName: "Producto de prueba",
+      barcode: "FILTER-QA",
+      qty: 1,
+      unitPriceAmountCents: 1000,
+      lineTotalAmountCents: 1000,
+    };
+    const receipt = { status: "Confirmada", deliveryStatus: "Entregado" };
+    const matching = await db.prisma.sale.create({
+      data: {
+        ...receipt,
+        number: "FILTER-QA-001",
+        date: new Date("2026-01-01T12:00:00Z"),
+        subtotalAmountCents: 2000,
+        totalAmountCents: 2000,
+        items: {
+          create: [
+            { ...line, productId: "p2" },
+            {
+              ...line,
+              itemType: "Combo",
+              components: {
+                create: {
+                  productId: "p1",
+                  productName: "Componente de prueba",
+                  barcode: "FILTER-QA-COMPONENT",
+                  qtyPerCombo: 1,
+                  totalQty: 1,
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+    const newer = await db.prisma.sale.create({
+      data: {
+        ...receipt,
+        number: "FILTER-QA-002",
+        date: new Date("2026-01-02T12:00:00Z"),
+        subtotalAmountCents: 1000,
+        totalAmountCents: 1000,
+        items: { create: { ...line, productId: "p2" } },
+      },
+    });
+    const http = request(app.getHttpServer());
+
+    await http
+      .get("/api/sales")
+      .query({ categoryId: "c0", subcategoryId: subcategory.id, take: 1 })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject([{ id: matching.id, totalAmountCents: 2000 }]);
+        expect(body[0].items).toHaveLength(2);
+      });
+    await http
+      .get("/api/sales")
+      .query({ categoryId: "c1", take: 1 })
+      .expect(200)
+      .expect(({ body }) => expect(body).toMatchObject([{ id: newer.id }]));
+    await http
+      .get("/api/sales")
+      .query({ subcategoryId: subcategory.id })
+      .expect(200)
+      .expect(({ body }) => expect(body).toMatchObject([{ id: matching.id }]));
+    await http
+      .get("/api/sales")
+      .query({ categoryId: "c1", subcategoryId: subcategory.id })
+      .expect(200, []);
+  });
+
   it("previews Excel row errors and imports products and initial stock atomically", async () => {
     const http = request(app.getHttpServer());
     const original = await db.prisma.product.findUniqueOrThrow({
