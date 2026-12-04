@@ -61,6 +61,45 @@ it("shows phone lookup and payment methods for a draft with old financing terms"
   client.clear();
 });
 
+it.each([
+  { customerId: "cliente", customerName: "", showsCompletion: true },
+  {
+    customerId: "cliente",
+    customerName: "Ana Ejemplo",
+    showsCompletion: false,
+  },
+  { customerId: "", customerName: "", showsCompletion: false },
+])(
+  "ofrece completar el nombre solo para una ficha seleccionada sin nombre",
+  ({ customerId, customerName, showsCompletion }) => {
+    const client = new QueryClient();
+    client.setQueryData(["products", "active"], []);
+    client.setQueryData(["combos", "active"], []);
+    client.setQueryData(["stock", "products"], []);
+    client.setQueryData(["settings"], {
+      business: { name: "NR", address: "", cuit: "", phone: "" },
+      receipt: { header: "", footer: "" },
+      paymentMethods: [],
+    });
+    const draft = {
+      ...createEmptySaleDraft(),
+      customerId,
+      customerName,
+      customerPhone: "3624123456",
+    };
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <SaleDraftContext.Provider value={{ draft, setDraft: vi.fn() }}>
+          <NuevaVenta />
+        </SaleDraftContext.Provider>
+      </QueryClientProvider>,
+    );
+    expect(html.includes("Completar nombre")).toBe(showsCompletion);
+    expect(html).toContain("Confirmar venta");
+    client.clear();
+  },
+);
+
 it("pide modelos de corte solo para las láminas personalizadas", () => {
   const client = new QueryClient();
   const sheet = {
