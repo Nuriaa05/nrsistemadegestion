@@ -2,6 +2,7 @@ import { pricingContextLabel, type PricingSnapshot } from "@/lib/price-lists";
 import type { SaleFinance, PaymentTerms } from "@/lib/collections";
 import { apiClient, getApiBaseUrl } from "@/lib/api-client";
 import { basisPointsToPercentInput } from "@/lib/payment-pricing";
+import { saleRoundingAmountCents } from "@/lib/money";
 import {
   buildReceiptHeaderLines,
   RECEIPT_FINAL_RULE,
@@ -307,10 +308,12 @@ export function buildBrowserReceiptHtml(
 
 function renderPricingLines(receipt: SaleReceiptResponse): string[] {
   const lines: string[] = [];
+  const rounding = saleRoundingAmountCents(receipt.totals);
 
   if (
     receipt.totals.discountAmountCents > 0 ||
-    receipt.totals.surchargeAmountCents > 0
+    receipt.totals.surchargeAmountCents > 0 ||
+    rounding !== 0
   ) {
     lines.push(
       row(
@@ -340,6 +343,8 @@ function renderPricingLines(receipt: SaleReceiptResponse): string[] {
     );
   }
 
+  if (rounding !== 0)
+    lines.push(row("Redondeo", formatAmountCentsAsARS(rounding)));
   return lines;
 }
 

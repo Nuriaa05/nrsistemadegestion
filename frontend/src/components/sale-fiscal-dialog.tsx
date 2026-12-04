@@ -22,6 +22,7 @@ import {
 } from "@/lib/billing";
 import type { Sale } from "@/lib/contracts";
 import { formatARS } from "@/lib/formatters";
+import { saleRoundingAmountCents } from "@/lib/money";
 import { shareableInvoice } from "@/lib/invoice-whatsapp";
 
 const amount = (cents: number) => formatARS(cents / 100);
@@ -40,6 +41,7 @@ function InvoiceReview({
   busy: boolean;
   submit: (recipient: FiscalRecipient) => void;
 }) {
+  const rounding = saleRoundingAmountCents(details);
   const initial = previous?.snapshot.recipient;
   const [condition, setCondition] = useState<number | null>(
     initial?.vatCondition ?? 5,
@@ -142,7 +144,8 @@ function InvoiceReview({
             </div>
           ))}
           {(details.discountAmountCents > 0 ||
-            details.surchargeAmountCents > 0) && (
+            details.surchargeAmountCents > 0 ||
+            rounding !== 0) && (
             <div className="flex justify-between gap-2">
               <span>Subtotal</span>
               <span>{amount(details.subtotalAmountCents)}</span>
@@ -158,6 +161,12 @@ function InvoiceReview({
             <div className="flex justify-between gap-2">
               <span>Recargo</span>
               <span>{amount(details.surchargeAmountCents)}</span>
+            </div>
+          )}
+          {rounding !== 0 && (
+            <div className="flex justify-between gap-2">
+              <span>Redondeo</span>
+              <span>{amount(rounding)}</span>
             </div>
           )}
           <div className="flex justify-between gap-2 border-t pt-1 font-semibold">

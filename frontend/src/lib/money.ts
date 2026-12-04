@@ -29,6 +29,27 @@ export function pesosToAmountCents(value: number): number {
   return Math.round(value * 100);
 }
 
+export function retailPriceAmountCents(basePriceAmountCents: number): number {
+  return Math.round((basePriceAmountCents * 121) / 100);
+}
+
+export function saleRoundingAmountCents({
+  subtotalAmountCents,
+  discountAmountCents,
+  surchargeAmountCents,
+  totalAmountCents,
+}: {
+  subtotalAmountCents: number;
+  discountAmountCents: number;
+  surchargeAmountCents: number;
+  totalAmountCents: number;
+}): number {
+  return (
+    totalAmountCents -
+    (subtotalAmountCents - discountAmountCents + surchargeAmountCents)
+  );
+}
+
 export function amountCentsToPesos(amountCents: number): number {
   if (!Number.isInteger(amountCents)) {
     throw new Error("El importe en centavos debe ser entero.");

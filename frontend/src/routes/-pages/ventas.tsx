@@ -55,6 +55,11 @@ import {
   type BillingSettings,
 } from "@/lib/billing";
 import { formatARS, formatDateTimeAR } from "@/lib/formatters";
+import {
+  formatAmountCentsAsARS,
+  pesosToAmountCents,
+  saleRoundingAmountCents,
+} from "@/lib/money";
 import { shareableInvoice } from "@/lib/invoice-whatsapp";
 import {
   salesRepository,
@@ -159,6 +164,16 @@ export function VentasPage() {
   const [payment, setPayment] = useState<"all" | string>("all");
   const [quick, setQuick] = useState<DeliveryFilter>(search.entrega ?? "all");
   const [viewing, setViewing] = useState<Sale | null>(null);
+  const viewingRounding = viewing
+    ? saleRoundingAmountCents({
+        subtotalAmountCents: pesosToAmountCents(
+          viewing.subtotal ?? viewing.total,
+        ),
+        discountAmountCents: pesosToAmountCents(viewing.discount ?? 0),
+        surchargeAmountCents: pesosToAmountCents(viewing.surcharge ?? 0),
+        totalAmountCents: pesosToAmountCents(viewing.total),
+      })
+    : 0;
   const [billingSale, setBillingSale] = useState<Sale | null>(null);
   const [sharingSale, setSharingSale] = useState<Sale | null>(null);
   const [selectedSales, setSelectedSales] = useState<Set<string>>(new Set());
@@ -854,7 +869,8 @@ export function VentasPage() {
                     ))}
                     <div className="border-t border-dashed border-border my-2" />
                     {((viewing.discount ?? 0) > 0 ||
-                      (viewing.surcharge ?? 0) > 0) && (
+                      (viewing.surcharge ?? 0) > 0 ||
+                      viewingRounding !== 0) && (
                       <div className="flex justify-between">
                         <span>Subtotal</span>
                         <span className="tabular-nums">
@@ -886,6 +902,12 @@ export function VentasPage() {
                         <span className="tabular-nums">
                           {formatARS(viewing.surcharge ?? 0)}
                         </span>
+                      </div>
+                    )}
+                    {viewingRounding !== 0 && (
+                      <div className="flex justify-between gap-2">
+                        <span>Redondeo</span>
+                        <span>{formatAmountCentsAsARS(viewingRounding)}</span>
                       </div>
                     )}
                     <div className="flex justify-between font-semibold">

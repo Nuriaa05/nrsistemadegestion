@@ -99,6 +99,10 @@ export class CardPlanDto {
 export class CreateSaleDto {
   @IsOptional()
   @IsBoolean()
+  applyRetailPricing?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   reviewInvoice?: boolean;
 
   @IsOptional()

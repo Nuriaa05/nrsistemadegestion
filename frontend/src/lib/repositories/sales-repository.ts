@@ -90,6 +90,7 @@ export type ApiSale = Partial<ApiSalePricing> & {
 };
 
 export type CreateSaleInput = {
+  applyRetailPricing?: boolean;
   reviewInvoice?: boolean;
   expectedPricingFingerprint?: string;
   customerId?: string;

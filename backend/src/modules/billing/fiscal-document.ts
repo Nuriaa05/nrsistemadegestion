@@ -117,6 +117,10 @@ export function validateRecipient(
   return { ...recipient, documentNumber, name, address };
 }
 
+export function fiscalRoundingAmountCents(data: FiscalSnapshot): number {
+  return data.totalAmountCents - (data.subtotalAmountCents - data.discountAmountCents + data.surchargeAmountCents);
+}
+
 export function readSnapshot(json: string): FiscalSnapshot {
   return JSON.parse(json) as FiscalSnapshot;
 }

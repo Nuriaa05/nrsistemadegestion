@@ -267,6 +267,72 @@ describe("Facturación C", () => {
         recipient: { vatCondition: 5, documentType: 99, documentNumber: "0" },
       });
 
+  it.each([false, true])(
+    "cobra el mismo precio final con o sin revisión de la factura (%s)",
+    async (reviewInvoice) => {
+      enableBilling();
+      arca.issue.mockResolvedValue(authorization);
+      const http = request(app.getHttpServer());
+      const product = await db.prisma.product.findUniqueOrThrow({
+        where: { id: "p1" },
+      });
+      await db.prisma.product.update({
+        where: { id: product.id },
+        data: { priceAmountCents: 1_239_669 },
+      });
+      try {
+        const input = {
+          applyRetailPricing: true,
+          paymentMethodId: "pm1",
+          deliveryStatus: "Pendiente",
+          items: [{ productId: product.id, qty: 1 }],
+          cashReceivedAmountCents: 1_600_000,
+        };
+        const { body: quote } = await http
+          .post("/api/sales/quote")
+          .send(input)
+          .expect(200);
+        expect(quote).toMatchObject({
+          pricing: {
+            lines: [
+              expect.objectContaining({
+                retailBasePriceAmountCents: 1_239_669,
+              }),
+            ],
+          },
+          subtotalAmountCents: 1_499_999,
+          totalAmountCents: 1_500_000,
+          changeAmountCents: 100_000,
+        });
+        const { body: sale } = await http
+          .post("/api/sales")
+          .send({
+            ...input,
+            reviewInvoice,
+            expectedPricingFingerprint: quote.pricing.fingerprint,
+          })
+          .expect(201);
+        expect(sale.totalAmountCents).toBe(quote.totalAmountCents);
+        const { body: receipt } = await http
+          .get(`/api/sales/${sale.id}/receipt`)
+          .expect(200);
+        expect(receipt.totals.totalAmountCents).toBe(1_500_000);
+        if (reviewInvoice) {
+          const { body: invoice } = await sendInvoice(
+            sale.id,
+            "retail-rounding-factura",
+          ).expect(200);
+          expect(invoice.snapshot.totalAmountCents).toBe(sale.totalAmountCents);
+        }
+      } finally {
+        await db.prisma.product.update({
+          where: { id: product.id },
+          data: { priceAmountCents: product.priceAmountCents },
+        });
+      }
+    },
+  );
+
   it("activa el modo para ventas nuevas y conserva la factura al recuperar una venta", async () => {
     enableBilling();
     const previous = await createSale();

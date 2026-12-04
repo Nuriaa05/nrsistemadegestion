@@ -1,3 +1,4 @@
+import { retailPriceAmountCents } from "@/lib/money";
 import {
   unidentifiedConsumer,
   type BillingSettings,
@@ -269,7 +270,12 @@ function previewPricing(
   };
 }
 
-function priceCart(catalog: Catalog, customer: Customer | null, body: Body) {
+function priceCart(
+  catalog: Catalog,
+  customer: Customer | null,
+  body: Body,
+  applyRetailPricing = false,
+) {
   const { catalogPrices: _, ...pricing } = previewPricing(
     catalog,
     customer,
@@ -278,6 +284,20 @@ function priceCart(catalog: Catalog, customer: Customer | null, body: Body) {
   void _;
   if (pricing.lines.length === 0)
     throw new DemoError(400, "Agregá al menos un producto.");
+  if (applyRetailPricing) {
+    pricing.lines = pricing.lines.map((line) => ({
+      ...line,
+      retailBasePriceAmountCents: line.appliedPriceAmountCents,
+      basePriceAmountCents: retailPriceAmountCents(line.basePriceAmountCents),
+      appliedPriceAmountCents: retailPriceAmountCents(
+        line.appliedPriceAmountCents,
+      ),
+    }));
+    pricing.fingerprint = fingerprint({
+      pricing: pricing.fingerprint,
+      applyRetailPricing,
+    });
+  }
   const items = pricing.lines.map((line) => ({
     productId: line.itemId,
     productName: getProduct(catalog, line.itemId).name,
@@ -387,14 +407,23 @@ function prepareSale(catalog: Catalog, body: Body) {
     );
   }
   const customer = getCustomer(catalog, body.customerId);
-  const { items, pricing, subtotal } = priceCart(catalog, customer, body);
+  const applyRetailPricing = body.applyRetailPricing === true;
+  const { items, pricing, subtotal } = priceCart(
+    catalog,
+    customer,
+    body,
+    applyRetailPricing,
+  );
   checkStock(catalog, items, body.allowNegativeStock === true);
   const payment = getPayment(catalog, body.paymentMethodId);
   const surchargeAmountCents = Math.round(
     (subtotal * payment.surchargeBasisPoints) / 10_000,
   );
+  const amountBeforeRounding = subtotal + surchargeAmountCents;
   const totalAmountCents = integer(
-    subtotal + surchargeAmountCents,
+    applyRetailPricing
+      ? Math.round(amountBeforeRounding / 100) * 100
+      : amountBeforeRounding,
     "El importe total es demasiado grande.",
   );
   const cashAmount = body.cashReceivedAmountCents;

@@ -14,6 +14,7 @@ export type SaleCouponAdjustment = {
 
 export type SalePricingAdjustments = {
   coupon?: SaleCouponAdjustment | null;
+  roundToWholePeso?: boolean;
   surchargeBasisPoints?: number;
   cashReceivedAmountCents?: number | null;
 };
@@ -54,7 +55,10 @@ export class TotalsService {
     const surchargeAmountCents = Math.round(
       (netAmountCents * (adjustments.surchargeBasisPoints ?? 0)) / 10_000,
     );
-    const totalAmountCents = netAmountCents + surchargeAmountCents;
+    const amountBeforeRounding = netAmountCents + surchargeAmountCents;
+    const totalAmountCents = adjustments.roundToWholePeso
+      ? Math.round(amountBeforeRounding / 100) * 100
+      : amountBeforeRounding;
     const cashReceivedAmountCents =
       adjustments.cashReceivedAmountCents ?? null;
     const hasEnoughCash =

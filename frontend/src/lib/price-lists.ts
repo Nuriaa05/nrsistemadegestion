@@ -21,6 +21,7 @@ export type PricingLine = {
   qty: number;
   basePriceAmountCents: number;
   appliedPriceAmountCents: number;
+  retailBasePriceAmountCents?: number;
   origin: "Catalog" | "List";
   effectiveMinimumQty: number | null;
   components: Array<{ productId: string; qtyPerCombo: number }>;

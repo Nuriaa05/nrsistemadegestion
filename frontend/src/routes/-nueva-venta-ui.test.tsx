@@ -157,5 +157,11 @@ it("pide modelos de corte solo para las láminas personalizadas", () => {
   expect(html).toContain('value="iPhone 13"');
   expect(html).toContain('value="Moto G54"');
   expect(html).toContain("2 de 2 láminas asignadas");
+  const cart = html.match(/<tbody>(.*?)<\/tbody>/)?.[1];
+  expect(cart).toContain(">$200</td>");
+  expect(cart).toContain(">$400</td>");
+  expect(cart).not.toContain(">$242</td>");
+  expect(html).toContain("Ajuste de precio (21%)");
+  expect(html).toMatch(/data-testid="sale-total">\$726<\/span>/);
   client.clear();
 });

@@ -4,6 +4,7 @@ import {
   CREDIT_NOTE_C,
   displayFiscalNumber,
   fiscalQr,
+  fiscalRoundingAmountCents,
   readSnapshot,
 } from "./fiscal-document";
 import type { FiscalDocument } from "@prisma/client";
@@ -42,6 +43,7 @@ const escape = (value: unknown) =>
 
 export async function printFiscalDocument(document: PrintableFiscalDocument) {
   const data = readSnapshot(document.snapshot);
+  const rounding = fiscalRoundingAmountCents(data);
   const { issuer, recipient } = data;
   const number = displayFiscalNumber(issuer.pointOfSale, document.number);
   const title = fiscalDocumentTitle(document.type);
@@ -108,6 +110,7 @@ ${document.cancelReason ? `<p>Motivo · ${escape(document.cancelReason)}</p>` : 
 <div><dt>Subtotal</dt><dd>${fiscalAmount(data.subtotalAmountCents)}</dd></div>
 ${data.discountAmountCents ? `<div><dt>Descuento</dt><dd>${fiscalAmount(-data.discountAmountCents)}</dd></div>` : ""}
 ${data.surchargeAmountCents ? `<div><dt>Recargo</dt><dd>${fiscalAmount(data.surchargeAmountCents)}</dd></div>` : ""}
+${rounding ? `<div><dt>Redondeo</dt><dd>${fiscalAmount(rounding)}</dd></div>` : ""}
 <div><dt>Total en pesos</dt><dd>${fiscalAmount(data.totalAmountCents)}</dd></div>
 </dl>
 </section>

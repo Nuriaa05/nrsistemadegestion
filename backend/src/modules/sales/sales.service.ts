@@ -651,6 +651,7 @@ export class SalesService {
     >,
   ): Promise<SalePricingContext> {
     const pricingOnly = quoteOptions?.pricingOnly === true;
+    const applyRetailPricing = dto.applyRetailPricing === true;
     const requestedItems = aggregatePricingItems(dto.items);
     if (dto.customerId) {
       const customer = await tx.customer.findUnique({
@@ -713,17 +714,28 @@ export class SalesService {
       dto.items,
       dto.customerId,
     );
+    const prices = applyRetailPricing
+      ? resolved.lines.map((line) => ({
+          ...line,
+          retailBasePriceAmountCents: line.appliedPriceAmountCents,
+          basePriceAmountCents: Math.round((line.basePriceAmountCents * 121) / 100),
+          appliedPriceAmountCents: Math.round((line.appliedPriceAmountCents * 121) / 100),
+        }))
+      : resolved.lines;
     for (const line of preparedLines) {
-      const price = resolved.lines.find(
+      const price = prices.find(
         (item) =>
           item.itemType === line.itemType &&
           item.itemId === (line.productId ?? line.comboId),
       )!;
       line.unitPriceAmountCents = price.appliedPriceAmountCents;
       line.lineTotalAmountCents = line.qty * price.appliedPriceAmountCents;
+      if (applyRetailPricing)
+        line.comboDiscountAmountCents = Math.round((line.comboDiscountAmountCents * 121) / 100);
     }
     const totals = this.totalsService.calculateSaleTotals(preparedLines, {
       coupon,
+      roundToWholePeso: applyRetailPricing,
       surchargeBasisPoints: payment.surchargeBasisPoints,
       cashReceivedAmountCents: payment.cashHandling
         ? dto.cashReceivedAmountCents
@@ -738,11 +750,12 @@ export class SalesService {
       listName: resolved.listName,
       countedUnits: resolved.countedUnits,
       globalMinimumQty: resolved.globalMinimumQty,
-      lines: resolved.lines,
+      lines: prices,
       fingerprint: resolved.fingerprint,
     };
     pricing.fingerprint = pricingFingerprint({
       pricing: resolved.fingerprint,
+      ...(applyRetailPricing ? { applyRetailPricing } : {}),
       paymentTerms: dto.paymentTerms ?? "Immediate",
       paymentMethodId: payment.id,
       surchargeBasisPoints: payment.surchargeBasisPoints,

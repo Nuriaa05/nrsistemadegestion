@@ -43,6 +43,12 @@ import {
 } from "@/lib/contracts";
 import { formatARS, formatReceiptDateTimeAR } from "@/lib/formatters";
 import {
+  formatAmountCentsAsARS,
+  pesosToAmountCents,
+  retailPriceAmountCents,
+  saleRoundingAmountCents,
+} from "@/lib/money";
+import {
   RECEIPT_FINAL_RULE,
   buildReceiptHeaderLines,
   getReceiptFooter,
@@ -210,6 +216,7 @@ export function NuevaVenta() {
   const checkoutTerms = {
     customerId: customerId || undefined,
     paymentTerms: "Immediate" as const,
+    applyRetailPricing: true,
   };
   const [customerFieldsKey, setCustomerFieldsKey] = useState(0);
   const [confirmed, setConfirmed] = useState(false);
@@ -249,7 +256,6 @@ export function NuevaVenta() {
   const receiptNumber = confirmedSale?.number ?? "000000";
 
   const locked = confirmed;
-  const subtotal = lines.reduce((s, l) => s + l.product.price * l.qty, 0);
   const availablePaymentMethods = useMemo(
     () =>
       getSalePaymentMethods(
@@ -373,9 +379,13 @@ export function NuevaVenta() {
     placeholderData: (previous) => previous,
     retry: false,
   });
-  const resolvedSnapshot = confirmedSale
+  const currentPricing =
+    (quoteQuery.isPlaceholderData ? undefined : quoteQuery.data) ??
+    (priceQuery.isPlaceholderData ? undefined : priceQuery.data);
+  const salePricing = confirmedSale
     ? confirmedSale.pricingSnapshot
-    : (quoteQuery.data?.pricing ?? previewQuery.data);
+    : currentPricing?.pricing;
+  const resolvedSnapshot = salePricing ?? previewQuery.data;
   const displayLines = lines.map((line) => {
     const confirmedItem = confirmedSale?.items.find(
       (item) =>
@@ -386,23 +396,42 @@ export function NuevaVenta() {
       resolvedSnapshot?.lines,
       line.product.itemType,
       line.product.id,
+      !confirmedSale && !salePricing,
     );
     const product = {
       ...line.product,
       name: confirmedItem?.name ?? line.product.name,
-      price: confirmedItem?.price ?? resolved?.price ?? line.product.price,
+      price:
+        confirmedItem?.price ??
+        resolved?.price ??
+        (confirmedSale
+          ? line.product.price
+          : retailPriceAmountCents(pesosToAmountCents(line.product.price)) /
+            100),
     };
     if (product.itemType === "Combo" && confirmedItem?.components)
       product.items = confirmedItem.components.map((item) => ({
         ...item,
         qty: item.qty / confirmedItem.qty,
       }));
+    const catalogPrice = confirmedSale
+      ? null
+      : getResolvedItemPrice(
+          previewQuery.data?.lines,
+          line.product.itemType,
+          line.product.id,
+        );
+    const cartPrice =
+      resolved?.retailBasePrice ??
+      catalogPrice?.price ??
+      (confirmedSale ? product.price : line.product.price);
     return {
       ...line,
       qty: confirmedItem?.qty ?? line.qty,
       cutModels: confirmedItem?.cutModels ?? getLineCutModels(line),
       product,
-      habitualPrice: resolved?.habitualPrice ?? line.product.price,
+      cartPrice,
+      habitualPrice: catalogPrice?.habitualPrice ?? cartPrice,
     };
   });
   const effectivePrice = (item: SaleCatalogItem) =>
@@ -411,6 +440,12 @@ export function NuevaVenta() {
       item.itemType,
       item.id,
     );
+  const subtotal =
+    displayLines.reduce(
+      (total, line) =>
+        total + line.qty * pesosToAmountCents(line.product.price),
+      0,
+    ) / 100;
   const confirmedPricing = confirmedSale
     ? {
         pricing: confirmedSale.pricingSnapshot ?? undefined,
@@ -430,8 +465,22 @@ export function NuevaVenta() {
       }
     : null;
   const pricing: SaleQuote | null | undefined =
-    confirmedPricing ??
-    (lines.length > 0 ? (quoteQuery.data ?? priceQuery.data) : undefined);
+    confirmedPricing ?? (lines.length > 0 ? currentPricing : undefined);
+  const finalSubtotal = pricing?.subtotal ?? subtotal;
+  const baseSubtotal = displayLines.reduce(
+    (total, line) => total + line.qty * pesosToAmountCents(line.cartPrice),
+    0,
+  );
+  const priceAdjustment = pesosToAmountCents(finalSubtotal) - baseSubtotal;
+  const saleTotal = pricing?.total ?? Math.round(subtotal);
+  const rounding = pricing
+    ? saleRoundingAmountCents({
+        subtotalAmountCents: pesosToAmountCents(pricing.subtotal),
+        discountAmountCents: pesosToAmountCents(pricing.discount),
+        surchargeAmountCents: pesosToAmountCents(pricing.surcharge),
+        totalAmountCents: pesosToAmountCents(pricing.total),
+      })
+    : 0;
   const cashInputMissing =
     selectedPaymentMethod?.cashHandling === true &&
     cashReceivedInput.trim().length === 0;
@@ -1101,7 +1150,9 @@ export function NuevaVenta() {
                       Cantidad
                     </th>
                     <th className="app-table-heading font-medium text-right w-32">
-                      Precio
+                      {locked && priceAdjustment === 0
+                        ? "Precio"
+                        : "Precio base"}
                     </th>
                     <th className="app-table-heading font-medium text-right w-32">
                       Subtotal
@@ -1246,15 +1297,15 @@ export function NuevaVenta() {
                           )}
                         </td>
                         <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">
-                          {formatARS(l.product.price)}
-                          {l.habitualPrice !== l.product.price ? (
+                          {formatARS(l.cartPrice)}
+                          {l.habitualPrice !== l.cartPrice ? (
                             <span className="block text-xs text-muted-foreground">
                               Habitual {formatARS(l.habitualPrice)}
                             </span>
                           ) : null}
                         </td>
                         <td className="px-5 py-3 text-right tabular-nums font-medium">
-                          {formatARS(l.product.price * l.qty)}
+                          {formatARS(l.cartPrice * l.qty)}
                         </td>
                         <td className="px-2 py-3">
                           {!locked && (
@@ -1320,8 +1371,15 @@ export function NuevaVenta() {
               ) : null}
               <Row
                 label="Subtotal"
-                value={formatARS(pricing?.subtotal ?? subtotal)}
+                value={formatAmountCentsAsARS(baseSubtotal)}
               />
+              {priceAdjustment !== 0 && (
+                <Row
+                  label="Ajuste de precio (21%)"
+                  value={formatAmountCentsAsARS(priceAdjustment)}
+                  muted
+                />
+              )}
               {(pricing?.discount ?? 0) > 0 && pricing?.couponCode && (
                 <Row
                   label={`Cupón ${pricing.couponCode}`}
@@ -1336,6 +1394,13 @@ export function NuevaVenta() {
                   muted
                 />
               )}
+              {rounding !== 0 && (
+                <Row
+                  label="Redondeo"
+                  value={formatAmountCentsAsARS(rounding)}
+                  muted
+                />
+              )}
               <div className="border-t border-border my-3" />
               <div className="flex justify-between text-base">
                 <span className="font-semibold">Total</span>
@@ -1343,7 +1408,7 @@ export function NuevaVenta() {
                   className="font-semibold tabular-nums"
                   data-testid="sale-total"
                 >
-                  {formatARS(pricing?.total ?? subtotal)}
+                  {formatARS(saleTotal)}
                 </span>
               </div>
               {pricing?.finance?.paymentTerms === "DirectInstallments" ? (
@@ -1748,7 +1813,8 @@ export function NuevaVenta() {
                 <div className="border-t border-dashed border-border my-2" />
                 {pricing &&
                   ((pricing.discount ?? 0) > 0 ||
-                    (pricing.surcharge ?? 0) > 0) && (
+                    (pricing.surcharge ?? 0) > 0 ||
+                    rounding !== 0) && (
                     <div className="flex justify-between">
                       <span>Subtotal</span>
                       <span className="tabular-nums">
@@ -1778,11 +1844,15 @@ export function NuevaVenta() {
                     </span>
                   </div>
                 )}
+                {rounding !== 0 && (
+                  <div className="flex justify-between gap-2">
+                    <span>Redondeo</span>
+                    <span>{formatAmountCentsAsARS(rounding)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between font-semibold">
                   <span>TOTAL</span>
-                  <span className="tabular-nums">
-                    {pricing ? formatARS(pricing.total) : formatARS(subtotal)}
-                  </span>
+                  <span className="tabular-nums">{formatARS(saleTotal)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Pago</span>
@@ -1871,7 +1941,7 @@ export function NuevaVenta() {
           <div className="text-sm">
             <span className="text-muted-foreground">Total de la venta</span>
             <div className="text-lg font-semibold tabular-nums">
-              {formatARS(pricing?.total ?? subtotal)}
+              {formatARS(saleTotal)}
             </div>
           </div>
           <Button

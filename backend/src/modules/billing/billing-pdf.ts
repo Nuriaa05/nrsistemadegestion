@@ -5,6 +5,7 @@ import {
   CREDIT_NOTE_C,
   displayFiscalNumber,
   fiscalQr,
+  fiscalRoundingAmountCents,
   readSnapshot,
 } from "./fiscal-document";
 import {
@@ -20,6 +21,7 @@ const rowGap = 8;
 
 export async function fiscalDocumentPdf(document: PrintableFiscalDocument) {
   const data = readSnapshot(document.snapshot);
+  const rounding = fiscalRoundingAmountCents(data);
   const { issuer, recipient } = data;
   const title = fiscalDocumentTitle(document.type);
   const number = displayFiscalNumber(issuer.pointOfSale, document.number);
@@ -144,6 +146,7 @@ export async function fiscalDocumentPdf(document: PrintableFiscalDocument) {
     text(`Descuento  ${fiscalAmount(-data.discountAmountCents)}`);
   if (data.surchargeAmountCents)
     text(`Recargo  ${fiscalAmount(data.surchargeAmountCents)}`);
+  if (rounding) text(`Redondeo  ${fiscalAmount(rounding)}`);
   text(`Total en pesos  ${fiscalAmount(data.totalAmountCents)}`, 13, true);
   pdf.moveDown();
   const qrY = pdf.y;
