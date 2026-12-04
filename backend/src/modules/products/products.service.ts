@@ -109,67 +109,76 @@ export class ProductsService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const productId = randomUUID();
-        const barcode = this.barcodeService.normalize(dto.barcode);
-
         await this.assertSubcategoryBelongsToCategory(
           tx,
           dto.categoryId,
           dto.subcategoryId,
         );
-        await this.barcodeService.assertAvailable(barcode, { client: tx });
-
-        const product = await tx.product.create({
-          data: {
-            id: productId,
-            barcode,
-            name: dto.name,
-            costAmountCents: dto.costAmountCents,
-            priceAmountCents: dto.priceAmountCents,
-            marginPct: dto.marginPct,
-            physicalStock: dto.physicalStock,
-            minStock: dto.minStock,
-            requiresCutModel: dto.requiresCutModel ?? false,
-            compatiblePhoneModel:
-              dto.compatiblePhoneModel?.trim().replace(/\s+/g, " ") || null,
-            archived: false,
-            category: { connect: { id: dto.categoryId } },
-            subcategory: dto.subcategoryId
-              ? { connect: { id: dto.subcategoryId } }
-              : undefined,
-            supplier: dto.supplierId
-              ? { connect: { id: dto.supplierId } }
-              : undefined,
-          },
-          include: productInclude,
-        });
-
-        if (dto.physicalStock !== 0) {
-          const movement = await tx.stockMovement.create({
-            data: {
-              productId,
-              type: "Ajuste",
-              sourceType: "ProductInitialStock",
-              sourceId: productId,
-              physicalDelta: dto.physicalStock,
-              note: "Stock inicial del producto",
-            },
-          });
-          if (dto.physicalStock > 0)
-            await this.inventoryLotsService.receive(tx, {
-              productId,
-              qty: dto.physicalStock,
-              unitCostAmountCents: dto.costAmountCents,
-              originMovementId: movement.id,
-            });
-        }
-
-        return product;
+        await this.barcodeService.assertAvailable(
+          this.barcodeService.normalize(dto.barcode),
+          { client: tx },
+        );
+        return this.insertProduct(tx, dto);
       });
     } catch (error) {
       this.handleKnownPrismaError(error);
       throw error;
     }
+  }
+
+  async insertProduct(
+    tx: Prisma.TransactionClient,
+    dto: CreateProductDto,
+  ): Promise<ProductResponse> {
+    const productId = randomUUID();
+    const barcode = this.barcodeService.normalize(dto.barcode);
+
+    const product = await tx.product.create({
+      data: {
+        id: productId,
+        barcode,
+        name: dto.name,
+        costAmountCents: dto.costAmountCents,
+        priceAmountCents: dto.priceAmountCents,
+        marginPct: dto.marginPct,
+        physicalStock: dto.physicalStock,
+        minStock: dto.minStock,
+        requiresCutModel: dto.requiresCutModel ?? false,
+        compatiblePhoneModel:
+          dto.compatiblePhoneModel?.trim().replace(/\s+/g, " ") || null,
+        archived: false,
+        category: { connect: { id: dto.categoryId } },
+        subcategory: dto.subcategoryId
+          ? { connect: { id: dto.subcategoryId } }
+          : undefined,
+        supplier: dto.supplierId
+          ? { connect: { id: dto.supplierId } }
+          : undefined,
+      },
+      include: productInclude,
+    });
+
+    if (dto.physicalStock !== 0) {
+      const movement = await tx.stockMovement.create({
+        data: {
+          productId,
+          type: "Ajuste",
+          sourceType: "ProductInitialStock",
+          sourceId: productId,
+          physicalDelta: dto.physicalStock,
+          note: "Stock inicial del producto",
+        },
+      });
+      if (dto.physicalStock > 0)
+        await this.inventoryLotsService.receive(tx, {
+          productId,
+          qty: dto.physicalStock,
+          unitCostAmountCents: dto.costAmountCents,
+          originMovementId: movement.id,
+        });
+    }
+
+    return product;
   }
 
   async update(id: string, dto: UpdateProductDto): Promise<ProductResponse> {

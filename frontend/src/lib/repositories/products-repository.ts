@@ -23,6 +23,22 @@ export type ProductSaveInput = Omit<Product, "id" | "itemType"> & {
   id?: string;
 };
 
+export type ProductImportRow = {
+  row: number;
+  name: string;
+  barcode: string;
+  category: string;
+  stock: number | null;
+  errors: { field: string; message: string }[];
+};
+
+type ProductImportPreview = {
+  rows: ProductImportRow[];
+  fingerprint: string | null;
+};
+const spreadsheetMime =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
 export function toProduct(product: ApiProduct): Product {
   return {
     itemType: "Product",
@@ -69,6 +85,27 @@ function toProductUpdatePayload(product: ProductSaveInput) {
 }
 
 export const productsRepository = {
+  previewWorkbook(file: File): Promise<ProductImportPreview> {
+    return apiClient.upload(
+      "/products/import/preview",
+      file,
+      undefined,
+      spreadsheetMime,
+    );
+  },
+
+  confirmWorkbook(
+    file: File,
+    fingerprint: string,
+  ): Promise<{ imported: number }> {
+    return apiClient.upload(
+      "/products/import/confirm",
+      file,
+      { fingerprint },
+      spreadsheetMime,
+    );
+  },
+
   async findAll(includeArchived = true): Promise<Product[]> {
     const products = await apiClient.get<ApiProduct[]>("/products", {
       includeArchived,

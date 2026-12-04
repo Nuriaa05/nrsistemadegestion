@@ -205,12 +205,17 @@ export const apiClient = {
     });
   },
 
-  upload<T>(path: string, file: File, query?: QueryParams): Promise<T> {
+  upload<T>(
+    path: string,
+    file: File,
+    query?: QueryParams,
+    contentType = "application/vnd.sqlite3",
+  ): Promise<T> {
     return request<T>(path, {
       method: "POST",
       query,
       body: file,
-      headers: { "Content-Type": "application/vnd.sqlite3" },
+      headers: { "Content-Type": contentType },
     });
   },
 

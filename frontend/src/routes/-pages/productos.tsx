@@ -1,4 +1,5 @@
 import { PriceListsEditor } from "@/components/price-lists-editor";
+import { ProductImportDialog } from "@/components/product-import-dialog";
 import {
   Card,
   CardHeader,
@@ -263,10 +264,23 @@ export function ProductosPage() {
       title="Productos"
       subtitle="Catálogo, precios y márgenes"
       actions={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={exportCSV}>
             <Download /> Exportar
           </Button>
+          {import.meta.env.MODE !== "demo" && (
+            <ProductImportDialog
+              onImported={(count) => {
+                invalidateInventoryQueries(queryClient);
+                void queryClient.invalidateQueries({ queryKey: ["history"] });
+                toast.success(
+                  count === 1
+                    ? "Se importó 1 producto."
+                    : `Se importaron ${count} productos.`,
+                );
+              }}
+            />
+          )}
           <Button onClick={() => setEditing({ mode: "create" })}>
             <Plus /> Nuevo producto
           </Button>

@@ -1,6 +1,7 @@
 import { INestApplication, ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
+import { strToU8, zipSync } from "fflate";
 
 import { AppModule } from "../src/app.module";
 import {
@@ -58,6 +59,99 @@ describe("Phase 3 endpoints", () => {
       costAmountCents: 185000,
       priceAmountCents: 268000,
     });
+  });
+
+  it("previews Excel row errors and imports products and initial stock atomically", async () => {
+    const http = request(app.getHttpServer());
+    const original = await db.prisma.product.findUniqueOrThrow({
+      where: { id: "p1" },
+      include: { category: true, supplier: true },
+    });
+    const valid = [
+      "Funda QA",
+      "00001234",
+      original.category.name,
+      "",
+      original.supplier!.name,
+      1200.5,
+      2400,
+      3,
+      1,
+      "Sí",
+    ];
+    const badFile = makeProductWorkbook([
+      valid,
+      [],
+      [
+        "Vidrio QA",
+        "7790001000017",
+        "Categoría desconocida",
+        "",
+        original.supplier!.name,
+        80,
+        100,
+        1.5,
+        0,
+      ],
+    ]);
+    const before = await db.prisma.product.count();
+    const { body: bad } = await http
+      .post("/api/products/import/preview")
+      .type(excelMime)
+      .send(badFile)
+      .expect(200);
+    expect(bad.rows.map(({ row }: { row: number }) => row)).toEqual([2, 4]);
+    expect(
+      bad.rows[1].errors.map(({ field }: { field: string }) => field),
+    ).toEqual(
+      expect.arrayContaining([
+        "Código de barras",
+        "Categoría",
+        "Stock inicial",
+      ]),
+    );
+    expect(await db.prisma.product.count()).toBe(before);
+
+    const file = makeProductWorkbook([valid]);
+    const { body: preview } = await http
+      .post("/api/products/import/preview")
+      .type(excelMime)
+      .send(file)
+      .expect(200);
+    expect(preview.rows[0]).toMatchObject({ name: "Funda QA", errors: [] });
+    await http
+      .post("/api/products/import/confirm")
+      .query({ fingerprint: preview.fingerprint })
+      .type(excelMime)
+      .send(makeProductWorkbook([[...valid.slice(0, 7), 4, 1, "Sí"]]))
+      .expect(409);
+    await http
+      .post("/api/products/import/confirm")
+      .query({ fingerprint: preview.fingerprint })
+      .type(excelMime)
+      .send(file)
+      .expect(201, { imported: 1 });
+    const product = await db.prisma.product.findUniqueOrThrow({
+      where: { barcode: "00001234" },
+    });
+    expect(product).toMatchObject({
+      name: "Funda QA",
+      physicalStock: 3,
+      costAmountCents: 120050,
+      requiresCutModel: true,
+    });
+    expect(
+      await db.prisma.inventoryLot.findFirst({
+        where: { productId: product.id },
+      }),
+    ).toMatchObject({ initialQty: 3, unitCostAmountCents: 120050 });
+    await http
+      .post("/api/products/import/confirm")
+      .query({ fingerprint: preview.fingerprint })
+      .type(excelMime)
+      .send(file)
+      .expect(409);
+    expect(await db.prisma.product.count()).toBe(before + 1);
   });
 
   it("rejects product payloads with unknown fields", async () => {
@@ -227,8 +321,60 @@ describe("Phase 3 endpoints", () => {
       .get("/api/suppliers?activeOnly=true")
       .expect(200);
 
-    expect(response.body.map((supplier: { id: string }) => supplier.id)).not.toContain(
-      "s2",
-    );
+    expect(
+      response.body.map((supplier: { id: string }) => supplier.id),
+    ).not.toContain("s2");
   });
 });
+
+const excelMime =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+function makeProductWorkbook(rows: Array<Array<string | number>>) {
+  const columns = [
+    "Nombre",
+    "Código de barras",
+    "Categoría",
+    "Subcategoría",
+    "Proveedor",
+    "Precio de costo",
+    "Precio de venta",
+    "Stock inicial",
+    "Stock mínimo",
+    "Requiere modelo de celular",
+  ];
+  const namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  const relationships =
+    "http://schemas.openxmlformats.org/package/2006/relationships";
+  const documentRelationships =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const sheetData = [columns, ...rows].map((row, rowIndex) => {
+    const number = rowIndex + 1;
+    const cells = row.map((value, index) => {
+      const ref = String.fromCharCode(65 + index) + number;
+      return typeof value === "number"
+        ? `<c r="${ref}"><v>${value}</v></c>`
+        : `<c r="${ref}" t="inlineStr"><is><t>${value.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</t></is></c>`;
+    });
+    return `<row r="${number}">${cells.join("")}</row>`;
+  });
+  return Buffer.from(
+    zipSync({
+      "[Content_Types].xml": strToU8(
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+      ),
+      "_rels/.rels": strToU8(
+        `<Relationships xmlns="${relationships}"><Relationship Id="rId1" Type="${documentRelationships}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+      ),
+      "xl/workbook.xml": strToU8(
+        `<workbook xmlns="${namespace}" xmlns:r="${documentRelationships}"><sheets><sheet name="Productos" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      ),
+      "xl/_rels/workbook.xml.rels": strToU8(
+        `<Relationships xmlns="${relationships}"><Relationship Id="rId1" Type="${documentRelationships}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+      ),
+      "xl/worksheets/sheet1.xml": strToU8(
+        `<worksheet xmlns="${namespace}"><sheetData>${sheetData.join("")}</sheetData></worksheet>`,
+      ),
+    }),
+  );
+}
