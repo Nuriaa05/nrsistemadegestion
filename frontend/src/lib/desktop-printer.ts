@@ -1,6 +1,6 @@
 import { pricingContextLabel, type PricingSnapshot } from "@/lib/price-lists";
 import type { SaleFinance, PaymentTerms } from "@/lib/collections";
-import { getApiBaseUrl } from "@/lib/api-client";
+import { apiClient, getApiBaseUrl } from "@/lib/api-client";
 import { basisPointsToPercentInput } from "@/lib/payment-pricing";
 import {
   buildReceiptHeaderLines,
@@ -57,6 +57,7 @@ type SaleReceiptItem = {
 };
 
 export type SaleReceiptResponse = {
+  wholesaleEnabled?: boolean;
   business: {
     name: string;
     address: string;
@@ -217,6 +218,9 @@ async function printReceiptInBrowser(saleId: string): Promise<void> {
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
+  if (import.meta.env.MODE === "demo") {
+    return apiClient.get<T>(url.slice(getApiBaseUrl().length));
+  }
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
   });
@@ -247,7 +251,11 @@ export function buildBrowserReceiptHtml(
     row("Comp.", receipt.sale.number),
     row("Fecha", formatTicketDate(receipt.sale.date)),
     row("Entrega", receipt.sale.deliveryStatus),
-    `<div>${escapeHtml(pricingContextLabel(receipt.sale.pricingSnapshot))}</div>`,
+    ...(receipt.wholesaleEnabled !== false
+      ? [
+          `<div>${escapeHtml(pricingContextLabel(receipt.sale.pricingSnapshot))}</div>`,
+        ]
+      : []),
     `<hr />`,
     ...receipt.items.flatMap((item) => renderItemLines(item, comboTicketMode)),
     `<hr />`,

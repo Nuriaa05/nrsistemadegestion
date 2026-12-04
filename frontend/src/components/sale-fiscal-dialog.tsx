@@ -22,6 +22,7 @@ import {
 } from "@/lib/billing";
 import type { Sale } from "@/lib/contracts";
 import { formatARS } from "@/lib/formatters";
+import { shareableInvoice } from "@/lib/invoice-whatsapp";
 
 const amount = (cents: number) => formatARS(cents / 100);
 const dateAr = (date: string) => date.split("-").reverse().join("/");
@@ -75,14 +76,17 @@ function InvoiceReview({
   });
   const formBusy = busy || lookup.isPending;
   const cuit = cuitDigits(documentNumber);
-  const canLookup = !formBusy && type === 80 && /^\d{11}$/.test(cuit);
+  const demoMode = import.meta.env.MODE === "demo";
+  const canLookup =
+    !formBusy && type === 80 && (demoMode || /^\d{11}$/.test(cuit));
 
   function searchRecipient() {
     if (!canLookup) return;
-    lookup.mutate(cuit, {
+    lookup.mutate(demoMode ? "demo" : cuit, {
       onSuccess: (recipient) => {
         setLookedUpCuit(recipient.cuit);
         setDocumentType(80);
+        if (demoMode) setDocumentNumber(recipient.cuit);
         setName(recipient.name);
         setAddress(recipient.address ?? "");
         setCondition(
@@ -267,7 +271,11 @@ function InvoiceReview({
                       onClick={searchRecipient}
                     >
                       <Search aria-hidden="true" />
-                      {lookup.isPending ? "Buscando…" : "Buscar en ARCA"}
+                      {lookup.isPending
+                        ? "Buscando…"
+                        : demoMode
+                          ? "Cargar datos ficticios"
+                          : "Buscar en ARCA"}
                     </Button>
                   )}
                 </div>
@@ -278,7 +286,9 @@ function InvoiceReview({
                 )}
                 {type === 80 && lookup.data && (
                   <p className="text-sm text-muted-foreground" role="status">
-                    Datos consultados en ARCA. Revisalos antes de emitir.
+                    {demoMode
+                      ? "Receptor ficticio de la demo."
+                      : "Datos consultados en ARCA. Revisalos antes de emitir."}
                     {!lookup.data.address && " Completá el domicilio."}
                     {!valid && " Seleccioná la condición frente al IVA."}
                   </p>
@@ -318,7 +328,13 @@ function InvoiceReview({
       )}
       <div className="flex justify-end">
         <Button type="submit" disabled={formBusy || !valid}>
-          {busy ? "Enviando…" : "Emitir factura C"}
+          {demoMode
+            ? busy
+              ? "Generando…"
+              : "Generar factura de muestra"
+            : busy
+              ? "Enviando…"
+              : "Emitir factura C"}
         </Button>
       </div>
     </form>
@@ -330,11 +346,13 @@ function DocumentEntry({
   canFinish,
   busy,
   reconcile,
+  onShare,
 }: {
   document: FiscalDocument;
   canFinish: boolean;
   busy: boolean;
   reconcile: () => void;
+  onShare?: () => void;
 }) {
   return (
     <div className="space-y-2 rounded-md border p-3 text-sm">
@@ -366,6 +384,23 @@ function DocumentEntry({
             </a>
           </Button>
         )}
+        {document.status === "authorized" &&
+          import.meta.env.MODE !== "demo" && (
+            <Button asChild type="button" size="sm" variant="outline">
+              <a href={billing.pdfUrl(document.id)}>Descargar PDF</a>
+            </Button>
+          )}
+        {onShare && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onShare}
+            disabled={busy}
+          >
+            Enviar factura por WhatsApp
+          </Button>
+        )}
         {(document.status === "pending" || canFinish) && (
           <Button
             type="button"
@@ -385,9 +420,11 @@ function DocumentEntry({
 export function SaleFiscalDialog({
   sale,
   close,
+  onShareInvoice,
 }: {
   sale: Sale;
   close: () => void;
+  onShareInvoice?: () => void;
 }) {
   const client = useQueryClient();
   const [reason, setReason] = useState("");
@@ -410,6 +447,10 @@ export function SaleFiscalDialog({
   });
   const details = status.data;
   const documents = details?.documents ?? [];
+  const shareable =
+    import.meta.env.MODE === "demo"
+      ? undefined
+      : shareableInvoice(documents, details?.saleStatus);
   const active = documents.filter(
     (document) => document.environment === details?.environment,
   );
@@ -463,6 +504,9 @@ export function SaleFiscalDialog({
                 key={document.id}
                 document={document}
                 busy={action.isPending}
+                onShare={
+                  shareable?.id === document.id ? onShareInvoice : undefined
+                }
                 canFinish={
                   confirmed &&
                   document.type === 13 &&
@@ -524,6 +568,9 @@ export function SaleFiscalDialog({
                   La nota de crédito por {amount(details.totalAmountCents)} está
                   asociada a la factura {invoice?.number}. La venta se anulará
                   cuando ARCA la autorice.
+                  {sale.items.some((item) => item.cutModels?.length)
+                    ? " Las láminas cortadas quedarán registradas como descarte."
+                    : ""}
                 </p>
                 <div className="grid gap-2">
                   <Label htmlFor="fiscal-credit-reason">

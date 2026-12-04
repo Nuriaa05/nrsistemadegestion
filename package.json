@@ -10,6 +10,7 @@
     "db:init": "node scripts/core.mjs db:init",
     "dev": "node scripts/core.mjs dev",
     "start": "node scripts/core.mjs start",
+    "online:secrets": "npm --prefix backend run online:secrets --silent",
     "typecheck": "node scripts/core.mjs typecheck",
     "lint": "node scripts/core.mjs lint",
     "test": "node scripts/core.mjs test",

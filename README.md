@@ -13,6 +13,8 @@ npm run dev
 
 La interfaz está en `http://127.0.0.1:8082` y la API en `http://127.0.0.1:3003`. La base de desarrollo es `backend/prisma/core.db`; los respaldos están en `backend/backups`. La primera inicialización prepara la configuración y los medios de pago. Las muestras de prueba se usan sobre bases temporales.
 
+La operatoria mayorista está desactivada de forma predeterminada. Para reactivarla, configurá `NR_WHOLESALE_ENABLED=true` en el entorno del backend y reinicialo. Las listas y asignaciones quedan guardadas.
+
 Para ejecutar la versión compilada:
 
 ```powershell
@@ -32,11 +34,38 @@ npm start
 
 Para completar los datos del receptor desde el padrón, elegí **CUIT** como tipo de documento en **Facturar**, ingresá el número y pulsá **Buscar en ARCA**. Revisá el nombre, el domicilio y la condición frente al IVA antes de emitir. La consulta requiere autorizar el certificado del ambiente para el servicio **Consulta a Padrón Constancia de Inscripción** (`ws_sr_constancia_inscripcion`). En Producción se autoriza desde el Administrador de Relaciones y en Homologación desde WSASS. [Catálogo de servicios de ARCA](https://www.arca.gob.ar/ws/documentacion/catalogo.asp)
 
-Los documentos fiscales y sus intentos se incluyen en los respaldos de la base. Las credenciales se guardan protegidas con DPAPI para el usuario de Windows que las cargó. Si se traslada la instalación a otro equipo o usuario, hay que volver a configurarlas. Conservá una copia de las credenciales en un lugar protegido.
+Los documentos fiscales y sus intentos se incluyen en los respaldos de la base. En modo local, las credenciales se guardan protegidas con DPAPI para el usuario de Windows que las cargó. Si se traslada la instalación local a otro equipo o usuario, hay que volver a configurarlas. Conservá una copia de las credenciales en un lugar protegido.
 
 La numeración se verifica contra ARCA antes de cada emisión. Si una restauración deja la base atrasada respecto de ARCA, recuperá un respaldo que incluya los últimos comprobantes y verificá los intentos pendientes antes de continuar.
 
 Fuentes oficiales: [comprobantes de monotributo](https://www.arca.gob.ar/facturacion/monotributo/comprobantes.asp), [acceso y certificados](https://www.afip.gob.ar/ws/documentacion/wsaa.asp), [manual WSFEv1](https://www.afip.gob.ar/fe/ayuda/documentos/wsfev1-RG-4291.pdf) y [especificación del QR](https://www.afip.gob.ar/fe/qr/documentos/QRespecificaciones.pdf).
+
+## Acceso online
+
+El arranque local conserva DPAPI y el acceso desde localhost. Para alojar NR en un servidor, serví el frontend y la API bajo un mismo dominio HTTPS y activá el modo `online`. Está pensado para una instancia y una cuenta. Reiniciar el backend cierra las sesiones.
+
+Desde el checkout de desarrollo, `npm run online:secrets` genera una contraseña aleatoria, su hash y la clave independiente para el cifrado fiscal. Ejecutalo en una terminal privada. Entregá la contraseña al usuario y configurá el hash y la clave como secretos del servidor. Guardá la clave fiscal por separado del archivo cifrado.
+
+Variables para el backend:
+
+```dotenv
+NR_DEPLOYMENT_MODE=online
+NR_AUTH_USERNAME=operador
+NR_AUTH_PASSWORD_HASH=<hash generado>
+NR_FISCAL_ENCRYPTION_KEY=<clave generada>
+FRONTEND_ORIGIN=https://gestion.ejemplo.com
+HOST=127.0.0.1
+PORT=3003
+DATABASE_URL=file:/var/lib/nr/core.db
+BACKUP_DIR=/var/lib/nr/backups
+FRONTEND_DIST_DIR=../frontend/dist
+```
+
+Usá rutas de datos persistentes y ajustalas al sistema operativo. En un VPS con proxy HTTPS en el mismo equipo, el proxy debe conservar el encabezado `Host` del dominio y enviar el tráfico a `127.0.0.1:3003`. Configuralo para que sobrescriba `X-NR-Client-IP` con la IP de la conexión entrante, por ejemplo con `proxy_set_header X-NR-Client-IP $remote_addr;` en Nginx. NR usa esa IP para limitar intentos de ingreso por cliente. Serví solo el directorio compilado del frontend como archivos públicos. Con el frontend y el backend compilados y las migraciones aplicadas a la SQLite del servidor, ejecutá el script `start` de **backend** con estas variables. Para el monitoreo sin sesión, usá `/health`.
+
+En el modo online, cargá el certificado y la clave privada desde **Configuración → Facturación**. El archivo `.nr-fiscal/credentials.enc` queda junto a la carpeta de respaldos y usa AES-256-GCM. Para restaurarlo necesitás conservar la clave de cifrado original. Los respaldos SQLite contienen los comprobantes y los intentos, y las credenciales fiscales se trasladan por separado.
+
+Para conservar la importación de respaldos de hasta 50 MiB, configurá el proxy con ese límite o uno mayor para `/api/backups/import/validate`.
 
 ## Windows
 

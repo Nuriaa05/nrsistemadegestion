@@ -49,6 +49,7 @@ export const collectionsRepository = {
   createCustomer: (data: {
     name: string;
     phone: string;
+    phoneModel?: string;
     notes?: string;
     priceListId?: string | null;
   }) => apiClient.post<Customer>("/customers", data),
@@ -65,6 +66,7 @@ export const collectionsRepository = {
     id?: string;
     name: string;
     phone?: string;
+    phoneModel?: string;
     notes?: string;
     active?: boolean;
     priceListId?: string | null;

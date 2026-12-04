@@ -30,6 +30,7 @@ export function CustomerForm({
 }) {
   const [name, setName] = useState(customer?.name ?? "");
   const [phone, setPhone] = useState(customer?.phone ?? "");
+  const [phoneModel, setPhoneModel] = useState(customer?.phoneModel ?? "");
   const [notes, setNotes] = useState(customer?.notes ?? "");
   const phoneRequired = !customer;
   const canSave =
@@ -45,6 +46,7 @@ export function CustomerForm({
             id: customer?.id,
             name: name.trim(),
             phone: phone.trim(),
+            phoneModel: phoneModel.trim(),
             notes: notes.trim(),
           }),
         );
@@ -65,6 +67,13 @@ export function CustomerForm({
           maxLength={40}
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
+        />
+      </Field>
+      <Field label="Modelo de celular (opcional)">
+        <Input
+          maxLength={100}
+          value={phoneModel}
+          onChange={(e) => setPhoneModel(e.target.value)}
         />
       </Field>
       <Field label="Notas">

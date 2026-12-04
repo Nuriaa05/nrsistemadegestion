@@ -5,9 +5,17 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { spawn } from "node:child_process";
-import { createPrivateKey, randomUUID, X509Certificate } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createPrivateKey,
+  randomBytes,
+  randomUUID,
+  X509Certificate,
+} from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import type { OnlineConfig } from "../../config/online.config";
 import type { FiscalEnvironment, FiscalIssuer } from "./fiscal-document";
 
 export type AccessTicket = { token: string; sign: string; expiresAt: string };
@@ -94,25 +102,62 @@ function dpapi(input: string, action: "Protect" | "Unprotect") {
   });
 }
 
+const storedCredentialsContext = Buffer.from("NR/fiscal-credentials/v1");
+
+function encryptCredentials(state: BillingState, key: Buffer): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
+  cipher.setAAD(storedCredentialsContext);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(state), "utf8"), cipher.final()]);
+  return ["v1", ...[iv, cipher.getAuthTag(), encrypted].map((value) => value.toString("base64url"))].join(".");
+}
+
+function decryptCredentials(value: string, key: Buffer): BillingState {
+  try {
+    const parts = value.split(".");
+    if (parts.length !== 4 || parts[0] !== "v1" ||
+      !parts.slice(1).every((part) => /^[a-zA-Z0-9_-]+$/.test(part))) {
+      throw new Error("Invalid envelope");
+    }
+    const [, nonce, tag, body] = parts.map((part) => Buffer.from(part, "base64url"));
+    if (nonce.length !== 12 || tag.length !== 16) throw new Error("Invalid envelope");
+    const decipher = createDecipheriv("aes-256-gcm", key, nonce, { authTagLength: 16 });
+    decipher.setAAD(storedCredentialsContext);
+    decipher.setAuthTag(tag);
+    const data = Buffer.concat([decipher.update(body), decipher.final()]);
+    return JSON.parse(data.toString("utf8")) as BillingState;
+  } catch {
+    throw new ServiceUnavailableException(
+      "No se pudieron descifrar las credenciales fiscales del servidor.",
+    );
+  }
+}
+
 @Injectable()
 export class BillingCredentials {
   constructor(private readonly config: ConfigService) {}
 
-  private get file() {
+  private get encryptionKey() {
+    return this.config.get<OnlineConfig>("online")?.fiscalEncryptionKey;
+  }
+
+  private file(online: boolean) {
     const dataDir = dirname(
       resolve(this.config.getOrThrow<string>("backupDir")),
     );
-    return resolve(dataDir, ".nr-fiscal", "credentials.dpapi");
+    return resolve(dataDir, ".nr-fiscal", online ? "credentials.enc" : "credentials.dpapi");
   }
 
   async read(): Promise<BillingState> {
+    const key = this.encryptionKey;
     let protectedData: string;
     try {
-      protectedData = await readFile(this.file, "utf8");
+      protectedData = await readFile(this.file(Boolean(key)), "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       return { environment: "homologation", profiles: {} };
     }
+    if (key) return decryptCredentials(protectedData, key);
     const data = await dpapi(protectedData, "Unprotect");
     return JSON.parse(
       Buffer.from(data, "base64").toString("utf8"),
@@ -120,11 +165,11 @@ export class BillingCredentials {
   }
 
   async write(state: BillingState): Promise<void> {
-    const data = await dpapi(
-      Buffer.from(JSON.stringify(state)).toString("base64"),
-      "Protect",
-    );
-    const file = this.file;
+    const key = this.encryptionKey;
+    const data = key
+      ? encryptCredentials(state, key)
+      : await dpapi(Buffer.from(JSON.stringify(state)).toString("base64"), "Protect");
+    const file = this.file(Boolean(key));
     const staging = file + "." + randomUUID();
     await mkdir(dirname(file), { recursive: true, mode: 0o700 });
     try {

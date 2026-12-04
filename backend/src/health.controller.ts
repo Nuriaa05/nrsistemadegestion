@@ -1,6 +1,7 @@
 import { Controller, Get } from "@nestjs/common";
 
 import { PrismaService } from "./prisma/prisma.service";
+import { AllowOnlineGuest } from "./modules/online-access/online-access.guard";
 
 type HealthResponse = {
   status: "ok";
@@ -13,6 +14,7 @@ export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
+  @AllowOnlineGuest("health")
   getHealth(): HealthResponse {
     return {
       status: "ok",

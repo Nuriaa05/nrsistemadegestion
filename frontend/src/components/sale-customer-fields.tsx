@@ -7,6 +7,7 @@ export function SaleCustomerFields({
   name,
   phone,
   required,
+  wholesaleEnabled = false,
   onSelect,
   onDetailsChange,
 }: {
@@ -14,21 +15,29 @@ export function SaleCustomerFields({
   name: string;
   phone: string;
   required: boolean;
+  wholesaleEnabled?: boolean;
   onSelect: (id: string, name: string, phone: string) => void;
   onDetailsChange: (name: string, phone: string) => void;
 }) {
   return (
-    <section className="space-y-3" aria-labelledby="sale-customer-title">
-      <div>
-        <h3 id="sale-customer-title" className="text-sm font-medium">
-          Cliente {required ? "· obligatorio" : "· opcional"}
-        </h3>
-        <p className="text-xs text-muted-foreground">
-          {required
-            ? "Seleccioná o creá el cliente al que se le cobrarán las cuotas."
-            : "Elegí un cliente para aplicar su lista de precios. Consumidor final usa General."}
-        </p>
-      </div>
+    <section
+      className="space-y-3"
+      aria-labelledby={required ? "sale-customer-title" : undefined}
+    >
+      {(required || wholesaleEnabled) && (
+        <div>
+          {required && (
+            <h3 id="sale-customer-title" className="text-sm font-medium">
+              Cliente · obligatorio
+            </h3>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {required
+              ? "Seleccioná o creá el cliente al que se le cobrarán las cuotas."
+              : "Elegí un cliente para aplicar su lista de precios. Consumidor final usa General."}
+          </p>
+        </div>
+      )}
       <SaleCustomerCombobox
         customerId={customerId}
         name={name}

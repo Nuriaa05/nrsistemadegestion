@@ -69,11 +69,13 @@ export function ReportDateRangePicker({
   onChange,
   disabled = false,
   mode = "range",
+  resetLabel,
 }: {
   value?: ReportDateRange;
   onChange: (range: ReportDateRange | undefined) => void;
   disabled?: boolean;
   mode?: "range" | "day";
+  resetLabel?: string;
 }) {
   const today = formatDateInputAR().padStart(10, "0");
   const selectedDays = getSelectedDays(value);
@@ -254,7 +256,8 @@ export function ReportDateRangePicker({
                 setOpen(false);
               }}
             >
-              {mode === "day" ? "Ver todo el mes" : "Quitar filtro"}
+              {resetLabel ??
+                (mode === "day" ? "Ver todo el mes" : "Quitar filtro")}
             </Button>
           )}
         </div>

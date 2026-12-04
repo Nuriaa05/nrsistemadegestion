@@ -3,6 +3,7 @@ import { isAbsolute, resolve } from "node:path";
 
 import { Injectable, OnApplicationBootstrap } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import type { OnlineConfig } from "./config/online.config";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
@@ -20,7 +21,7 @@ export class StartupChecksService implements OnApplicationBootstrap {
       this.configService.get<string>("databaseUrl") ?? "file:./core.db";
     const backupDir = this.configService.get<string>("backupDir") ?? "backups";
 
-    this.assertLocalHost(host);
+    if (!this.configService.get<OnlineConfig>("online")) this.assertLocalHost(host);
     this.assertSqliteDatabaseUrl(databaseUrl);
     await this.ensureBackupDir(backupDir);
   }

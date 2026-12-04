@@ -12,6 +12,8 @@ import type {
   DeliveryStatus,
   PaymentMethodName,
   Sale,
+  SaleCutCount,
+  SaleCutModel,
   SaleQuote,
 } from "@/lib/contracts";
 import { formatDateInputAR } from "@/lib/formatters";
@@ -72,6 +74,7 @@ export type ApiSale = Partial<ApiSalePricing> & {
     unitPriceAmountCents: number;
     lineTotalAmountCents: number;
     comboDiscountAmountCents?: number;
+    cutModels?: SaleCutModel[];
     components?: Array<{
       productId: string;
       productName: string;
@@ -87,6 +90,7 @@ export type ApiSale = Partial<ApiSalePricing> & {
 };
 
 export type CreateSaleInput = {
+  reviewInvoice?: boolean;
   expectedPricingFingerprint?: string;
   customerId?: string;
   paymentTerms?: PaymentTerms;
@@ -100,6 +104,7 @@ export type CreateSaleInput = {
     itemId?: string;
     productId?: string;
     qty: number;
+    cutModels?: SaleCutModel[];
   }>;
   paymentMethodId?: string;
   deliveryStatus: DeliveryStatus;
@@ -150,6 +155,7 @@ export function toSale(sale: ApiSale): Sale {
       qty: item.qty,
       price: amountCentsToPesos(item.unitPriceAmountCents),
       comboDiscount: amountCentsToPesos(item.comboDiscountAmountCents ?? 0),
+      ...(item.cutModels?.length ? { cutModels: item.cutModels } : {}),
       components: item.components?.map(toSaleComponent) ?? [],
     })),
     couponId: sale.couponId ?? undefined,
@@ -221,11 +227,16 @@ function toApiSaleInput(input: CreateSaleInput) {
       itemType: item.itemType ?? "Product",
       itemId: item.itemId ?? item.productId,
       qty: item.qty,
+      ...(item.cutModels?.length ? { cutModels: item.cutModels } : {}),
     })),
   };
 }
 
 export const salesRepository = {
+  findCuts(): Promise<SaleCutCount[]> {
+    return apiClient.get("/sales/cuts");
+  },
+
   async quote(input: QuoteSaleInput): Promise<SaleQuote> {
     return toSaleQuote(
       await apiClient.post<ApiSalePricing>(

@@ -50,7 +50,10 @@ describe("complete financial exports and backup round trip", () => {
   let profitSaleId: string;
   let pendingProfitSaleId: string;
   let orderId: string;
+  const previousWholesaleMode = process.env.NR_WHOLESALE_ENABLED;
+
   beforeAll(async () => {
+    process.env.NR_WHOLESALE_ENABLED = "true";
     directory = mkdtempSync(join(tmpdir(), "vape-export-import-"));
     db = await createSeededTestDatabase();
     const module = await Test.createTestingModule({ imports: [AppModule] })
@@ -78,6 +81,9 @@ describe("complete financial exports and backup round trip", () => {
     await operationFixtures();
   });
   afterAll(async () => {
+    if (previousWholesaleMode === undefined)
+      delete process.env.NR_WHOLESALE_ENABLED;
+    else process.env.NR_WHOLESALE_ENABLED = previousWholesaleMode;
     await app?.close();
     await db?.cleanup();
     if (directory) rmSync(directory, { recursive: true, force: true });

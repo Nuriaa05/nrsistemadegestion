@@ -20,16 +20,33 @@ import {
 import { TZ } from "@/lib/formatters";
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
 
-export function DataExportControls() {
+const wholesaleSections = [
+  "price-lists",
+  "price-list-tiers",
+  "price-list-prices",
+];
+
+export function DataExportControls({
+  wholesaleEnabled,
+}: {
+  wholesaleEnabled: boolean;
+}) {
   const [section, setSection] = useState<DataExportSection>("products");
   const [exporting, setExporting] = useState(false);
-  const selected = dataExportOptions.find((option) => option.id === section)!;
+  const availableOptions = wholesaleEnabled
+    ? dataExportOptions
+    : dataExportOptions.filter(
+        (option) => !wholesaleSections.includes(option.id),
+      );
+  const selected =
+    availableOptions.find((option) => option.id === section) ??
+    availableOptions[0];
 
   const exportData = async () => {
     if (exporting) return;
     setExporting(true);
     try {
-      const rows = await loadDataExport(section);
+      const rows = await loadDataExport(selected.id);
       const date = new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(
         new Date(),
       );
@@ -61,7 +78,7 @@ export function DataExportControls() {
       </div>
       <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row">
         <Select
-          value={section}
+          value={selected.id}
           onValueChange={(value) => setSection(value as DataExportSection)}
           disabled={exporting}
         >
@@ -73,7 +90,7 @@ export function DataExportControls() {
             <SelectValue placeholder="Seleccionar sección" />
           </SelectTrigger>
           <SelectContent>
-            {dataExportOptions.map((option) => (
+            {availableOptions.map((option) => (
               <SelectItem key={option.id} value={option.id}>
                 {option.label}
               </SelectItem>

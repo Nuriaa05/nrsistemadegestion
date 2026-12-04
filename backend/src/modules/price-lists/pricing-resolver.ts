@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { isWholesaleEnabled } from "../../config/wholesale.config";
 import { createHash } from "node:crypto";
 import { canonicalPayload, money } from "../collections/finance-rules";
 import { CreateSaleItemDto } from "../sales/dto/sale.dto";
@@ -109,16 +110,16 @@ export class PricingResolver {
       throw new BadRequestException(
         "El cliente indicado no existe o está archivado.",
       );
-    const list = customer?.priceListId
-      ? await tx.priceList.findUnique({
-          where: { id: customer.priceListId },
+    const wholesaleEnabled = isWholesaleEnabled();
+    const list = wholesaleEnabled
+      ? await tx.priceList.findFirst({
+          where: customer?.priceListId
+            ? { id: customer.priceListId }
+            : { isGeneral: true },
           include: priceListInclude,
         })
-      : await tx.priceList.findFirst({
-          where: { isGeneral: true },
-          include: priceListInclude,
-        });
-    if (!list?.active)
+      : null;
+    if (wholesaleEnabled && !list?.active)
       throw new BadRequestException(
         "La lista de precios no existe o está archivada.",
       );
@@ -206,7 +207,7 @@ export class PricingResolver {
     );
     if (!Number.isSafeInteger(countedUnits) || countedUnits > 2147483647)
       throw new BadRequestException("La cantidad total es demasiado grande.");
-    const eligible = list.tiers.filter(
+    const eligible = (list?.tiers ?? []).filter(
       (tier) => tier.minimumQty <= countedUnits,
     );
     const priceLine = (item: CatalogPriceItemDto, qty: number): PricingLine => {
@@ -228,8 +229,8 @@ export class PricingResolver {
     };
     const lines = cart.map((item) => priceLine(item, item.qty));
     const context = {
-      listId: list.id,
-      listName: list.name,
+      listId: list?.id ?? "general",
+      listName: list?.name ?? "General",
       countedUnits,
       globalMinimumQty: eligible.at(-1)?.minimumQty ?? null,
       lines,

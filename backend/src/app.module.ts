@@ -11,6 +11,7 @@ import { CombosModule } from "./modules/combos/combos.module";
 import { CollectionsModule } from "./modules/collections/collections.module";
 import { CouponsModule } from "./modules/coupons/coupons.module";
 import { HistoryModule } from "./modules/history/history.module";
+import { OnlineAccessModule } from "./modules/online-access/online-access.module";
 import { ProductsModule } from "./modules/products/products.module";
 import { PurchasesModule } from "./modules/purchases/purchases.module";
 import { ReportsModule } from "./modules/reports/reports.module";
@@ -40,6 +41,7 @@ import { StartupChecksService } from "./startup-checks.service";
     CollectionsModule,
     CouponsModule,
     HistoryModule,
+    OnlineAccessModule,
     PrismaModule,
     ProductsModule,
     PurchasesModule,

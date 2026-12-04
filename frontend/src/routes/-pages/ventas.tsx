@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { AppShell, StatusBadge } from "@/components/app-shell";
 import { SaleFiscalDialog } from "@/components/sale-fiscal-dialog";
+import { InvoiceWhatsAppDialog } from "@/components/invoice-whatsapp-dialog";
 import { SaleBillingBatchDialog } from "@/components/sale-billing-batch-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +55,7 @@ import {
   type BillingSettings,
 } from "@/lib/billing";
 import { formatARS, formatDateTimeAR } from "@/lib/formatters";
+import { shareableInvoice } from "@/lib/invoice-whatsapp";
 import {
   salesRepository,
   settingsRepository,
@@ -80,6 +82,7 @@ import {
   FileText,
   Files,
   Zap,
+  MessageCircle,
   MoreHorizontal,
   Printer,
   Search,
@@ -157,6 +160,7 @@ export function VentasPage() {
   const [quick, setQuick] = useState<DeliveryFilter>(search.entrega ?? "all");
   const [viewing, setViewing] = useState<Sale | null>(null);
   const [billingSale, setBillingSale] = useState<Sale | null>(null);
+  const [sharingSale, setSharingSale] = useState<Sale | null>(null);
   const [selectedSales, setSelectedSales] = useState<Set<string>>(new Set());
   const [batchReview, setBatchReview] = useState<{
     sales: Sale[];
@@ -270,7 +274,11 @@ export function VentasPage() {
     await cancelMutation.mutateAsync({ id: s.id, reason });
     setCancelling(null);
     setCancelReason("");
-    toast.success(`Venta ${s.number} anulada. Stock devuelto al inventario.`);
+    toast.success(
+      s.items.some((item) => item.cutModels?.length)
+        ? `Venta ${s.number} anulada. Se registró el descarte de las láminas cortadas.`
+        : `Venta ${s.number} anulada.`,
+    );
   };
 
   const reprint = async (s: Sale) => {
@@ -297,8 +305,7 @@ export function VentasPage() {
 
   return (
     <AppShell
-      title="Ventas"
-      subtitle="Historial operativo de ventas"
+      title="Comprobantes de venta"
       actions={
         <Button size="sm" variant="outline" asChild>
           <Link to="/ventas/pedidos">Pedidos</Link>
@@ -349,7 +356,7 @@ export function VentasPage() {
 
             <Card>
               <CardHeader
-                title="Historial de ventas"
+                title="Ventas registradas"
                 description={
                   fiscalSettings.isError
                     ? "No se pudo consultar el ambiente fiscal."
@@ -547,9 +554,11 @@ export function VentasPage() {
                           </td>
                           <td className="px-5 py-3">
                             <StatusBadge tone="muted">{s.payment}</StatusBadge>
-                            <div className="text-xs text-muted-foreground">
-                              {pricingContextLabel(s.pricingSnapshot)}
-                            </div>
+                            {settingsQuery.data?.wholesaleEnabled === true && (
+                              <div className="text-xs text-muted-foreground">
+                                {pricingContextLabel(s.pricingSnapshot)}
+                              </div>
+                            )}
                           </td>
                           <td className="px-5 py-3 text-right tabular-nums font-medium">
                             {formatARS(s.total)}
@@ -580,7 +589,12 @@ export function VentasPage() {
                               >
                                 {invoice?.status === "authorized"
                                   ? "Facturado"
-                                  : "No facturado"}
+                                  : fiscalConfig?.enabled &&
+                                      !isCancelled &&
+                                      !invoice &&
+                                      s.total > 0
+                                    ? "Pendiente de facturar"
+                                    : "No facturado"}
                               </StatusBadge>
                             ) : (
                               "—"
@@ -626,6 +640,18 @@ export function VentasPage() {
                                       : "Facturar"}
                                   </DropdownMenuItem>
                                 )}
+                                {import.meta.env.MODE !== "demo" &&
+                                  shareableInvoice(
+                                    s.fiscalDocuments,
+                                    s.status,
+                                  ) && (
+                                    <DropdownMenuItem
+                                      onSelect={() => setSharingSale(s)}
+                                    >
+                                      <MessageCircle aria-hidden="true" />
+                                      Enviar factura por WhatsApp
+                                    </DropdownMenuItem>
+                                  )}
                                 <DropdownMenuItem onClick={() => setViewing(s)}>
                                   <Eye /> Ver comprobante
                                 </DropdownMenuItem>
@@ -801,14 +827,25 @@ export function VentasPage() {
                       </span>
                     </div>
                     <div className="border-t border-dashed border-border my-2" />
-                    <p>{pricingContextLabel(viewing.pricingSnapshot)}</p>
+                    {settingsQuery.data?.wholesaleEnabled === true && (
+                      <p>{pricingContextLabel(viewing.pricingSnapshot)}</p>
+                    )}
                     {viewing.items.map((i) => (
                       <div
                         key={i.productId}
                         className="flex justify-between gap-2"
                       >
-                        <span className="truncate">
-                          {i.qty}× {i.name}
+                        <span className="min-w-0">
+                          <span className="block truncate">
+                            {i.qty}× {i.name}
+                          </span>
+                          {i.cutModels?.length ? (
+                            <span className="block text-xs text-muted-foreground">
+                              {i.cutModels
+                                .map(({ model, qty }) => `${qty}× ${model}`)
+                                .join(" · ")}
+                            </span>
+                          ) : null}
                         </span>
                         <span className="tabular-nums">
                           {formatARS(i.qty * i.price)}
@@ -976,8 +1013,13 @@ export function VentasPage() {
                     Anular venta {cancelling?.number}
                   </AlertDialogTitle>
                   <AlertDialogDescription>
-                    Se devolverá el stock al inventario y la venta quedará
-                    marcada como anulada. El comprobante no se borra.
+                    {cancelling?.items.some((item) => item.cutModels?.length)
+                      ? "Las láminas cortadas quedarán registradas como descarte y se devolverá el stock de los demás productos."
+                      : cancelling?.delivery === "Pendiente"
+                        ? "Se liberará el stock reservado."
+                        : "Se devolverá el stock al inventario."}{" "}
+                    La venta quedará marcada como anulada y se conservará el
+                    comprobante.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <div className="space-y-1.5 py-1">
@@ -1011,6 +1053,17 @@ export function VentasPage() {
           key={billingSale.id}
           sale={billingSale}
           close={() => setBillingSale(null)}
+          onShareInvoice={() => {
+            setSharingSale(billingSale);
+            setBillingSale(null);
+          }}
+        />
+      )}
+      {sharingSale && (
+        <InvoiceWhatsAppDialog
+          key={sharingSale.id}
+          sale={sharingSale}
+          close={() => setSharingSale(null)}
         />
       )}
       {batchReview && (

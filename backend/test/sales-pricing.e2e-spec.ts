@@ -186,6 +186,149 @@ describe("Authoritative sale pricing endpoints", () => {
       .expect(400);
   });
 
+  it("registers cuts against shared stock and keeps the cut sheets out of stock on cancellation", async () => {
+    const http = request(app.getHttpServer());
+    const original = await db.prisma.product.findUniqueOrThrow({
+      where: { id: "p1" },
+    });
+    const sheetInput = {
+      categoryId: original.categoryId,
+      costAmountCents: 1_000,
+      priceAmountCents: 2_000,
+      marginPct: 100,
+      physicalStock: 4,
+      minStock: 1,
+      requiresCutModel: true,
+    };
+    const { body: sheet } = await http
+      .post("/api/products")
+      .send({ ...sheetInput, name: "Hidrogel mate" })
+      .expect(201);
+    const { body: uv } = await http
+      .post("/api/products")
+      .send({ ...sheetInput, name: "Hidrogel UV", physicalStock: 3 })
+      .expect(201);
+    const cuts = [
+      { model: "iPhone 13", qty: 1 },
+      { model: "Moto G54", qty: 1 },
+    ];
+    const input = {
+      reviewInvoice: true,
+      deliveryStatus: "Entregado",
+      paymentMethodId: "pm5",
+      items: [
+        { productId: sheet.id, qty: 2 },
+        { productId: "p1", qty: 1 },
+      ],
+    };
+    await http.post("/api/sales/quote").send(input).expect(200);
+    await http.post("/api/sales").send(input).expect(400);
+    await http
+      .post("/api/sales")
+      .send({
+        ...input,
+        items: [
+          {
+            productId: sheet.id,
+            qty: 2,
+            cutModels: [{ model: "iPhone 13", qty: 1 }],
+          },
+        ],
+      })
+      .expect(400);
+    await http
+      .post("/api/sales")
+      .send({
+        ...input,
+        items: [{ productId: "p1", qty: 2, cutModels: cuts }],
+      })
+      .expect(400);
+    const valid = {
+      ...input,
+      items: [
+        { productId: sheet.id, qty: 1, cutModels: [cuts[0]] },
+        { productId: sheet.id, qty: 1, cutModels: [cuts[1]] },
+        { productId: uv.id, qty: 1, cutModels: [cuts[0]] },
+        input.items[1],
+      ],
+    };
+    await http
+      .post("/api/sales")
+      .send({ ...valid, deliveryStatus: "Pendiente" })
+      .expect(400);
+    const { body: sale } = await http
+      .post("/api/sales")
+      .send(valid)
+      .expect(201);
+    expect(sale.items).toContainEqual(
+      expect.objectContaining({ productId: sheet.id, qty: 2, cutModels: cuts }),
+    );
+    const { body: report } = await http.get("/api/sales/cuts").expect(200);
+    expect(
+      report.filter((entry: { model: string }) => entry.model === "iPhone 13"),
+    ).toEqual(
+      expect.arrayContaining([
+        {
+          productId: sheet.id,
+          productName: "Hidrogel mate",
+          model: "iPhone 13",
+          sold: 1,
+          discarded: 0,
+        },
+        {
+          productId: uv.id,
+          productName: "Hidrogel UV",
+          model: "iPhone 13",
+          sold: 1,
+          discarded: 0,
+        },
+      ]),
+    );
+    await http
+      .patch(`/api/products/${sheet.id}`)
+      .send({ requiresCutModel: false })
+      .expect(200);
+    await http
+      .post(`/api/sales/${sale.id}/cancel`)
+      .send({ reason: "Devolución" })
+      .expect(200);
+    await http
+      .post(`/api/sales/${sale.id}/cancel`)
+      .send({ reason: "Devolución" })
+      .expect(409);
+    await expect(
+      db.prisma.product.findUniqueOrThrow({ where: { id: sheet.id } }),
+    ).resolves.toMatchObject({ physicalStock: 2 });
+    await expect(
+      db.prisma.product.findUniqueOrThrow({ where: { id: uv.id } }),
+    ).resolves.toMatchObject({ physicalStock: 2 });
+    await expect(
+      db.prisma.product.findUniqueOrThrow({ where: { id: "p1" } }),
+    ).resolves.toMatchObject({ physicalStock: original.physicalStock });
+    await expect(
+      db.prisma.stockMovement.findMany({
+        where: { sourceId: sale.id, productId: sheet.id },
+      }),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        physicalDelta: -2,
+        note: "Descarte de láminas cortadas · Devolución",
+      }),
+    ]);
+    const { body: afterCancel } = await http.get("/api/sales/cuts").expect(200);
+    expect(afterCancel).toContainEqual(
+      expect.objectContaining({ model: "Moto G54", sold: 0, discarded: 1 }),
+    );
+    expect(afterCancel).toContainEqual(
+      expect.objectContaining({
+        productId: uv.id,
+        model: "iPhone 13",
+        sold: 0,
+        discarded: 1,
+      }),
+    );
+  });
+
   it("accepts and reloads optional customer details through the sale endpoints", async () => {
     const response = await request(app.getHttpServer())
       .post("/api/sales")

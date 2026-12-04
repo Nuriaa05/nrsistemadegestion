@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Res,
+  StreamableFile,
   UseGuards,
 } from "@nestjs/common";
 import type { ServerResponse } from "node:http";
@@ -18,6 +19,7 @@ import {
   SaveBillingSettingsDto,
   SetAutomaticBillingDto,
 } from "./billing.dto";
+import { fiscalDocumentPdf } from "./billing-pdf";
 import { printFiscalDocument } from "./billing-print";
 import { BillingService } from "./billing.service";
 import { BillingOriginGuard } from "./billing-origin.guard";
@@ -83,6 +85,19 @@ export class BillingController {
   @HttpCode(200)
   reconcile(@Param("id") id: string) {
     return this.billing.reconcile(id);
+  }
+
+  @Get("documents/:id/pdf")
+  @Header("Cache-Control", "no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async pdf(@Param("id") id: string) {
+    const { filename, content } = await fiscalDocumentPdf(
+      await this.billing.authorizedDocument(id),
+    );
+    return new StreamableFile(content, {
+      type: "application/pdf",
+      disposition: `attachment; filename="${filename}"`,
+    });
   }
 
   @Get("documents/:id/print")

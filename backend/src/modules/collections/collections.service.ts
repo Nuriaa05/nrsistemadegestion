@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma, type Sale } from "@prisma/client";
+import { assertWholesaleEnabled } from "../../config/wholesale.config";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   AccreditationDto,
@@ -209,7 +210,9 @@ export class CollectionsService {
   }
 
   private async assertCustomerPriceList(tx: Tx, priceListId?: string | null) {
-    if (priceListId === undefined || priceListId === null) return;
+    if (priceListId === undefined) return;
+    assertWholesaleEnabled();
+    if (priceListId === null) return;
     const list = await tx.priceList.findUnique({ where: { id: priceListId } });
     if (!list?.active)
       throw new BadRequestException(
@@ -227,6 +230,7 @@ export class CollectionsService {
           priceListId: dto.priceListId ?? null,
           name: dto.name.trim(),
           phone: dto.phone?.trim() || null,
+          phoneModel: dto.phoneModel?.trim() || null,
           notes: dto.notes?.trim() || null,
         },
       });
@@ -245,6 +249,9 @@ export class CollectionsService {
           ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
           ...(dto.phone !== undefined
             ? { phone: dto.phone?.trim() || null }
+            : {}),
+          ...(dto.phoneModel !== undefined
+            ? { phoneModel: dto.phoneModel?.trim() || null }
             : {}),
           ...(dto.notes !== undefined
             ? { notes: dto.notes?.trim() || null }

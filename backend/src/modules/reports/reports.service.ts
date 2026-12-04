@@ -64,6 +64,29 @@ type ReportPoint = {
   v: number;
 };
 
+type ModelCount = { model: string; qty: number };
+
+function countModel(
+  counts: Map<string, ModelCount>,
+  model: string,
+  qty: number,
+) {
+  const name = model.trim().replace(/\s+/g, " ");
+  if (!name) return;
+  const key = name.toLocaleLowerCase("es-AR");
+  const existing = counts.get(key);
+  if (existing) existing.qty += qty;
+  else counts.set(key, { model: name, qty });
+}
+
+function mostUnitsFirst(counts: Map<string, ModelCount>) {
+  return [...counts.values()].sort(
+    (a, b) =>
+      b.qty - a.qty ||
+      a.model.localeCompare(b.model, "es-AR", { numeric: true }),
+  );
+}
+
 type Bucket = ReportPoint & {
   start: Date;
   end: Date;
@@ -399,8 +422,14 @@ export class ReportsService {
     fromInput?: string,
     toInput?: string,
     sortInput = "quantity",
+    customerId?: string,
   ) {
     const saleWhere = this.getReportSalesWhere(rangeInput, fromInput, toInput);
+    if (customerId !== undefined) {
+      if (typeof customerId !== "string" || !customerId.trim())
+        throw new BadRequestException("Seleccioná un cliente válido.");
+      saleWhere.customerId = customerId;
+    }
     const sort = this.parseTopProductsSort(sortInput);
     const items = await this.prisma.saleItem.findMany({
       where: { sale: saleWhere },
@@ -482,6 +511,77 @@ export class ReportsService {
             b.qty - a.qty ||
             a.name.localeCompare(b.name),
       );
+  }
+
+  async getModelRankings(from?: string, to?: string) {
+    const sales = await this.prisma.sale.findMany({
+      where: {
+        ...this.getReportSalesWhere(undefined, from, to),
+        OR: [
+          { customer: { phoneModel: { not: null } } },
+          {
+            deliveryStatus: "Entregado",
+            items: { some: { cutModels: { not: null } } },
+          },
+        ],
+      },
+      select: {
+        deliveryStatus: true,
+        customer: { select: { phoneModel: true } },
+        items: {
+          select: {
+            qty: true,
+            cutModels: true,
+            components: { select: { totalQty: true } },
+          },
+        },
+      },
+      orderBy: { date: "asc" },
+    });
+    const accessories = new Map<string, ModelCount>();
+    const cuts = new Map<string, ModelCount>();
+    for (const sale of sales) {
+      const customerModel = sale.customer?.phoneModel;
+      for (const item of sale.items) {
+        if (item.cutModels) {
+          if (sale.deliveryStatus !== "Entregado") continue;
+          for (const { model, qty } of JSON.parse(
+            item.cutModels,
+          ) as ModelCount[])
+            countModel(cuts, model, qty);
+        } else if (customerModel) {
+          const qty = item.components.length
+            ? item.components.reduce(
+                (total, component) => total + component.totalQty,
+                0,
+              )
+            : item.qty;
+          countModel(accessories, customerModel, qty);
+        }
+      }
+    }
+    return {
+      accessories: mostUnitsFirst(accessories),
+      cuts: mostUnitsFirst(cuts),
+    };
+  }
+
+  async getCustomerPurchases(from?: string, to?: string) {
+    const saleWhere = this.getReportSalesWhere(undefined, from, to);
+    const customers = await this.prisma.customer.findMany({
+      where: { sales: { some: saleWhere } },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        _count: { select: { sales: { where: saleWhere } } },
+      },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    });
+    return customers.map(({ _count, ...customer }) => ({
+      ...customer,
+      purchases: _count.sales,
+    }));
   }
 
   async getProductConsumption(

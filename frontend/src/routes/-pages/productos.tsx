@@ -157,6 +157,8 @@ export function ProductosPage() {
     useState(PAGE_LIST_INCREMENT);
 
   const items = useMemo(() => productsQuery.data ?? [], [productsQuery.data]);
+  const wholesaleEnabled = settingsQuery.data?.wholesaleEnabled === true;
+  const showingLists = wholesaleEnabled && tab === "lists";
   const catOptions = settingsQuery.data?.categories ?? [];
   const supplierOptions =
     suppliersQuery.data?.map((supplier) => ({
@@ -271,36 +273,38 @@ export function ProductosPage() {
         </div>
       }
     >
-      <div
-        role="tablist"
-        aria-label="Secciones de productos"
-        className="flex gap-2"
-      >
-        <Button
-          role="tab"
-          id="catalog-tab"
-          aria-controls="catalog-panel"
-          aria-selected={tab === "catalog"}
-          variant={tab === "catalog" ? "default" : "outline"}
-          onClick={() => setTab("catalog")}
+      {wholesaleEnabled && (
+        <div
+          role="tablist"
+          aria-label="Secciones de productos"
+          className="flex gap-2"
         >
-          Productos
-        </Button>
-        <Button
-          role="tab"
-          id="lists-tab"
-          aria-controls="lists-panel"
-          aria-selected={tab === "lists"}
-          variant={tab === "lists" ? "default" : "outline"}
-          onClick={() => {
-            setListsOpened(true);
-            setTab("lists");
-          }}
-        >
-          Listas de precios
-        </Button>
-      </div>
-      {listsOpened ? (
+          <Button
+            role="tab"
+            id="catalog-tab"
+            aria-controls="catalog-panel"
+            aria-selected={tab === "catalog"}
+            variant={tab === "catalog" ? "default" : "outline"}
+            onClick={() => setTab("catalog")}
+          >
+            Productos
+          </Button>
+          <Button
+            role="tab"
+            id="lists-tab"
+            aria-controls="lists-panel"
+            aria-selected={tab === "lists"}
+            variant={tab === "lists" ? "default" : "outline"}
+            onClick={() => {
+              setListsOpened(true);
+              setTab("lists");
+            }}
+          >
+            Listas de precios
+          </Button>
+        </div>
+      )}
+      {wholesaleEnabled && listsOpened ? (
         <div
           id="lists-panel"
           role="tabpanel"
@@ -313,9 +317,9 @@ export function ProductosPage() {
       ) : null}
       <div
         id="catalog-panel"
-        role="tabpanel"
-        aria-labelledby="catalog-tab"
-        hidden={tab !== "catalog"}
+        role={wholesaleEnabled ? "tabpanel" : undefined}
+        aria-labelledby={wholesaleEnabled ? "catalog-tab" : undefined}
+        hidden={showingLists}
       >
         <Card>
           <CardHeader title="Catálogo de productos" />
@@ -646,6 +650,9 @@ function ProductDialog({
   const [priceInput, setPriceInput] = useState(formatPriceInput(initialPrice));
   const [initialStockInput, setInitialStockInput] = useState("");
   const [minStock, setMinStock] = useState(initial?.minStock ?? 5);
+  const [requiresCutModel, setRequiresCutModel] = useState(
+    initial?.requiresCutModel ?? false,
+  );
   const initialStock = Number(initialStockInput);
   const validInitialStock =
     initialStockInput.trim() !== "" &&
@@ -738,6 +745,7 @@ function ProductDialog({
       price,
       stock: initial?.stock ?? initialStock,
       minStock,
+      requiresCutModel,
       archived: initial?.archived ?? false,
     });
   };
@@ -873,6 +881,25 @@ function ProductDialog({
           />
         </Field>
       </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          className="mt-0.5 size-4 accent-primary"
+          type="checkbox"
+          checked={requiresCutModel}
+          onChange={(event) => setRequiresCutModel(event.target.checked)}
+          aria-describedby="product-cut-model-help"
+        />
+        <span>
+          Requiere modelo de celular al vender
+          <span
+            id="product-cut-model-help"
+            className="block text-xs text-muted-foreground"
+          >
+            Activá esta opción para láminas que se cortan en el momento de la
+            venta.
+          </span>
+        </span>
+      </label>
       {isEdit && (
         <p className="text-xs text-muted-foreground -mt-1">
           Los cambios afectan datos de catálogo y precios, no el historial ni el

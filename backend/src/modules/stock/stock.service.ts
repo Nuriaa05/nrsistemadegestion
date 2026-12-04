@@ -15,6 +15,7 @@ import {
   StockRulesService,
   type StockReadModel,
 } from "../../domain/stock-rules.service";
+import { isWholesaleEnabled } from "../../config/wholesale.config";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   priceListInclude,
@@ -62,12 +63,15 @@ export class StockService {
 
   async summary(q?: string) {
     const query = q?.trim().toLocaleLowerCase("es-AR");
+    const wholesaleEnabled = isWholesaleEnabled();
     const [stockRows, generalList, supplierSummary] = await Promise.all([
       this.findAll(),
-      this.prisma.priceList.findFirst({
-        where: { isGeneral: true, active: true },
-        include: priceListInclude,
-      }),
+      wholesaleEnabled
+        ? this.prisma.priceList.findFirst({
+            where: { isGeneral: true, active: true },
+            include: priceListInclude,
+          })
+        : null,
       this.supplierPayablesService.summary(),
     ]);
     const rows = stockRows.filter(
@@ -112,12 +116,13 @@ export class StockService {
     let fallbackProductCount = 0;
     for (const row of rows) {
       const quantity = Math.max(0, row.physicalStock);
+      retailValueCents += quantity * row.priceAmountCents;
+      if (!generalList) continue;
       const price = resolveTierPrice(
         { itemType: "Product", itemId: row.productId },
         row.priceAmountCents,
         tiers,
       );
-      retailValueCents += quantity * row.priceAmountCents;
       wholesaleValueCents += quantity * price.appliedPriceAmountCents;
       if (quantity > 0 && price.effectiveMinimumQty === null) {
         fallbackProductCount += 1;
@@ -142,6 +147,7 @@ export class StockService {
       retailValueCents,
       supplierDebtCents,
       netRetailValueCents,
+      wholesaleEnabled,
       wholesaleValueCents: generalList ? wholesaleValueCents : null,
       wholesaleReference: generalList
         ? {

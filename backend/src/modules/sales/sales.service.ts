@@ -11,12 +11,13 @@ import { Prisma } from "@prisma/client";
 import { ReceiptNumberService } from "../../domain/receipt-number.service";
 import { StockRulesService } from "../../domain/stock-rules.service";
 import { type SaleTotals, TotalsService } from "../../domain/totals.service";
+import { isWholesaleEnabled } from "../../config/wholesale.config";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   type CouponResponse,
   CouponsService,
 } from "../coupons/coupons.service";
-import { CancelSaleDto, CreateSaleDto, QuoteSaleDto } from "./dto/sale.dto";
+import { CancelSaleDto, CreateSaleDto, QuoteSaleDto, SaleCutModelDto } from "./dto/sale.dto";
 import {
   aggregatePricingItems,
   PricingResolver,
@@ -51,6 +52,7 @@ const comboForSaleInclude = {
           name: true,
           priceAmountCents: true,
           archived: true,
+          requiresCutModel: true,
         },
       },
     },
@@ -84,6 +86,8 @@ type PreparedSaleLine = {
   unitPriceAmountCents: number;
   lineTotalAmountCents: number;
   comboDiscountAmountCents: number;
+  requiresCutModel?: boolean;
+  cutModels?: SaleCutModelDto[];
   components: Array<{
     productId: string;
     productName: string;
@@ -100,6 +104,7 @@ type ProductForSale = {
   priceAmountCents: number;
   physicalStock: number;
   archived: boolean;
+  requiresCutModel: boolean;
 };
 
 type PaymentMethodForSale = {
@@ -168,6 +173,7 @@ export type SaleResponse = Omit<SalePricingResponse, "pricing"> & {
     unitPriceAmountCents: number;
     lineTotalAmountCents: number;
     comboDiscountAmountCents: number;
+    cutModels?: SaleCutModelDto[];
     components: Array<{
       productId: string;
       productName: string;
@@ -182,6 +188,7 @@ export type SaleResponse = Omit<SalePricingResponse, "pricing"> & {
 };
 
 export type ReceiptResponse = {
+  wholesaleEnabled: boolean;
   business: {
     name: string;
     address: string;
@@ -234,6 +241,49 @@ export class SalesService {
     return sales.map((sale) => this.serializeSale(sale));
   }
 
+  async findCuts() {
+    const items = await this.prisma.saleItem.findMany({
+      where: { cutModels: { not: null }, sale: { deliveryStatus: "Entregado" } },
+      select: {
+        productId: true,
+        productName: true,
+        product: { select: { name: true } },
+        cutModels: true,
+        sale: { select: { status: true } },
+      },
+      orderBy: { sale: { date: "asc" } },
+    });
+    const counts = new Map<string, {
+      productId: string | null;
+      productName: string;
+      model: string;
+      sold: number;
+      discarded: number;
+    }>();
+    for (const item of items) {
+      if (!item.cutModels) continue;
+      const cuts = JSON.parse(item.cutModels) as SaleCutModelDto[];
+      const productName = item.product?.name ?? item.productName;
+      for (const { model, qty } of cuts) {
+        const key = JSON.stringify([item.productId ?? productName, model.toLocaleLowerCase("es-AR")]);
+        const count = counts.get(key) ?? {
+          productId: item.productId,
+          productName,
+          model,
+          sold: 0,
+          discarded: 0,
+        };
+        if (item.sale.status === "Anulada") count.discarded += qty;
+        else count.sold += qty;
+        counts.set(key, count);
+      }
+    }
+    return [...counts.values()].sort((a, b) =>
+      a.productName.localeCompare(b.productName, "es-AR") ||
+      a.model.localeCompare(b.model, "es-AR", { numeric: true }),
+    );
+  }
+
   async findById(id: string): Promise<SaleResponse> {
     const sale = await this.prisma.sale.findUnique({
       where: { id },
@@ -283,6 +333,7 @@ export class SalesService {
           );
       }
       const context = await this.preparePricingContext(tx, dto);
+      this.assignCutModels(context.preparedLines, dto);
       if (
         dto.expectedPricingFingerprint &&
         dto.expectedPricingFingerprint !== context.pricing.fingerprint
@@ -342,6 +393,7 @@ export class SalesService {
               unitPriceAmountCents: line.unitPriceAmountCents,
               lineTotalAmountCents: line.lineTotalAmountCents,
               comboDiscountAmountCents: line.comboDiscountAmountCents,
+              cutModels: line.cutModels ? JSON.stringify(line.cutModels) : undefined,
               components:
                 line.components.length > 0
                   ? {
@@ -473,10 +525,20 @@ export class SalesService {
       }
 
       if (sale.deliveryStatus === "Entregado") {
+        const cutProductIds = sale.items.flatMap((item) =>
+          item.cutModels && item.productId ? [item.productId] : [],
+        );
+        if (cutProductIds.length > 0) {
+          await tx.stockMovement.updateMany({
+            where: { sourceType: "Sale", sourceId: sale.id, type: "Venta", productId: { in: cutProductIds } },
+            data: { note: ["Descarte de láminas cortadas", cancelReason].filter(Boolean).join(" · ") },
+          });
+        }
+        const cutProducts = new Set(cutProductIds);
         await this.restoreDeliveredStock(
           tx,
           sale.id,
-          this.getStockRequirementsFromSale(sale),
+          this.getStockRequirementsFromSale(sale).filter(({ productId }) => !cutProducts.has(productId)),
         );
       }
 
@@ -519,6 +581,7 @@ export class SalesService {
     const serializedSale = this.serializeSale(sale);
 
     return {
+      wholesaleEnabled: isWholesaleEnabled(),
       business: {
         name: business.name,
         address: business.address,
@@ -542,6 +605,34 @@ export class SalesService {
       },
       legend: "Comprobante interno no válido como factura fiscal.",
     };
+  }
+
+  private assignCutModels(lines: PreparedSaleLine[], dto: CreateSaleDto): void {
+    const cutsByItem = new Map<string, SaleCutModelDto[]>();
+    for (const item of dto.items) {
+      if (!item.cutModels?.length) continue;
+      const key = `${item.itemType ?? "Product"}:${item.itemId ?? item.productId}`;
+      cutsByItem.set(key, [...(cutsByItem.get(key) ?? []), ...item.cutModels]);
+    }
+    for (const line of lines) {
+      const cuts = cutsByItem.get(`${line.itemType}:${line.productId ?? line.comboId}`) ?? [];
+      if (!line.requiresCutModel) {
+        if (cuts.length) throw new BadRequestException(`El producto «${line.productName}» no requiere modelos de corte.`);
+        continue;
+      }
+      if (dto.deliveryStatus !== "Entregado")
+        throw new BadRequestException("Las láminas cortadas se registran con entrega inmediata.");
+      if (cuts.reduce((total, cut) => total + cut.qty, 0) !== line.qty)
+        throw new BadRequestException(`Indicá el modelo de celular de cada lámina de «${line.productName}».`);
+      const byModel = new Map<string, SaleCutModelDto>();
+      for (const cut of cuts) {
+        const model = cut.model.trim().replace(/\s+/g, " ");
+        const key = model.toLocaleLowerCase("es-AR");
+        const existing = byModel.get(key);
+        byModel.set(key, { model: existing?.model ?? model, qty: (existing?.qty ?? 0) + cut.qty });
+      }
+      line.cutModels = [...byModel.values()];
+    }
   }
 
   private async preparePricingContext(
@@ -747,6 +838,7 @@ export class SalesService {
           unitPriceAmountCents: product.priceAmountCents,
           lineTotalAmountCents: item.qty * product.priceAmountCents,
           comboDiscountAmountCents: 0,
+          requiresCutModel: product.requiresCutModel,
           components: [],
         };
       }
@@ -804,6 +896,7 @@ export class SalesService {
         priceAmountCents: true,
         physicalStock: true,
         archived: true,
+        requiresCutModel: true,
       },
     });
     const productsById = new Map(
@@ -858,6 +951,9 @@ export class SalesService {
         throw new BadRequestException(
           "El combo contiene productos archivados.",
         );
+      }
+      if (combo.items.some((item) => item.product.requiresCutModel)) {
+        throw new BadRequestException("Agregá las láminas personalizadas directamente a la venta.");
       }
     }
 
@@ -1096,6 +1192,7 @@ export class SalesService {
         unitPriceAmountCents: item.unitPriceAmountCents,
         lineTotalAmountCents: item.lineTotalAmountCents,
         comboDiscountAmountCents: item.comboDiscountAmountCents,
+        ...(item.cutModels ? { cutModels: JSON.parse(item.cutModels) as SaleCutModelDto[] } : {}),
         components: item.components.map((component) => ({
           productId: component.productId,
           productName: component.productName,

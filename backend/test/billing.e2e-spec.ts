@@ -303,6 +303,43 @@ describe("Facturación C", () => {
     ).toBe(0);
   });
 
+  it("reserva la emisión para la revisión explícita desde Nueva venta", async () => {
+    enableBilling();
+    await request(app.getHttpServer())
+      .patch("/api/billing/automatic")
+      .send({ environment: "homologation", automatic: true })
+      .expect(200);
+    arca.issue.mockResolvedValue(authorization);
+    const save = () =>
+      request(app.getHttpServer())
+        .post("/api/sales")
+        .send({
+          operationId: "review-invoice-at-checkout",
+          reviewInvoice: true,
+          deliveryStatus: "Pendiente",
+          paymentMethodId: "pm5",
+          items: [{ productId: "p1", qty: 1 }],
+        })
+        .expect(201);
+
+    const { body: sale } = await save();
+    expect(sale).toMatchObject({ status: "Confirmada", fiscalDocuments: [] });
+    expect((await save()).body.id).toBe(sale.id);
+    expect(arca.issue).not.toHaveBeenCalled();
+
+    const { body: invoice } = await sendInvoice(
+      sale.id,
+      "checkout-confirm-invoice",
+    ).expect(200);
+    expect(invoice.status).toBe("authorized");
+    const retried = await sendInvoice(
+      sale.id,
+      "checkout-confirm-invoice",
+    ).expect(200);
+    expect(retried.body.id).toBe(invoice.id);
+    expect(arca.issue).toHaveBeenCalledTimes(1);
+  });
+
   it("conserva la venta si el destinatario requiere revisión o ARCA devuelve un estado incierto", async () => {
     const profile = enableBilling();
     await request(app.getHttpServer())
@@ -345,6 +382,9 @@ describe("Facturación C", () => {
     await request(app.getHttpServer())
       .get(`/api/billing/documents/${attempt.body.id}/print`)
       .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/billing/documents/${attempt.body.id}/pdf`)
+      .expect(404);
 
     arca.consult.mockResolvedValueOnce(authorization);
     const confirmed = await request(app.getHttpServer())
@@ -363,6 +403,24 @@ describe("Facturación C", () => {
     expect(printed.text).toContain("HOMOLOGACIÓN");
     expect(printed.text).toContain(authorization.cae);
     expect(printed.text).toContain("data:image/png;base64");
+
+    const pdf = await request(app.getHttpServer())
+      .get(`/api/billing/documents/${confirmed.body.id}/pdf`)
+      .expect("Content-Type", "application/pdf")
+      .expect("Cache-Control", "no-store")
+      .expect(
+        "Content-Disposition",
+        'attachment; filename="Factura-C-00008-00000001.pdf"',
+      )
+      .buffer(true)
+      .parse((response, done) => {
+        const parts: Buffer[] = [];
+        response.on("data", (part: Buffer) => parts.push(part));
+        response.on("end", () => done(null, Buffer.concat(parts)));
+      })
+      .expect(200);
+    expect(pdf.body.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(arca.issue).toHaveBeenCalledTimes(1);
   });
 
   it("coordina emisiones concurrentes y aplica una nota de crédito autorizada una sola vez", async () => {

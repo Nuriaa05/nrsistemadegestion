@@ -1,10 +1,16 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ProfitReportPage } from "@/components/profit-report";
 import { ReportBarChart } from "@/components/report-bar-chart";
+import { SaleCutReport } from "@/components/sale-cut-report";
+import {
+  CustomerPurchasesReport,
+  PhoneModelSalesReport,
+} from "@/components/report-purchase-rankings";
 import {
   dateRangeToReportSearch,
   getProfitDaySearch,
   getProfitReportDates,
+  reportViewLabels,
   type ReportSearch,
   type ReportView,
 } from "@/lib/profit-reports";
@@ -14,6 +20,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { ReportDateRangePicker } from "@/components/report-date-range-picker";
+import { getReportShortcut } from "@/lib/report-date-range";
 import { downloadCSV, type CsvCell } from "@/lib/csv";
 import { buildSalesExportRows } from "@/lib/data-export";
 import {
@@ -81,7 +88,12 @@ export function ReportesPage() {
   const profitDates = getProfitReportDates(
     view === "ganancias" ? selectedDates : rememberedDates.ganancias,
   );
-  const activeDates = view === "ganancias" ? profitDates : selectedDates;
+  const activeDates =
+    view === "ganancias"
+      ? profitDates
+      : view === "clientes"
+        ? (selectedDates ?? getReportShortcut("thisMonth"))
+        : selectedDates;
   const salesDates = view === "ventas" ? selectedDates : rememberedDates.ventas;
 
   const changeDates = (range: ReportDateRange | undefined) => {
@@ -99,7 +111,7 @@ export function ReportesPage() {
     const incoming =
       value === "ganancias"
         ? getProfitReportDates(rememberedDates.ganancias)
-        : rememberedDates.ventas;
+        : rememberedDates[value];
     void navigate({
       search: (previous: ReportSearch) => ({
         ...previous,
@@ -114,7 +126,7 @@ export function ReportesPage() {
       aria-label="Tipo de reporte"
       className="flex w-full gap-6 border-b border-border print:hidden"
     >
-      {(["ventas", "ganancias"] as const).map((value) => (
+      {(Object.keys(reportViewLabels) as ReportView[]).map((value) => (
         <button
           key={value}
           type="button"
@@ -127,7 +139,7 @@ export function ReportesPage() {
           aria-pressed={view === value}
           onClick={() => changeView(value)}
         >
-          {value === "ventas" ? "Ventas" : "Ganancias"}
+          {reportViewLabels[value]}
         </button>
       ))}
     </div>
@@ -157,6 +169,32 @@ export function ReportesPage() {
           })
         }
       />
+    );
+  }
+  if (view === "clientes" || view === "modelos") {
+    return (
+      <AppShell
+        title="Reportes"
+        subtitle="Análisis comercial e indicadores"
+        actions={
+          <ReportDateRangePicker
+            value={activeDates}
+            onChange={changeDates}
+            resetLabel={
+              view === "clientes" ? "Volver al mes actual" : undefined
+            }
+          />
+        }
+      >
+        {navigation}
+        <div className="mt-5">
+          {view === "clientes" ? (
+            <CustomerPurchasesReport dates={activeDates} />
+          ) : (
+            <PhoneModelSalesReport dates={activeDates} />
+          )}
+        </div>
+      </AppShell>
     );
   }
   return (
@@ -931,6 +969,8 @@ function ReportsContent({
           onLess={() => setVisibleBestSellingCount(REPORT_PREVIEW_INCREMENT)}
         />
       </Card>
+
+      <SaleCutReport />
 
       <Card aria-busy={productConsumptionQuery.isFetching}>
         <CardToolbar className="flex flex-wrap items-center justify-between gap-3">

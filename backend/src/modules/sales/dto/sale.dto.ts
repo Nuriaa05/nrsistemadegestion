@@ -1,6 +1,7 @@
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import {
   ArrayMinSize,
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -29,6 +30,19 @@ export class ListSalesQueryDto {
   skip?: number;
 }
 
+export class SaleCutModelDto {
+  @Transform(({ value }) => typeof value === "string" ? value.trim() : value)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  model!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  qty!: number;
+}
+
 export class CreateSaleItemDto {
   @IsOptional()
   @IsIn(["Product", "Combo"])
@@ -47,6 +61,13 @@ export class CreateSaleItemDto {
   @IsInt()
   @Min(1)
   qty!: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => SaleCutModelDto)
+  cutModels?: SaleCutModelDto[];
 }
 
 export class DirectPlanDto {
@@ -76,6 +97,10 @@ export class CardPlanDto {
 }
 
 export class CreateSaleDto {
+  @IsOptional()
+  @IsBoolean()
+  reviewInvoice?: boolean;
+
   @IsOptional()
   @IsString()
   @IsNotEmpty()

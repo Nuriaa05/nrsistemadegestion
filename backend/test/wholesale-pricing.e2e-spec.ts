@@ -32,7 +32,10 @@ describe("Wholesale authoritative pricing", () => {
       },
     ],
   };
+  const previousWholesaleMode = process.env.NR_WHOLESALE_ENABLED;
+
   beforeAll(async () => {
+    process.env.NR_WHOLESALE_ENABLED = "true";
     db = await createSeededTestDatabase();
     process.env.DATABASE_URL = db.url;
     const moduleRef = await Test.createTestingModule({
@@ -49,6 +52,9 @@ describe("Wholesale authoritative pricing", () => {
     await app.init();
   });
   afterAll(async () => {
+    if (previousWholesaleMode === undefined)
+      delete process.env.NR_WHOLESALE_ENABLED;
+    else process.env.NR_WHOLESALE_ENABLED = previousWholesaleMode;
     await app?.close();
     await db?.cleanup();
   });
@@ -71,6 +77,48 @@ describe("Wholesale authoritative pricing", () => {
     expect(body.total).toBe(1);
     expect(body.items).toMatchObject([{ id: customer.id }]);
     await http().get("/api/customers?phone=cliente").expect(400);
+  });
+
+  it("persists an optional phone model in the customer profile", async () => {
+    const { body: customer } = await http()
+      .post("/api/customers")
+      .send({
+        name: "Cliente con equipo",
+        phone: "3624123440",
+        phoneModel: "  Samsung Galaxy A55  ",
+      })
+      .expect(201);
+    expect(customer.phoneModel).toBe("Samsung Galaxy A55");
+
+    const { body: list } = await http()
+      .get("/api/customers")
+      .query({ phone: "3624123440" })
+      .expect(200);
+    expect(list.items).toMatchObject([
+      { id: customer.id, phoneModel: "Samsung Galaxy A55" },
+    ]);
+
+    const customerPath = `/api/customers/${customer.id}`;
+    const { body: renamed } = await http()
+      .patch(customerPath)
+      .send({ name: "Cliente actualizado" })
+      .expect(200);
+    expect(renamed.phoneModel).toBe("Samsung Galaxy A55");
+    const { body: cleared } = await http()
+      .patch(customerPath)
+      .send({ phoneModel: " " })
+      .expect(200);
+    expect(cleared.phoneModel).toBeNull();
+
+    const { body: withoutModel } = await http()
+      .post("/api/customers")
+      .send({ name: "Cliente sin equipo", phone: "3624123441" })
+      .expect(201);
+    expect(withoutModel.phoneModel).toBeNull();
+    await http()
+      .patch(customerPath)
+      .send({ phoneModel: "x".repeat(101) })
+      .expect(400);
   });
 
   it("seeds empty General and supports empty cart/catalog lookup without counting catalog rows", async () => {
@@ -489,5 +537,80 @@ describe("Wholesale authoritative pricing", () => {
         data: { archived: false },
       });
     }
+  });
+
+  it("usa precios habituales y conserva las listas cuando se desactiva el mayorista", async () => {
+    const product = await db.prisma.product.findUniqueOrThrow({
+      where: { id: "p1" },
+    });
+    const { body: list } = await http()
+      .post("/api/price-lists")
+      .send({
+        name: "Lista reservada de prueba",
+        tiers: [
+          {
+            minimumQty: 1,
+            prices: [
+              { itemType: "Product", itemId: "p1", priceAmountCents: 1111 },
+            ],
+          },
+        ],
+      })
+      .expect(201);
+    const customer = await db.prisma.customer.create({
+      data: { name: "Cliente con lista reservada", priceListId: list.id },
+    });
+
+    delete process.env.NR_WHOLESALE_ENABLED;
+    try {
+      const { body: settings } = await http().get("/api/settings").expect(200);
+      expect(settings.wholesaleEnabled).toBe(false);
+      const items = [{ productId: "p1", qty: 3 }];
+      const { body: retail } = await preview(items, {
+        customerId: customer.id,
+      }).expect(200);
+      expect(retail.globalMinimumQty).toBeNull();
+      expect(retail.lines).toMatchObject([
+        {
+          origin: "Catalog",
+          appliedPriceAmountCents: product.priceAmountCents,
+        },
+      ]);
+      const quoteOrder = await http()
+        .post("/api/sales-orders/quote")
+        .send({ customerId: customer.id, items })
+        .expect(200);
+      expect(quoteOrder.body.totalAmountCents).toBe(
+        3 * product.priceAmountCents,
+      );
+      await http()
+        .patch(`/api/customers/${customer.id}`)
+        .send({ priceListId: null })
+        .expect(409);
+      await http()
+        .patch(`/api/price-lists/${list.id}`)
+        .send({ name: "Otro nombre" })
+        .expect(409);
+      const { body: stock } = await http()
+        .get("/api/stock/summary")
+        .expect(200);
+      expect(stock.wholesaleReference).toBeNull();
+      expect(
+        (
+          await db.prisma.customer.findUniqueOrThrow({
+            where: { id: customer.id },
+          })
+        ).priceListId,
+      ).toBe(list.id);
+    } finally {
+      process.env.NR_WHOLESALE_ENABLED = "true";
+    }
+    expect(
+      (
+        await preview([{ productId: "p1", qty: 3 }], {
+          customerId: customer.id,
+        }).expect(200)
+      ).body.lines,
+    ).toMatchObject([{ origin: "List", appliedPriceAmountCents: 1111 }]);
   });
 });

@@ -30,6 +30,7 @@ it("opens the customer directory with contact details and without payment action
         id: "customer-1",
         name: "Cliente de prueba",
         phone: "3624 000000",
+        phoneModel: "Samsung Galaxy A55",
         notes: "Prefiere contacto por mensaje",
         active: true,
         balanceAmountCents: 150000,
@@ -49,6 +50,7 @@ it("opens the customer directory with contact details and without payment action
   expect(html).toContain("<h1>Clientes</h1>");
   expect(html).toContain("Nuevo cliente");
   expect(html).toContain("3624 000000");
+  expect(html).toContain("Samsung Galaxy A55");
   expect(html).toContain("Prefiere contacto por mensaje");
   expect(html).not.toMatch(
     /Cobrar|Ver cuenta|Deuda del cliente|Acreditaciones|Reintegros/,

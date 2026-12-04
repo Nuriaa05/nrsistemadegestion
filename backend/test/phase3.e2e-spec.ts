@@ -36,6 +36,17 @@ describe("Phase 3 endpoints", () => {
     await db.cleanup();
   });
 
+  it("serves the local session status and rejects an external host", async () => {
+    await request(app.getHttpServer()).get("/api/auth/session").expect(200, {
+      required: false,
+      authenticated: true,
+    });
+    await request(app.getHttpServer())
+      .get("/api/products")
+      .set("Host", "nr.example.test")
+      .expect(403);
+  });
+
   it("serves product lookup by barcode", async () => {
     const response = await request(app.getHttpServer())
       .get("/api/products/barcode/7790001000017")

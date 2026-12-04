@@ -25,6 +25,19 @@ export type TopProductsQuery = {
   from?: string;
   to?: string;
   sort?: TopProductsSort;
+  customerId?: string;
+};
+
+export type PhoneModelRankings = {
+  accessories: Array<{ model: string; qty: number }>;
+  cuts: Array<{ model: string; qty: number }>;
+};
+
+export type ReportPurchasingCustomer = {
+  id: string;
+  name: string;
+  phone: string | null;
+  purchases: number;
 };
 
 export type ReportSubPoint = {
@@ -318,6 +331,16 @@ export const reportsRepository = {
       "/reports/product-consumption",
       typeof filter === "string" ? { range: filter } : filter,
     );
+  },
+
+  getPhoneModelRankings(dates?: ReportDateRange): Promise<PhoneModelRankings> {
+    return apiClient.get("/reports/model-rankings", dates);
+  },
+
+  getPurchasingCustomers(
+    dates?: ReportDateRange,
+  ): Promise<ReportPurchasingCustomer[]> {
+    return apiClient.get("/reports/customer-purchases", dates);
   },
 
   async getSalesExport(filter: ReportFilter = "all"): Promise<Sale[]> {

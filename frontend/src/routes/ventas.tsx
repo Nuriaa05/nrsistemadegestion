@@ -3,7 +3,9 @@ import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
 type DeliveryFilter = "Pendiente" | "Entregado" | "Anulada" | "all";
 
 export const Route = createFileRoute("/ventas")({
-  head: () => ({ meta: [{ title: "Ventas · Nuevo comercio" }] }),
+  head: () => ({
+    meta: [{ title: "Comprobantes de venta · NR Sistema de Gestión" }],
+  }),
   validateSearch: (
     s: Record<string, unknown>,
   ): { entrega?: DeliveryFilter } => {

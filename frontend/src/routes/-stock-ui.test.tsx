@@ -59,26 +59,30 @@ it("shows physical, reserved, available and minimum stock in the inventory", () 
   expect(html).not.toContain(">A crédito</th>");
 });
 
-it("shows the three stock valuation cards without supplier debt actions", () => {
-  const client = new QueryClient();
-  client.setQueryData(["stock", "products"], []);
-  client.setQueryData(["stock", "movements"], []);
-  client.setQueryData(["stock", "summary"], {
-    totalValueCents: 320000,
-    retailValueCents: 500000,
-    wholesaleValueCents: 400000,
-    supplierDebtCents: 100000,
-    netRetailValueCents: 400000,
-  });
-  const html = renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <StockPage />
-    </QueryClientProvider>,
-  );
+it.each([true, false])(
+  "shows the wholesale valuation only when enabled (%s)",
+  (wholesaleEnabled) => {
+    const client = new QueryClient();
+    client.setQueryData(["stock", "products"], []);
+    client.setQueryData(["stock", "movements"], []);
+    client.setQueryData(["stock", "summary"], {
+      totalValueCents: 320000,
+      retailValueCents: 500000,
+      wholesaleEnabled,
+      wholesaleValueCents: 400000,
+      supplierDebtCents: 100000,
+      netRetailValueCents: 400000,
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <StockPage />
+      </QueryClientProvider>,
+    );
 
-  expect(html).toContain("Valor stock al costo");
-  expect(html).toContain("Valor minorista");
-  expect(html).toContain("Valor mayorista");
-  expect(html).not.toMatch(/Gestionar deuda|Stock propio|>Deuda</);
-  client.clear();
-});
+    expect(html).toContain("Valor stock al costo");
+    expect(html).toContain("Valor minorista");
+    expect(html.includes("Valor mayorista")).toBe(wholesaleEnabled);
+    expect(html).not.toMatch(/Gestionar deuda|Stock propio|>Deuda</);
+    client.clear();
+  },
+);

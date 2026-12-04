@@ -289,7 +289,7 @@ export class SalesOrdersService {
       tx.customer.findUnique({ where: { id: dto.customerId } }),
       tx.product.findMany({
         where: { id: { in: ids }, archived: false, saleEnabled: true },
-        select: { id: true, name: true, barcode: true, physicalStock: true },
+        select: { id: true, name: true, barcode: true, physicalStock: true, requiresCutModel: true },
       }),
       this.stock.getReservedStockByProductIds(ids, tx),
       this.pricing.resolve(tx, dto.items, dto.customerId),
@@ -305,6 +305,8 @@ export class SalesOrdersService {
         throw new BadRequestException(
           "Uno de los productos ya no está disponible para la venta.",
         );
+      if (product.requiresCutModel)
+        throw new BadRequestException(`«${product.name}» se corta al vender y se carga desde Nueva venta.`);
       const available = Math.max(
         0,
         product.physicalStock - (reserved.get(product.id) ?? 0),

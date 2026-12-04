@@ -79,6 +79,12 @@ export function ClientesPage() {
       setEditing(null);
       setArchiving(null);
       void client.invalidateQueries({ queryKey: ["customers"] });
+      void client.invalidateQueries({
+        queryKey: ["reports", "model-rankings"],
+      });
+      void client.invalidateQueries({
+        queryKey: ["reports", "customer-purchases-list"],
+      });
       void client.invalidateQueries({ queryKey: ["price-preview"] });
       void client.invalidateQueries({ queryKey: ["sale-price"] });
       void client.invalidateQueries({ queryKey: ["sale-quote"] });
@@ -183,6 +189,11 @@ export function ClientesPage() {
                     </td>
                     <td className={cn(cellClass, "whitespace-nowrap")}>
                       {customer.phone || "—"}
+                      {customer.phoneModel && (
+                        <p className="max-w-48 whitespace-normal break-words text-xs text-muted-foreground">
+                          {customer.phoneModel}
+                        </p>
+                      )}
                     </td>
                     <td
                       className={cn(

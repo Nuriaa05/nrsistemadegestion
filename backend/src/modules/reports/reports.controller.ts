@@ -55,8 +55,25 @@ export class ReportsController {
     @Query("from") from?: string,
     @Query("to") to?: string,
     @Query("sort") sort?: string,
+    @Query("customerId") customerId?: string,
   ) {
-    return this.reportsService.getTopProducts(range, from, to, sort);
+    return this.reportsService.getTopProducts(
+      range,
+      from,
+      to,
+      sort,
+      customerId,
+    );
+  }
+
+  @Get("model-rankings")
+  getModelRankings(@Query("from") from?: string, @Query("to") to?: string) {
+    return this.reportsService.getModelRankings(from, to);
+  }
+
+  @Get("customer-purchases")
+  getCustomerPurchases(@Query("from") from?: string, @Query("to") to?: string) {
+    return this.reportsService.getCustomerPurchases(from, to);
   }
 
   @Get("product-consumption")

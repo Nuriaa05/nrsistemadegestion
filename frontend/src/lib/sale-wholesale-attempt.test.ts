@@ -27,6 +27,15 @@ describe("sale operation after uncertain response", () => {
     expect(retry.operationId).toBe("operation-1");
     expect(retry.payload).toEqual({ ...payload, operationId: "operation-1" });
   });
+  it("recupera la elección fiscal de la venta original", () => {
+    const original = resolveWholesaleSaleAttempt(
+      { operationId: "operation-review", operationFingerprint: "" },
+      { ...payload, reviewInvoice: true },
+    );
+    const retry = resolveWholesaleSaleAttempt(original, payload);
+    expect(retry.payload.reviewInvoice).toBe(true);
+  });
+
   it("normalizes key and cart ordering without changing the attempted payload", () => {
     const initial = {
       ...payload,

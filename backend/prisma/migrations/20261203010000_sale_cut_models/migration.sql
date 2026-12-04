@@ -1,0 +1,2 @@
+ALTER TABLE "Product" ADD COLUMN "requiresCutModel" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "SaleItem" ADD COLUMN "cutModels" TEXT;

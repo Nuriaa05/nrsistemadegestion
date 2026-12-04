@@ -63,6 +63,31 @@ export class ApiError extends Error {
   }
 }
 
+export const onlineSessionExpiredEvent = "nr:online-session-expired";
+let csrfToken: string | undefined;
+
+export function setApiCsrfToken(token: string | undefined) {
+  csrfToken = token;
+}
+
+function expireOnlineSession() {
+  setApiCsrfToken(undefined);
+  window.dispatchEvent(new Event(onlineSessionExpiredEvent));
+}
+
+async function refreshApiCsrfToken(previousToken: string) {
+  try {
+    const status = await request<{ csrfToken?: string }>("/auth/session", {
+      method: "GET",
+    });
+    if (csrfToken !== previousToken) return;
+    if (status.csrfToken) setApiCsrfToken(status.csrfToken);
+    else expireOnlineSession();
+  } catch {
+    // Preserve the original error and leave the rejected write to the user to retry.
+  }
+}
+
 export function getApiBaseUrl(): string {
   const desktopApiBaseUrl =
     typeof window === "undefined" ? undefined : window.retailCore?.apiBaseUrl;
@@ -104,15 +129,25 @@ async function request<T>(
   options: RequestInit & { query?: QueryParams } = {},
 ): Promise<T> {
   const { query, headers, body, ...init } = options;
-  const response = await fetch(buildUrl(path, query), {
+  const url = buildUrl(path, query);
+  const requestToken = csrfToken;
+  const sameOrigin =
+    typeof window !== "undefined" &&
+    new URL(url).origin === window.location?.origin;
+  const write = init.method !== "GET" && init.method !== "HEAD";
+  const request: RequestInit = {
     ...init,
     headers: {
       Accept: "application/json",
       ...(body ? { "Content-Type": "application/json" } : {}),
       ...headers,
+      ...(requestToken && sameOrigin && write
+        ? { "X-NR-CSRF-Token": requestToken }
+        : {}),
     },
     body,
-  });
+  };
+  const response = await fetch(url, request);
 
   if (!response.ok) {
     let details: unknown;
@@ -120,6 +155,21 @@ async function request<T>(
       details = await response.json();
     } catch {
       details = undefined;
+    }
+
+    if (sameOrigin && requestToken && requestToken === csrfToken) {
+      if (response.status === 401 && !path.startsWith("/auth/")) {
+        expireOnlineSession();
+      } else if (
+        write &&
+        response.status === 403 &&
+        typeof details === "object" &&
+        details !== null &&
+        "code" in details &&
+        details.code === "NR_SESSION_CSRF"
+      ) {
+        await refreshApiCsrfToken(requestToken);
+      }
     }
 
     const message =

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { assertWholesaleEnabled } from "../../config/wholesale.config";
 import { PrismaService } from "../../prisma/prisma.service";
 import { money } from "../collections/finance-rules";
 import {
@@ -41,6 +42,7 @@ export class PriceListsService {
     );
   }
   async create(dto: CreatePriceListDto) {
+    assertWholesaleEnabled();
     return this.prisma.$transaction(async (tx) => {
       const tiers = await this.validateTiers(tx, dto.tiers);
       const list = await tx.priceList.create({
@@ -51,6 +53,7 @@ export class PriceListsService {
     });
   }
   async update(id: string, dto: UpdatePriceListDto) {
+    assertWholesaleEnabled();
     return this.prisma.$transaction(async (tx) => {
       const list = await this.load(tx, id);
       if (
@@ -80,6 +83,7 @@ export class PriceListsService {
     });
   }
   async duplicate(id: string, name: string) {
+    assertWholesaleEnabled();
     return this.prisma.$transaction(async (tx) => {
       const source = this.serialize(await this.load(tx, id));
       const tiers = await this.validateTiers(tx, source.tiers);

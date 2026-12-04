@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 
+import { isWholesaleEnabled } from "../../config/wholesale.config";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   CreateCategoryDto,
@@ -21,6 +22,7 @@ import {
 } from "./dto/settings.dto";
 
 export type SettingsResponse = {
+  wholesaleEnabled: boolean;
   business: {
     name: string;
     address: string;
@@ -70,6 +72,7 @@ export class SettingsService {
     }
 
     return {
+      wholesaleEnabled: isWholesaleEnabled(),
       business: {
         name: business.name,
         address: business.address,

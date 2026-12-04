@@ -39,13 +39,84 @@ it("shows phone lookup and payment methods for a draft with old financing terms"
     </QueryClientProvider>,
   );
   expect(html).toContain("Buscar cliente por teléfono");
+  expect(html).not.toContain("Cliente · opcional");
   expect(html).toContain("Medio de pago");
   expect(html).toContain("Efectivo");
   expect(html).toContain("Transferencia");
   expect(html).toContain("Tarjeta");
   expect(html).toContain("Dinero recibido");
+  expect(html).toContain(">comprobante</label>");
+  expect(html).toContain(">Facturar</label>");
+  expect(html.indexOf("Medio de pago")).toBeLessThan(
+    html.indexOf(">comprobante</label>"),
+  );
+  expect(html.indexOf(">Facturar</label>")).toBeLessThan(
+    html.indexOf("Confirmar venta"),
+  );
+  expect(html).not.toContain("Lista y escala de venta");
+  expect(html).not.toContain("lista de precios");
   expect(html).not.toContain("Condición de pago");
   expect(html).not.toContain("Cuotas directas");
   expect(html).not.toContain("Cuotas con tarjeta");
+  client.clear();
+});
+
+it("pide modelos de corte solo para las láminas personalizadas", () => {
+  const client = new QueryClient();
+  const sheet = {
+    itemType: "Product" as const,
+    id: "sheet",
+    barcode: "",
+    name: "Lámina genérica",
+    category: "Accesorios",
+    supplierId: "",
+    cost: 100,
+    marginPct: 100,
+    price: 200,
+    stock: 5,
+    minStock: 1,
+    requiresCutModel: true,
+  };
+  client.setQueryData(["products", "active"], [sheet]);
+  client.setQueryData(["combos", "active"], []);
+  client.setQueryData(["stock", "products"], []);
+  client.setQueryData(["settings"], {
+    business: { name: "NR", address: "", cuit: "", phone: "" },
+    receipt: { header: "", footer: "" },
+    paymentMethods: [],
+  });
+  const draft = {
+    ...createEmptySaleDraft(),
+    lines: [
+      {
+        product: sheet,
+        qty: 2,
+        cutModels: [
+          { model: "iPhone 13", qty: 1 },
+          { model: "Moto G54", qty: 1 },
+        ],
+      },
+      {
+        product: {
+          ...sheet,
+          id: "case",
+          name: "Funda",
+          requiresCutModel: false,
+        },
+        qty: 1,
+      },
+    ],
+  };
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <SaleDraftContext.Provider value={{ draft, setDraft: vi.fn() }}>
+        <NuevaVenta />
+      </SaleDraftContext.Provider>
+    </QueryClientProvider>,
+  );
+  expect(html.match(/Modelo de celular para el corte/g)).toHaveLength(1);
+  expect(html).toContain('value="iPhone 13"');
+  expect(html).toContain('value="Moto G54"');
+  expect(html).toContain("2 de 2 láminas asignadas");
   client.clear();
 });

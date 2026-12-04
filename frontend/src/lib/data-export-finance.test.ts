@@ -331,6 +331,7 @@ describe("complete exports after financing and wholesale pricing", () => {
             active: skip === 0,
             priceListId: null,
             phone: null,
+            phoneModel: skip === 0 ? "Samsung Galaxy A55" : null,
             notes: "",
             balanceAmountCents: 101,
             overdueAmountCents: 1,
@@ -348,6 +349,8 @@ describe("complete exports after financing and wholesale pricing", () => {
     expect(cell(rows, "Deuda del cliente ARS")).toBe(1.01);
     expect(cell(rows, "Tarjetas pendientes ARS")).toBe(2);
     expect(cell(rows, "Activo", 2)).toBe(false);
+    expect(cell(rows, "Modelo de celular")).toBe("Samsung Galaxy A55");
+    expect(cell(rows, "Modelo de celular", 2)).toBeNull();
     const urls = fetchMock.mock.calls
       .map(([input]) => new URL(String(input)))
       .filter((url) => url.pathname.endsWith("/customers"));

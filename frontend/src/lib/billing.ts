@@ -155,6 +155,8 @@ export const billing = {
       `/billing/documents/${encodeURIComponent(id)}/reconcile`,
       {},
     ),
+  pdfUrl: (id: string) =>
+    `${getApiBaseUrl()}/billing/documents/${encodeURIComponent(id)}/pdf`,
   printUrl: (id: string) =>
     `${getApiBaseUrl()}/billing/documents/${encodeURIComponent(id)}/print`,
 };

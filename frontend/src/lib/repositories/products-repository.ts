@@ -14,6 +14,8 @@ export type ApiProduct = {
   marginPct: number;
   physicalStock: number;
   minStock: number;
+  requiresCutModel?: boolean;
+  compatiblePhoneModel?: string | null;
   archived: boolean;
 };
 
@@ -39,6 +41,7 @@ export function toProduct(product: ApiProduct): Product {
     price: amountCentsToPesos(product.priceAmountCents),
     stock: product.physicalStock,
     minStock: product.minStock,
+    requiresCutModel: product.requiresCutModel,
     archived: product.archived,
   };
 }
@@ -55,6 +58,7 @@ function toProductPayload(product: ProductSaveInput) {
     marginPct: product.marginPct,
     physicalStock: product.stock,
     minStock: product.minStock,
+    requiresCutModel: product.requiresCutModel,
   };
 }
 

@@ -44,12 +44,14 @@ export class CreateCustomerDto {
   @IsOptional() @IsString() @IsNotEmpty() priceListId?: string | null;
   @IsString() @IsNotEmpty() @MaxLength(100) name!: string;
   @IsOptional() @IsString() @MaxLength(40) phone?: string;
+  @IsOptional() @IsString() @MaxLength(100) phoneModel?: string | null;
   @IsOptional() @IsString() @MaxLength(4000) notes?: string;
 }
 export class UpdateCustomerDto {
   @IsOptional() @IsString() @IsNotEmpty() priceListId?: string | null;
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100) name?: string;
   @IsOptional() @IsString() @MaxLength(40) phone?: string;
+  @IsOptional() @IsString() @MaxLength(100) phoneModel?: string | null;
   @IsOptional() @IsString() @MaxLength(4000) notes?: string;
   @IsOptional() @IsBoolean() active?: boolean;
 }

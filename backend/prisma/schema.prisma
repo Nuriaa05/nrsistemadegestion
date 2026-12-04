@@ -84,6 +84,8 @@ model Product {
   physicalStock    Int                 @default(0)
   minStock         Int                 @default(0)
   saleEnabled      Boolean             @default(true)
+  requiresCutModel Boolean             @default(false)
+  compatiblePhoneModel String?
   archived         Boolean             @default(false)
   category         Category            @relation(fields: [categoryId], references: [id])
   subcategory      Subcategory?        @relation(fields: [subcategoryId], references: [id], onDelete: Restrict)
@@ -179,6 +181,7 @@ model Sale {
   @@index([date])
   @@index([deliveryStatus])
   @@index([status])
+  @@index([customerId])
   @@index([paymentMethodId])
   @@index([couponId])
 }
@@ -315,6 +318,7 @@ model SaleItem {
   unitPriceAmountCents     Int
   lineTotalAmountCents     Int
   comboDiscountAmountCents Int                 @default(0)
+  cutModels                String?
   sale                     Sale                @relation(fields: [saleId], references: [id])
   product                  Product?            @relation(fields: [productId], references: [id])
   combo                    Combo?              @relation(fields: [comboId], references: [id])
@@ -447,6 +451,7 @@ model Customer {
   id          String           @id @default(cuid())
   name        String
   phone       String?
+  phoneModel  String?
   notes       String?
   priceListId String?
   priceList   PriceList?       @relation(fields: [priceListId], references: [id], onDelete: Restrict)

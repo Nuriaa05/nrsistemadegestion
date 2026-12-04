@@ -58,6 +58,7 @@ export type InventoryValuation = {
   totalValueCents: number;
 };
 export type StockSummary = InventoryValuation & {
+  wholesaleEnabled?: boolean;
   physicalStock: number;
   reservedStock: number;
   availableStock: number;

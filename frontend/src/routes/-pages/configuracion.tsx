@@ -1432,7 +1432,17 @@ export function ConfigPage() {
             aria-labelledby="settings-nav-billing"
             hidden={activeSection !== "billing"}
           >
-            {activeSection === "billing" && <FiscalSettings />}
+            {activeSection === "billing" &&
+              (import.meta.env.MODE === "demo" ? (
+                <SettingsCard title="Facturación simulada">
+                  <p className="text-sm text-muted-foreground">
+                    Abrí una venta y elegí Facturar para generar un comprobante
+                    de muestra sin validez fiscal.
+                  </p>
+                </SettingsCard>
+              ) : (
+                <FiscalSettings />
+              ))}
           </section>
           <section
             id="settings-panel-data"
@@ -1440,149 +1450,153 @@ export function ConfigPage() {
             hidden={activeSection !== "data"}
             className="space-y-5"
           >
-            <SettingsCard
-              title="Copias de seguridad"
-              description="Respaldo de los datos del sistema."
-            >
-              <SettingsRow
-                label="Último backup"
-                description={
-                  <>
-                    <span>
-                      {backupsQuery.isLoading
-                        ? "Cargando..."
-                        : backupsQuery.error
-                          ? "No se pudieron cargar los backups."
-                          : formatBackupDate(latestBackup?.createdAt)}
-                      {latestBackup &&
-                        ` · ${formatBackupSize(latestBackup.sizeBytes)}`}
-                    </span>
-                    {latestBackup && (
-                      <span className="mt-1 block break-words">
-                        {latestBackup.filename}
-                      </span>
-                    )}
-                    {latestBackupFailed && (
-                      <span className="mt-1 block text-destructive">
-                        El último intento falló. Revisá la carpeta de backups y
-                        el espacio disponible.
-                      </span>
-                    )}
-                  </>
-                }
+            {import.meta.env.MODE !== "demo" && (
+              <SettingsCard
+                title="Copias de seguridad"
+                description="Respaldo de los datos del sistema."
               >
-                <div className="space-y-2">
-                  <Button
-                    type="button"
-                    className="ml-auto"
-                    aria-describedby="backup-directory"
-                    disabled={createBackupMutation.isPending}
-                    onClick={() =>
-                      void createBackupMutation
-                        .mutateAsync()
-                        .then(() => toast.success("Backup creado."))
-                        .catch((error) =>
-                          toast.error(
-                            getMutationErrorMessage(
-                              error,
-                              "No se pudo crear el backup.",
-                            ),
-                          ),
-                        )
-                    }
-                  >
-                    {createBackupMutation.isPending ? (
-                      <LoaderCircle className="animate-spin" />
-                    ) : (
-                      <Database />
-                    )}{" "}
-                    Crear backup ahora
-                  </Button>
-                  <p
-                    id="backup-directory"
-                    className="text-xs text-muted-foreground"
-                    aria-live="polite"
-                  >
-                    {backupLocationQuery.isLoading ? (
-                      "Consultando carpeta de backups..."
-                    ) : backupLocationQuery.error ? (
-                      "No se pudo consultar la carpeta de backups."
-                    ) : (
-                      <>
-                        Se guarda en:
-                        <code className="mt-1 block break-all text-foreground select-text">
-                          {backupLocationQuery.data?.directory}
-                        </code>
-                      </>
-                    )}
-                  </p>
-                </div>
-              </SettingsRow>
-              <SettingsRow
-                label="Backup automático diario"
-                description={
-                  <span id="daily-backup-description">
-                    Una copia cada 24 horas desde el último backup. Si el
-                    sistema estaba cerrado, se crea al volver a abrirlo.
-                  </span>
-                }
-              >
-                <div className="space-y-2">
-                  <label className="flex min-h-10 items-center justify-end gap-3 text-sm text-muted-foreground">
-                    {backupAutomationQuery.isLoading
-                      ? "Cargando..."
-                      : backupAutomationQuery.error
-                        ? "No disponible"
-                        : backupAutomationQuery.data?.enabled
-                          ? "Activo"
-                          : "Inactivo"}
-                    <Switch
-                      checked={backupAutomationQuery.data?.enabled ?? false}
-                      disabled={
-                        backupAutomationQuery.isLoading ||
-                        Boolean(backupAutomationQuery.error) ||
-                        updateBackupAutomationMutation.isPending
-                      }
-                      aria-label="Backup automático diario"
-                      aria-describedby="daily-backup-description"
-                      onCheckedChange={(enabled) =>
-                        void updateBackupAutomationMutation
-                          .mutateAsync(enabled)
-                          .then(() =>
-                            toast.success(
-                              enabled
-                                ? "Backup automático activado."
-                                : "Backup automático desactivado.",
-                            ),
-                          )
+                <SettingsRow
+                  label="Último backup"
+                  description={
+                    <>
+                      <span>
+                        {backupsQuery.isLoading
+                          ? "Cargando..."
+                          : backupsQuery.error
+                            ? "No se pudieron cargar los backups."
+                            : formatBackupDate(latestBackup?.createdAt)}
+                        {latestBackup &&
+                          ` · ${formatBackupSize(latestBackup.sizeBytes)}`}
+                      </span>
+                      {latestBackup && (
+                        <span className="mt-1 block break-words">
+                          {latestBackup.filename}
+                        </span>
+                      )}
+                      {latestBackupFailed && (
+                        <span className="mt-1 block text-destructive">
+                          El último intento falló. Revisá la carpeta de backups
+                          y el espacio disponible.
+                        </span>
+                      )}
+                    </>
+                  }
+                >
+                  <div className="space-y-2">
+                    <Button
+                      type="button"
+                      className="ml-auto"
+                      aria-describedby="backup-directory"
+                      disabled={createBackupMutation.isPending}
+                      onClick={() =>
+                        void createBackupMutation
+                          .mutateAsync()
+                          .then(() => toast.success("Backup creado."))
                           .catch((error) =>
                             toast.error(
                               getMutationErrorMessage(
                                 error,
-                                "No se pudo guardar el backup automático.",
+                                "No se pudo crear el backup.",
                               ),
                             ),
                           )
                       }
-                    />
-                  </label>
-                  {backupAutomationQuery.error && (
-                    <p className="text-xs text-destructive" role="status">
-                      No se pudo consultar la configuración del backup
-                      automático.
+                    >
+                      {createBackupMutation.isPending ? (
+                        <LoaderCircle className="animate-spin" />
+                      ) : (
+                        <Database />
+                      )}{" "}
+                      Crear backup ahora
+                    </Button>
+                    <p
+                      id="backup-directory"
+                      className="text-xs text-muted-foreground"
+                      aria-live="polite"
+                    >
+                      {backupLocationQuery.isLoading ? (
+                        "Consultando carpeta de backups..."
+                      ) : backupLocationQuery.error ? (
+                        "No se pudo consultar la carpeta de backups."
+                      ) : (
+                        <>
+                          Se guarda en:
+                          <code className="mt-1 block break-all text-foreground select-text">
+                            {backupLocationQuery.data?.directory}
+                          </code>
+                        </>
+                      )}
                     </p>
-                  )}
-                </div>
-              </SettingsRow>
-              <DataImportControls
-                backupDirectory={backupLocationQuery.data?.directory}
-              />
-            </SettingsCard>
+                  </div>
+                </SettingsRow>
+                <SettingsRow
+                  label="Backup automático diario"
+                  description={
+                    <span id="daily-backup-description">
+                      Una copia cada 24 horas desde el último backup. Si el
+                      sistema estaba cerrado, se crea al volver a abrirlo.
+                    </span>
+                  }
+                >
+                  <div className="space-y-2">
+                    <label className="flex min-h-10 items-center justify-end gap-3 text-sm text-muted-foreground">
+                      {backupAutomationQuery.isLoading
+                        ? "Cargando..."
+                        : backupAutomationQuery.error
+                          ? "No disponible"
+                          : backupAutomationQuery.data?.enabled
+                            ? "Activo"
+                            : "Inactivo"}
+                      <Switch
+                        checked={backupAutomationQuery.data?.enabled ?? false}
+                        disabled={
+                          backupAutomationQuery.isLoading ||
+                          Boolean(backupAutomationQuery.error) ||
+                          updateBackupAutomationMutation.isPending
+                        }
+                        aria-label="Backup automático diario"
+                        aria-describedby="daily-backup-description"
+                        onCheckedChange={(enabled) =>
+                          void updateBackupAutomationMutation
+                            .mutateAsync(enabled)
+                            .then(() =>
+                              toast.success(
+                                enabled
+                                  ? "Backup automático activado."
+                                  : "Backup automático desactivado.",
+                              ),
+                            )
+                            .catch((error) =>
+                              toast.error(
+                                getMutationErrorMessage(
+                                  error,
+                                  "No se pudo guardar el backup automático.",
+                                ),
+                              ),
+                            )
+                        }
+                      />
+                    </label>
+                    {backupAutomationQuery.error && (
+                      <p className="text-xs text-destructive" role="status">
+                        No se pudo consultar la configuración del backup
+                        automático.
+                      </p>
+                    )}
+                  </div>
+                </SettingsRow>
+                <DataImportControls
+                  backupDirectory={backupLocationQuery.data?.directory}
+                />
+              </SettingsCard>
+            )}
             <SettingsCard
               title="Exportar datos"
               description="Descargá una tabla CSV para Excel o Google Sheets."
             >
-              <DataExportControls />
+              <DataExportControls
+                wholesaleEnabled={settings.wholesaleEnabled === true}
+              />
             </SettingsCard>
           </section>
         </div>

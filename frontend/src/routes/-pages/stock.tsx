@@ -104,6 +104,7 @@ export function StockPage() {
     queryKey: ["stock", "summary"],
     queryFn: () => stockRepository.summary(),
   });
+  const wholesaleEnabled = summaryQuery.data?.wholesaleEnabled === true;
   const [visibleStockCount, setVisibleStockCount] =
     useState(PAGE_LIST_INCREMENT);
   const [visibleMovementsCount, setVisibleMovementsCount] =
@@ -259,7 +260,7 @@ export function StockPage() {
     <AppShell title="Stock" subtitle="Inventario actual y movimientos">
       <section aria-label="Resumen del stock" className="space-y-3">
         <h2 className="font-semibold">Tu inventario</h2>
-        {summaryQuery.data && !summaryQuery.data.wholesaleReference ? (
+        {wholesaleEnabled && !summaryQuery.data?.wholesaleReference ? (
           <p className="text-xs text-warning-foreground">
             La lista General no está disponible para valorar el stock mayorista.
           </p>
@@ -276,7 +277,12 @@ export function StockPage() {
             </Button>
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-4",
+              wholesaleEnabled ? "sm:grid-cols-3" : "sm:grid-cols-2",
+            )}
+          >
             {(
               [
                 [
@@ -289,14 +295,18 @@ export function StockPage() {
                   summaryQuery.data?.retailValueCents,
                   <Tag className="size-4 text-success" aria-hidden="true" />,
                 ],
-                [
-                  "Valor mayorista",
-                  summaryQuery.data?.wholesaleValueCents,
-                  <Warehouse
-                    className="size-4 text-success"
-                    aria-hidden="true"
-                  />,
-                ],
+                ...(wholesaleEnabled
+                  ? [
+                      [
+                        "Valor mayorista",
+                        summaryQuery.data?.wholesaleValueCents,
+                        <Warehouse
+                          className="size-4 text-success"
+                          aria-hidden="true"
+                        />,
+                      ] as const,
+                    ]
+                  : []),
               ] as const
             ).map(([label, value, icon]) => (
               <KpiCard
@@ -645,11 +655,13 @@ function StockInventoryInfo({
           Valor stock al costo usa los costos guardados de cada ingreso. Valor
           minorista usa el precio de venta habitual actual de cada producto.
         </p>
-        <p>
-          Valor mayorista usa General y el precio para 3 unidades, heredando las
-          escalas anteriores. Los productos sin precio configurado usan su
-          precio habitual. Los combos no se suman aparte.
-        </p>
+        {wholesaleReference && (
+          <p>
+            Valor mayorista usa General y el precio para 3 unidades, heredando
+            las escalas anteriores. Los productos sin precio configurado usan su
+            precio habitual. Los combos no se suman aparte.
+          </p>
+        )}
         {wholesaleReference && wholesaleReference.fallbackProductCount > 0 ? (
           <p className="text-xs text-muted-foreground">
             {wholesaleReference.fallbackProductCount} productos con stock usan

@@ -36,6 +36,137 @@ describe("Phase 7 reports endpoints", () => {
     await db.cleanup();
   });
 
+  it("ranks accessories by the customer's phone model and cuts by the model requested", async () => {
+    const http = request(app.getHttpServer());
+    const customer = await db.prisma.customer.create({
+      data: {
+        name: "Cliente de reportes",
+        phone: "3624000001",
+        phoneModel: "Moto G54",
+      },
+    });
+    const other = await db.prisma.customer.create({
+      data: {
+        name: customer.name,
+        phone: "3624000002",
+        phoneModel: "MOTO G54",
+      },
+    });
+    await db.prisma.customer.create({
+      data: { name: "Cliente sin compras", phone: "3624000003" },
+    });
+    const base = {
+      number: "rankings-1",
+      deliveryStatus: "Entregado",
+      status: "Confirmada",
+      subtotalAmountCents: 100_000,
+      totalAmountCents: 100_000,
+      customerId: customer.id,
+      date: new Date("2026-11-29T15:00:00Z"),
+    };
+    const item = {
+      productId: "p1",
+      productName: "Funda",
+      barcode: "",
+      qty: 3,
+      unitPriceAmountCents: 10_000,
+      lineTotalAmountCents: 30_000,
+    };
+    await db.prisma.sale.create({
+      data: {
+        ...base,
+        items: {
+          create: [
+            item,
+            { ...item, productId: "p2", productName: "Vidrio", qty: 1 },
+            {
+              ...item,
+              productId: "p3",
+              productName: "Lámina",
+              qty: 1,
+              cutModels: JSON.stringify([{ model: "iPhone 13", qty: 1 }]),
+            },
+          ],
+        },
+      },
+    });
+    await db.prisma.sale.create({
+      data: {
+        ...base,
+        number: "rankings-2",
+        customerId: other.id,
+        items: { create: { ...item, qty: 2 } },
+      },
+    });
+    await db.prisma.sale.create({
+      data: {
+        ...base,
+        number: "rankings-3",
+        status: "Anulada",
+        items: {
+          create: [
+            { ...item, qty: 10 },
+            {
+              ...item,
+              productId: "p3",
+              cutModels: JSON.stringify([{ model: "iPhone 13", qty: 3 }]),
+            },
+          ],
+        },
+      },
+    });
+    await db.prisma.sale.create({
+      data: {
+        ...base,
+        number: "rankings-4",
+        date: new Date("2026-11-28T15:00:00Z"),
+        items: { create: { ...item, qty: 8 } },
+      },
+    });
+    await db.prisma.sale.create({
+      data: {
+        ...base,
+        number: "rankings-5",
+        customerId: null,
+        items: { create: { ...item, qty: 10 } },
+      },
+    });
+    const period = {
+      from: "2026-11-29T03:00:00.000Z",
+      to: "2026-11-30T03:00:00.000Z",
+    };
+    const { body: purchases } = await http
+      .get("/api/reports/top-products")
+      .query({ ...period, customerId: customer.id })
+      .expect(200);
+    expect(purchases.map(({ qty }: { qty: number }) => qty)).toEqual([3, 1, 1]);
+    expect(purchases[0].name).toBe("Funda");
+    const { body: rankings } = await http
+      .get("/api/reports/model-rankings")
+      .query(period)
+      .expect(200);
+    expect(rankings.accessories).toEqual([
+      { model: expect.stringMatching(/^moto g54$/i), qty: 6 },
+    ]);
+    expect(rankings.cuts).toEqual([{ model: "iPhone 13", qty: 1 }]);
+    const { body: customers } = await http
+      .get("/api/reports/customer-purchases")
+      .query(period)
+      .expect(200);
+    expect(customers).toHaveLength(2);
+    expect(customers).toEqual(
+      expect.arrayContaining([
+        {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          purchases: 1,
+        },
+        { id: other.id, name: other.name, phone: other.phone, purchases: 1 },
+      ]),
+    );
+  });
+
   it("serves dashboard and commercial summaries from persisted data", async () => {
     await createSale(db, {
       number: "970001",
@@ -75,7 +206,12 @@ describe("Phase 7 reports endpoints", () => {
         .expect(200)
         .expect((response) => {
           expect(response.body.period).toBe(period);
-          expect(response.body.points.reduce((sum: number, point: { units: number }) => sum + point.units, 0)).toBe(2);
+          expect(
+            response.body.points.reduce(
+              (sum: number, point: { units: number }) => sum + point.units,
+              0,
+            ),
+          ).toBe(2);
         });
     }
 
@@ -183,10 +319,9 @@ describe("Phase 7 reports endpoints", () => {
       .get("/api/reports/sales?range=all")
       .expect(200)
       .expect((response) => {
-        expect(response.body.map((sale: { number: string }) => sale.number)).toEqual([
-          "980002",
-          "980001",
-        ]);
+        expect(
+          response.body.map((sale: { number: string }) => sale.number),
+        ).toEqual(["980002", "980001"]);
       });
 
     await request(app.getHttpServer())

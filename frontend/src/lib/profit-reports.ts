@@ -13,7 +13,13 @@ import type {
   ProfitSummary,
 } from "./repositories/profit-reports-repository";
 
-export type ReportView = "ventas" | "ganancias";
+export const reportViewLabels = {
+  ventas: "Ventas",
+  ganancias: "Ganancias",
+  clientes: "Clientes",
+  modelos: "Modelos",
+};
+export type ReportView = keyof typeof reportViewLabels;
 export type ReportSearch = {
   vista?: ReportView;
   desde?: string;
@@ -41,8 +47,11 @@ export function parseReportSearch(
   value: Record<string, unknown>,
 ): ReportSearch {
   const search: ReportSearch = {};
-  if (value.vista === "ventas" || value.vista === "ganancias")
-    search.vista = value.vista;
+  if (
+    typeof value.vista === "string" &&
+    Object.hasOwn(reportViewLabels, value.vista)
+  )
+    search.vista = value.vista as ReportView;
   if (
     value.periodo === "hour" ||
     value.periodo === "month" ||

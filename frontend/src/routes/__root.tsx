@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { Toaster } from "@/components/ui/sonner";
 import { SaleDraftProvider } from "@/components/sale-draft-provider";
+import { OnlineAccess } from "@/components/online-access";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   {
@@ -44,9 +45,11 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   return (
     <QueryClientProvider client={queryClient}>
-      <SaleDraftProvider>
-        <Outlet />
-      </SaleDraftProvider>
+      <OnlineAccess>
+        <SaleDraftProvider>
+          <Outlet />
+        </SaleDraftProvider>
+      </OnlineAccess>
       <Toaster position="top-right" />
     </QueryClientProvider>
   );

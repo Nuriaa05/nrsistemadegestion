@@ -203,7 +203,10 @@ export function PedidosPage() {
               <tbody className="divide-y">
                 {orders.data?.items.map((order) => {
                   const overdue = isOrderOverdue(order, today);
-                  const whatsappUrl = orderWhatsAppUrl(order);
+                  const whatsappUrl =
+                    import.meta.env.MODE === "demo"
+                      ? null
+                      : orderWhatsAppUrl(order);
                   return (
                     <tr key={order.id}>
                       <td className="px-3 py-3 whitespace-nowrap">
@@ -308,8 +311,10 @@ export function PedidosPage() {
                                   </DropdownMenuItem>
                                 ) : (
                                   <DropdownMenuItem disabled>
-                                    <MessageCircle aria-hidden="true" />
-                                    WhatsApp · falta un celular válido
+                                    <MessageCircle aria-hidden="true" />{" "}
+                                    {import.meta.env.MODE === "demo"
+                                      ? "WhatsApp disponible en el sistema original"
+                                      : "WhatsApp · falta un celular válido"}
                                   </DropdownMenuItem>
                                 )}
                                 <DropdownMenuItem

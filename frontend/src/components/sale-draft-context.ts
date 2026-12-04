@@ -19,6 +19,7 @@ export type SaleDraft = {
   cardPlan: CardPlanInput;
   operationId: string;
   operationFingerprint: string;
+  reviewInvoice?: boolean;
   search: string;
   lines: Line[];
   activeLineProductId: string | null;
@@ -44,6 +45,7 @@ export function createEmptySaleDraft(): SaleDraft {
     cardPlan: { installmentCount: 3, processor: "", settlements: [] },
     operationId: crypto.randomUUID(),
     operationFingerprint: "",
+    reviewInvoice: false,
     search: "",
     lines: [],
     activeLineProductId: null,

@@ -34,6 +34,11 @@ export class SalesController {
     return this.salesService.findAll(query);
   }
 
+  @Get("cuts")
+  findCuts() {
+    return this.salesService.findCuts();
+  }
+
   @Get(":id/receipt")
   getReceipt(@Param("id") id: string) {
     return this.salesService.getReceiptData(id);
@@ -53,9 +58,9 @@ export class SalesController {
   @Post()
   async create(@Body() dto: CreateSaleDto, @Req() request: IncomingMessage) {
     const { sale, created } = await this.salesService.createWithOutcome(dto);
-    if (!created) return sale;
+    if (!created || dto.reviewInvoice === true) return sale;
     try {
-      this.fiscalOrigin.assertLocal(request);
+      this.fiscalOrigin.assertAllowed(request);
     } catch {
       return sale;
     }

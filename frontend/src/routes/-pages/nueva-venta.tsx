@@ -9,9 +9,12 @@ import { priceListsRepository } from "@/lib/repositories/price-lists-repository"
 import { pricingContextLabel } from "@/lib/price-lists";
 import { getResolvedItemPrice, hasCurrentPricing } from "@/lib/sale-wholesale";
 import { SaleCustomerFields } from "@/components/sale-customer-fields";
+import { SaleCutModelFields } from "@/components/sale-cut-model-fields";
 import { Card, CardToolbar } from "@/components/ui/card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { SaleFiscalDialog } from "@/components/sale-fiscal-dialog";
+import { InvoiceWhatsAppDialog } from "@/components/invoice-whatsapp-dialog";
+import { billing } from "@/lib/billing";
 import { AppShell } from "@/components/app-shell";
 import {
   createEmptySaleDraft,
@@ -52,6 +55,7 @@ import {
   clearAppliedCoupon,
   filterSaleCatalogItems,
   getCartItemKey,
+  getLineCutModels,
   getNegativeStockWarnings,
   getSaleCreationErrorMessage,
   isSalePriceChanged,
@@ -106,6 +110,11 @@ export function NuevaVenta() {
   const settingsQuery = useQuery({
     queryKey: ["settings"],
     queryFn: () => settingsRepository.getSettings(),
+  });
+  const fiscalSettings = useQuery({
+    queryKey: ["billing", "settings"],
+    queryFn: billing.settings,
+    retry: false,
   });
   const stockQuery = useQuery({
     queryKey: ["stock", "products"],
@@ -173,6 +182,14 @@ export function NuevaVenta() {
     draft.activeLineProductId,
   );
   const [paymentMethodId, setPaymentMethodId] = useState(draft.paymentMethodId);
+  const [reviewInvoice, setReviewInvoice] = useState(
+    draft.reviewInvoice ?? false,
+  );
+  const [fiscalDialog, setFiscalDialog] = useState<
+    "review" | "whatsapp" | null
+  >(null);
+  const billingEnabled = fiscalSettings.data?.enabled === true;
+  const reviewUnavailable = reviewInvoice && !billingEnabled;
   const [delivery, setDelivery] = useState<"Entregado" | "Pendiente">(
     draft.delivery,
   );
@@ -197,7 +214,19 @@ export function NuevaVenta() {
   const [customerFieldsKey, setCustomerFieldsKey] = useState(0);
   const [confirmed, setConfirmed] = useState(false);
   const [confirmedSale, setConfirmedSale] = useState<Sale | null>(null);
-  const saleHasFiscalDocument = confirmedSale?.fiscalDocuments?.some(
+  const confirmedBilling = useQuery({
+    queryKey: ["billing", "sale", confirmedSale?.id],
+    queryFn: () => billing.sale(confirmedSale!.id),
+    enabled:
+      confirmedSale !== null &&
+      (billingEnabled ||
+        reviewInvoice ||
+        !!confirmedSale.fiscalDocuments?.length),
+    retry: false,
+  });
+  const saleHasFiscalDocument = (
+    confirmedBilling.data?.documents ?? confirmedSale?.fiscalDocuments
+  )?.some(
     ({ status }) =>
       status === "authorized" || status === "pending" || status === "issuing",
   );
@@ -371,6 +400,7 @@ export function NuevaVenta() {
     return {
       ...line,
       qty: confirmedItem?.qty ?? line.qty,
+      cutModels: confirmedItem?.cutModels ?? getLineCutModels(line),
       product,
       habitualPrice: resolved?.habitualPrice ?? line.product.price,
     };
@@ -405,26 +435,43 @@ export function NuevaVenta() {
   const cashInputMissing =
     selectedPaymentMethod?.cashHandling === true &&
     cashReceivedInput.trim().length === 0;
-  const canSubmitQuotedSale = canConfirmQuotedSale({
-    hasLines: lines.length > 0,
-    hasPaymentMethod: Boolean(selectedPaymentMethod),
-    quotePending:
-      quoteQuery.isFetching || priceQuery.isFetching || !previewReady,
-    quoteError: Boolean(
-      quoteQuery.error ||
-      priceQuery.error ||
-      previewQuery.error ||
-      cashInputError,
-    ),
-    quoteAvailable:
-      Boolean(quoteQuery.data?.pricing?.fingerprint) &&
-      !quoteQuery.isPlaceholderData &&
-      !priceQuery.isPlaceholderData &&
-      previewReady &&
-      !cashInputMissing &&
-      priceReady,
-    cashShortfall: quoteQuery.data?.cashShortfall ?? 0,
-  });
+  const cutLines = lines.filter(
+    ({ product }) => product.itemType === "Product" && product.requiresCutModel,
+  );
+  const cutIssue =
+    cutLines.length > 0 && delivery === "Pendiente"
+      ? "Elegí Entregar ahora para registrar los cortes."
+      : cutLines.some((line) => {
+            const cuts = getLineCutModels(line);
+            return (
+              cuts.some(({ model }) => !model.trim()) ||
+              cuts.reduce((total, { qty }) => total + qty, 0) !== line.qty
+            );
+          })
+        ? "Completá el modelo de celular de cada lámina."
+        : null;
+  const canSubmitQuotedSale =
+    !cutIssue &&
+    canConfirmQuotedSale({
+      hasLines: lines.length > 0,
+      hasPaymentMethod: Boolean(selectedPaymentMethod),
+      quotePending:
+        quoteQuery.isFetching || priceQuery.isFetching || !previewReady,
+      quoteError: Boolean(
+        quoteQuery.error ||
+        priceQuery.error ||
+        previewQuery.error ||
+        cashInputError,
+      ),
+      quoteAvailable:
+        Boolean(quoteQuery.data?.pricing?.fingerprint) &&
+        !quoteQuery.isPlaceholderData &&
+        !priceQuery.isPlaceholderData &&
+        previewReady &&
+        !cashInputMissing &&
+        priceReady,
+      cashShortfall: quoteQuery.data?.cashShortfall ?? 0,
+    });
   const quoteError = previewQuery.error ?? priceQuery.error ?? quoteQuery.error;
   const quoteErrorMessage = quoteError
     ? getSaleCreationErrorMessage(quoteError)
@@ -432,21 +479,22 @@ export function NuevaVenta() {
   const quoteBlockingMessage =
     lines.length === 0
       ? "Agregá al menos un producto para empezar."
-      : !selectedPaymentMethod
-        ? "Seleccioná un medio de pago habilitado."
-        : (cashInputError ??
-          (cashInputMissing
-            ? "Ingresá el dinero recibido para calcular el vuelto."
-            : (quoteErrorMessage ??
-              ((quoteQuery.data?.cashShortfall ?? 0) > 0
-                ? `Faltan ${formatARS(quoteQuery.data?.cashShortfall ?? 0)} para completar la venta.`
-                : quoteQuery.isFetching ||
-                    priceQuery.isFetching ||
-                    !previewReady
-                  ? "Calculando el total de la venta..."
-                  : !quoteQuery.data
-                    ? "No se pudo obtener el total final. Revisá los datos e intentá nuevamente."
-                    : null))));
+      : (cutIssue ??
+        (!selectedPaymentMethod
+          ? "Seleccioná un medio de pago habilitado."
+          : (cashInputError ??
+            (cashInputMissing
+              ? "Ingresá el dinero recibido para calcular el vuelto."
+              : (quoteErrorMessage ??
+                ((quoteQuery.data?.cashShortfall ?? 0) > 0
+                  ? `Faltan ${formatARS(quoteQuery.data?.cashShortfall ?? 0)} para completar la venta.`
+                  : quoteQuery.isFetching ||
+                      priceQuery.isFetching ||
+                      !previewReady
+                    ? "Calculando el total de la venta..."
+                    : !quoteQuery.data
+                      ? "No se pudo obtener el total final. Revisá los datos e intentá nuevamente."
+                      : null))))));
 
   useEffect(() => {
     if (confirmed) return;
@@ -454,6 +502,7 @@ export function NuevaVenta() {
     setDraft((current) => ({
       ...current,
       ...saleAttempt,
+      reviewInvoice,
       customerId,
       paymentTerms: "Immediate",
       search,
@@ -469,6 +518,7 @@ export function NuevaVenta() {
     }));
   }, [
     saleAttempt,
+    reviewInvoice,
     customerId,
     search,
     lines,
@@ -501,6 +551,8 @@ export function NuevaVenta() {
     setActiveLineProductId(null);
     setConfirmed(false);
     setConfirmedSale(null);
+    setReviewInvoice(false);
+    setFiscalDialog(null);
     setCancelled(null);
     setSaleError(null);
     setUncertainAttempt(false);
@@ -620,9 +672,11 @@ export function NuevaVenta() {
     createSaleMutation.isPending,
   ]);
 
-  const acceptConfirmedSale = (sale: Sale) => {
+  const acceptConfirmedSale = (sale: Sale, openInvoiceReview: boolean) => {
     setUncertainAttempt(false);
     setConfirmedSale(sale);
+    setReviewInvoice(openInvoiceReview);
+    if (openInvoiceReview) setFiscalDialog("review");
     setCustomerId((current) => sale.customerId ?? current);
     setCustomerName(sale.customerName ?? "");
     setCustomerPhone(sale.customerPhone ?? "");
@@ -672,7 +726,7 @@ export function NuevaVenta() {
     setSaleError(null);
     try {
       const sale = await createSaleMutation.mutateAsync(payload);
-      acceptConfirmedSale(sale);
+      acceptConfirmedSale(sale, payload.reviewInvoice === true);
       return sale;
     } catch (error) {
       handleSaleFailure(error);
@@ -849,7 +903,7 @@ export function NuevaVenta() {
   };
 
   const submitSale = async (allowNegativeStock: boolean) => {
-    if (lines.length === 0) return;
+    if (lines.length === 0 || reviewUnavailable) return;
     if (!selectedPaymentMethod) {
       toast.error("No hay métodos de pago activos para completar la venta.");
       return;
@@ -867,12 +921,24 @@ export function NuevaVenta() {
     try {
       const payload: CreateSaleInput = {
         ...checkoutTerms,
+        reviewInvoice: reviewInvoice || undefined,
         expectedPricingFingerprint: quoteQuery.data?.pricing?.fingerprint,
         customerName: customerName.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
         paymentMethodId,
         deliveryStatus: delivery,
-        items: quoteLines,
+        items: quoteLines.map((item, index) => {
+          const cuts = getLineCutModels(lines[index]);
+          return cuts.length
+            ? {
+                ...item,
+                cutModels: cuts.map((cut) => ({
+                  ...cut,
+                  model: cut.model.trim(),
+                })),
+              }
+            : item;
+        }),
         allowNegativeStock,
         couponCode: appliedCouponCode || undefined,
         cashReceivedAmountCents,
@@ -883,13 +949,14 @@ export function NuevaVenta() {
         operationFingerprint: attempt.operationFingerprint,
       });
       const sale = await createSaleMutation.mutateAsync(attempt.payload);
-      acceptConfirmedSale(sale);
+      acceptConfirmedSale(sale, attempt.payload.reviewInvoice === true);
     } catch (error) {
       handleSaleFailure(error);
     }
   };
 
   const confirmSale = async () => {
+    if (reviewUnavailable) return;
     if (!canSubmitQuotedSale) {
       toast.error(
         quoteBlockingMessage ??
@@ -1091,6 +1158,28 @@ export function NuevaVenta() {
                                 .join(" + ")}
                             </div>
                           )}
+                          {l.cutModels.length > 0 &&
+                            (locked ? (
+                              <div className="mt-1 text-xs text-muted-foreground">
+                                {l.cutModels
+                                  .map(({ model, qty }) => `${qty}× ${model}`)
+                                  .join(" · ")}
+                              </div>
+                            ) : (
+                              <SaleCutModelFields
+                                models={l.cutModels}
+                                quantity={l.qty}
+                                onChange={(cutModels) =>
+                                  setLines((current) =>
+                                    current.map((line) =>
+                                      getCartItemKey(line.product) === itemKey
+                                        ? { ...line, cutModels }
+                                        : line,
+                                    ),
+                                  )
+                                }
+                              />
+                            ))}
                         </td>
                         <td className="px-5 py-3">
                           {locked ? (
@@ -1205,17 +1294,19 @@ export function NuevaVenta() {
                   evitar duplicados, si mantenés los datos de la venta.
                 </p>
               ) : null}
-              <p
-                className="rounded-md bg-muted/40 px-3 py-2 text-sm font-medium"
-                aria-label="Lista y escala de venta"
-              >
-                {pricingContextLabel(
-                  confirmedSale
-                    ? confirmedSale.pricingSnapshot
-                    : previewQuery.data,
-                  true,
-                )}
-              </p>
+              {settingsQuery.data?.wholesaleEnabled === true && (
+                <p
+                  className="rounded-md bg-muted/40 px-3 py-2 text-sm font-medium"
+                  aria-label="Lista y escala de venta"
+                >
+                  {pricingContextLabel(
+                    confirmedSale
+                      ? confirmedSale.pricingSnapshot
+                      : previewQuery.data,
+                    true,
+                  )}
+                </p>
+              )}
               {!locked &&
               (previewQuery.isFetching ||
                 priceQuery.isFetching ||
@@ -1293,6 +1384,9 @@ export function NuevaVenta() {
                   name={customerName}
                   phone={customerPhone}
                   required={false}
+                  wholesaleEnabled={
+                    settingsQuery.data?.wholesaleEnabled === true
+                  }
                   onSelect={(id, name, phone) => {
                     setCustomerId(id);
                     setCustomerName(name);
@@ -1354,6 +1448,48 @@ export function NuevaVenta() {
                     </div>
                   )}
                 </div>
+                <fieldset className="min-w-0">
+                  <legend className="mb-2 text-sm font-medium">
+                    Comprobante
+                  </legend>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <label className="flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm has-checked:border-accent has-checked:bg-accent/10">
+                      <input
+                        type="radio"
+                        name="sale-receipt"
+                        className="accent-primary"
+                        checked={!reviewInvoice}
+                        onChange={() => setReviewInvoice(false)}
+                      />
+                      comprobante
+                    </label>
+                    <label className="flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm has-checked:border-accent has-checked:bg-accent/10 has-disabled:opacity-60">
+                      <input
+                        type="radio"
+                        name="sale-receipt"
+                        className="accent-primary"
+                        checked={reviewInvoice}
+                        disabled={!billingEnabled}
+                        onChange={() => setReviewInvoice(true)}
+                      />
+                      Facturar
+                    </label>
+                  </div>
+                  {!billingEnabled && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {fiscalSettings.isPending
+                        ? "Consultando la configuración fiscal…"
+                        : fiscalSettings.isError
+                          ? "No se pudo consultar la configuración fiscal."
+                          : "Habilitá la emisión en Configuración → Facturación."}
+                    </p>
+                  )}
+                  {!reviewInvoice && fiscalSettings.data?.automatic && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      La facturación automática sigue activa.
+                    </p>
+                  )}
+                </fieldset>
               </section>
             ) : null}
 
@@ -1425,7 +1561,7 @@ export function NuevaVenta() {
                   label="Pendiente"
                   active={delivery === "Pendiente"}
                   onClick={() => !locked && setDelivery("Pendiente")}
-                  disabled={locked}
+                  disabled={locked || cutLines.length > 0}
                 />
               </div>
               {!locked && delivery === "Pendiente" && (
@@ -1475,12 +1611,16 @@ export function NuevaVenta() {
                   }
                   onClick={() => void confirmSale()}
                   disabled={
-                    !canSubmitQuotedSale || createSaleMutation.isPending
+                    !canSubmitQuotedSale ||
+                    reviewUnavailable ||
+                    createSaleMutation.isPending
                   }
                 >
                   {createSaleMutation.isPending
                     ? "Confirmando..."
-                    : "Confirmar venta"}
+                    : reviewInvoice
+                      ? "Confirmar y revisar factura"
+                      : "Confirmar venta"}
                 </Button>
               )}
               {locked && !cancelled && (
@@ -1494,13 +1634,22 @@ export function NuevaVenta() {
                     <Printer />{" "}
                     {isPrintingReceipt
                       ? "Imprimiendo..."
-                      : "Imprimir comprobante"}
+                      : "Imprimir comprobante interno"}
                   </Button>
-                  {saleHasFiscalDocument ? (
-                    <Button asChild variant="outline" className="w-full">
-                      <Link to="/ventas">Ver facturación en Ventas</Link>
+                  {(billingEnabled ||
+                    reviewInvoice ||
+                    saleHasFiscalDocument) && (
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      onClick={() => setFiscalDialog("review")}
+                    >
+                      {saleHasFiscalDocument
+                        ? "Ver facturación"
+                        : "Facturar venta"}
                     </Button>
-                  ) : (
+                  )}
+                  {!saleHasFiscalDocument && (
                     <Button
                       variant="outline"
                       className="w-full text-destructive hover:text-destructive"
@@ -1555,13 +1704,15 @@ export function NuevaVenta() {
                   <span>{formatReceiptDateTimeAR(confirmedSale?.date)}</span>
                 </div>
                 <div className="border-t border-dashed border-border my-2" />
-                <p>
-                  {pricingContextLabel(
-                    confirmedSale
-                      ? confirmedSale.pricingSnapshot
-                      : previewQuery.data,
-                  )}
-                </p>
+                {settingsQuery.data?.wholesaleEnabled === true && (
+                  <p>
+                    {pricingContextLabel(
+                      confirmedSale
+                        ? confirmedSale.pricingSnapshot
+                        : previewQuery.data,
+                    )}
+                  </p>
+                )}
                 {displayLines.map((l) => {
                   const product = l.product;
                   const showComboComponents =
@@ -1701,7 +1852,10 @@ export function NuevaVenta() {
               )}
               {cancelled && (
                 <div className="mt-3 text-xs text-destructive">
-                  ✕ Venta {receiptNumber} anulada. Stock devuelto al inventario.
+                  ✕ Venta {receiptNumber} anulada.{" "}
+                  {cutLines.length > 0
+                    ? "Se registraron las láminas cortadas como descarte."
+                    : "Stock devuelto al inventario."}
                   <div className="text-muted-foreground mt-1">
                     Motivo: {cancelled.reason}
                   </div>
@@ -1732,6 +1886,21 @@ export function NuevaVenta() {
         </div>
       ) : null}
 
+      {confirmedSale && fiscalDialog === "review" && (
+        <SaleFiscalDialog
+          key={confirmedSale.id}
+          sale={confirmedSale}
+          close={() => setFiscalDialog(null)}
+          onShareInvoice={() => setFiscalDialog("whatsapp")}
+        />
+      )}
+      {confirmedSale && fiscalDialog === "whatsapp" && (
+        <InvoiceWhatsAppDialog
+          sale={confirmedSale}
+          close={() => setFiscalDialog(null)}
+        />
+      )}
+
       <AlertDialog
         open={confirmNegativeStock}
         onOpenChange={setConfirmNegativeStock}
@@ -1761,7 +1930,11 @@ export function NuevaVenta() {
           <AlertDialogFooter>
             <AlertDialogCancel>Volver</AlertDialogCancel>
             <AlertDialogAction
-              disabled={!canSubmitQuotedSale || createSaleMutation.isPending}
+              disabled={
+                !canSubmitQuotedSale ||
+                reviewUnavailable ||
+                createSaleMutation.isPending
+              }
               onClick={() => void submitSale(true)}
             >
               Confirmar venta
@@ -1797,8 +1970,11 @@ export function NuevaVenta() {
           <AlertDialogHeader>
             <AlertDialogTitle>Anular venta {receiptNumber}</AlertDialogTitle>
             <AlertDialogDescription>
-              Se devolverá el stock al inventario y la venta quedará marcada
-              como anulada. El comprobante no se borra.
+              {cutLines.length > 0
+                ? "Las láminas cortadas quedarán registradas como descarte y se devolverá el stock de los demás productos."
+                : "Se devolverá el stock al inventario."}{" "}
+              La venta quedará marcada como anulada y se conservará el
+              comprobante.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-1.5 py-1">

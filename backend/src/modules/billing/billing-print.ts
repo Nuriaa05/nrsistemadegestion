@@ -12,8 +12,26 @@ const currency = new Intl.NumberFormat("es-AR", {
   style: "currency",
   currency: "ARS",
 });
-const cents = (amount: number) => currency.format(amount / 100);
-const dateAr = (date: string) => date.split("-").reverse().join("/");
+export const fiscalAmount = (amount: number) => currency.format(amount / 100);
+export const fiscalDateLabel = (date: string) =>
+  date.split("-").reverse().join("/");
+
+export type PrintableFiscalDocument = FiscalDocument & {
+  number: number;
+  cae: string;
+};
+
+export const fiscalDocumentTitle = (type: number) =>
+  type === CREDIT_NOTE_C ? "Nota de crédito C" : "Factura C";
+
+const recipientDocumentLabels: Record<number, string> = {
+  80: "CUIT",
+  86: "CUIL",
+  87: "CDI",
+  96: "DNI",
+};
+export const fiscalRecipientDocumentLabel = (type: number) =>
+  recipientDocumentLabels[type] ?? "";
 const escape = (value: unknown) =>
   String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -22,14 +40,11 @@ const escape = (value: unknown) =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
-export async function printFiscalDocument(
-  document: FiscalDocument & { number: number; cae: string },
-) {
+export async function printFiscalDocument(document: PrintableFiscalDocument) {
   const data = readSnapshot(document.snapshot);
   const { issuer, recipient } = data;
   const number = displayFiscalNumber(issuer.pointOfSale, document.number);
-  const title =
-    document.type === CREDIT_NOTE_C ? "Nota de crédito C" : "Factura C";
+  const title = fiscalDocumentTitle(document.type);
   const qr = await QRCode.toDataURL(
     fiscalQr(data, document.type, document.number, document.cae),
     {
@@ -67,19 +82,19 @@ ${document.environment === "homologation" ? '<p class="proof">HOMOLOGACIÓN · C
 <p>Responsable Monotributo</p>
 <p>CUIT ${escape(issuer.cuit)}</p>
 <p>Ingresos Brutos ${escape(issuer.grossIncome)}</p>
-<p>Inicio de actividades ${escape(dateAr(issuer.activityStart))}</p>
+<p>Inicio de actividades ${escape(fiscalDateLabel(issuer.activityStart))}</p>
 </div>
 <div>
 <h1>${escape(title)}</h1>
 <p>Código ${escape(String(document.type).padStart(3, "0"))}</p>
 <p>Punto de venta y número ${escape(number)}</p>
-<p>Fecha de emisión ${escape(dateAr(data.date))}</p>
+<p>Fecha de emisión ${escape(fiscalDateLabel(data.date))}</p>
 </div>
 </header>
 <section aria-label="Datos del receptor">
 <h2>${escape(recipient.name)}</h2>
 <p>Condición frente al IVA · ${escape(recipient.vatDescription ?? "Consumidor final")}</p>
-${recipient.documentType !== 99 ? `<p>${escape(({ 80: "CUIT", 86: "CUIL", 87: "CDI", 96: "DNI" } as Record<number, string>)[recipient.documentType])} ${escape(recipient.documentNumber)}</p><p>${escape(recipient.address)}</p>` : ""}
+${recipient.documentType !== 99 ? `<p>${escape(fiscalRecipientDocumentLabel(recipient.documentType))} ${escape(recipient.documentNumber)}</p><p>${escape(recipient.address)}</p>` : ""}
 <p>Condición de venta · ${escape(data.payment)}</p>
 ${data.associated ? `<p>Factura C asociada ${escape(displayFiscalNumber(data.associated.pointOfSale, data.associated.number))}</p>` : ""}
 ${document.cancelReason ? `<p>Motivo · ${escape(document.cancelReason)}</p>` : ""}
@@ -87,18 +102,18 @@ ${document.cancelReason ? `<p>Motivo · ${escape(document.cancelReason)}</p>` : 
 <section aria-label="Detalle del comprobante">
 <table>
 <thead><tr><th>Producto</th><th>Cant.</th><th>Precio unitario</th><th>Importe</th></tr></thead>
-<tbody>${data.lines.map((line) => `<tr><td>${escape(line.productName)}</td><td>${escape(line.qty)}</td><td>${cents(line.unitPriceAmountCents)}</td><td>${cents(line.lineTotalAmountCents)}</td></tr>`).join("")}</tbody>
+<tbody>${data.lines.map((line) => `<tr><td>${escape(line.productName)}</td><td>${escape(line.qty)}</td><td>${fiscalAmount(line.unitPriceAmountCents)}</td><td>${fiscalAmount(line.lineTotalAmountCents)}</td></tr>`).join("")}</tbody>
 </table>
 <dl>
-<div><dt>Subtotal</dt><dd>${cents(data.subtotalAmountCents)}</dd></div>
-${data.discountAmountCents ? `<div><dt>Descuento</dt><dd>${cents(-data.discountAmountCents)}</dd></div>` : ""}
-${data.surchargeAmountCents ? `<div><dt>Recargo</dt><dd>${cents(data.surchargeAmountCents)}</dd></div>` : ""}
-<div><dt>Total en pesos</dt><dd>${cents(data.totalAmountCents)}</dd></div>
+<div><dt>Subtotal</dt><dd>${fiscalAmount(data.subtotalAmountCents)}</dd></div>
+${data.discountAmountCents ? `<div><dt>Descuento</dt><dd>${fiscalAmount(-data.discountAmountCents)}</dd></div>` : ""}
+${data.surchargeAmountCents ? `<div><dt>Recargo</dt><dd>${fiscalAmount(data.surchargeAmountCents)}</dd></div>` : ""}
+<div><dt>Total en pesos</dt><dd>${fiscalAmount(data.totalAmountCents)}</dd></div>
 </dl>
 </section>
 <footer>
 <img src="${qr}" alt="Código QR de ARCA">
-<div><p><strong>CAE ${escape(document.cae)}</strong></p><p>Vencimiento del CAE ${escape(dateAr(document.caeExpiresAt ?? ""))}</p></div>
+<div><p><strong>CAE ${escape(document.cae)}</strong></p><p>Vencimiento del CAE ${escape(fiscalDateLabel(document.caeExpiresAt ?? ""))}</p></div>
 </footer>
 </body>
 </html>`;

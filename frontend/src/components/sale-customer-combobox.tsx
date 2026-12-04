@@ -31,6 +31,7 @@ export function SaleCustomerCombobox({
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
+  const [newPhoneModel, setNewPhoneModel] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const query = search.trim();
@@ -70,6 +71,7 @@ export function SaleCustomerCombobox({
       collectionsRepository.createCustomer({
         name: newName.trim(),
         phone: newPhone.trim(),
+        phoneModel: newPhoneModel.trim() || undefined,
       }),
     onSuccess: (customer) => {
       select(customer.id, customer.name, customer.phone ?? "");
@@ -93,6 +95,7 @@ export function SaleCustomerCombobox({
     const initialPhone = phoneQuery ? query : customerId ? "" : phone;
     setNewName(initialName.slice(0, 100));
     setNewPhone(initialPhone.slice(0, 40));
+    setNewPhoneModel("");
     create.reset();
     setCreating(true);
   }
@@ -193,6 +196,18 @@ export function SaleCustomerCombobox({
                   value={newPhone}
                   disabled={create.isPending}
                   onChange={(event) => setNewPhone(event.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-sale-customer-phone-model">
+                  Modelo de celular (opcional)
+                </Label>
+                <Input
+                  id="new-sale-customer-phone-model"
+                  maxLength={100}
+                  value={newPhoneModel}
+                  disabled={create.isPending}
+                  onChange={(event) => setNewPhoneModel(event.target.value)}
                 />
               </div>
               {create.error ? (

@@ -18,10 +18,12 @@ import {
   Banknote,
   Landmark,
   List,
+  LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { AppearanceControl } from "./appearance-control";
+import { OnlineAccessContext } from "./online-access-context";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -72,7 +74,7 @@ const navItems: (NavItem | NavGroup)[] = [
     children: [
       {
         to: "/ventas",
-        label: "Historial de ventas",
+        label: "Comprobantes de venta",
         icon: History,
         exact: true,
       },
@@ -125,6 +127,7 @@ export function AppShell({
   className?: string;
 }) {
   const router = useRouter();
+  const onlineAccess = useContext(OnlineAccessContext);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [menuOpen, setMenuOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<
@@ -292,7 +295,9 @@ export function AppShell({
           <div className="text-sm font-semibold text-sidebar-foreground">
             NR Sistema de Gestión
           </div>
-          <div className="text-xs text-sidebar-muted">Uso local</div>
+          <div className="text-xs text-sidebar-muted">
+            {onlineAccess ? "Acceso privado" : "Uso local"}
+          </div>
         </div>
       </div>
     </>
@@ -355,6 +360,17 @@ export function AppShell({
               <div className="flex flex-wrap items-center gap-2 [&>div]:flex-wrap">
                 {actions}
               </div>
+            )}
+            {onlineAccess && (
+              <Button
+                variant="outline"
+                type="button"
+                disabled={onlineAccess.loggingOut}
+                onClick={() => void onlineAccess.logout()}
+              >
+                <LogOut />
+                Cerrar sesión
+              </Button>
             )}
           </div>
         </header>

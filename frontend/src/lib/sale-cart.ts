@@ -1,7 +1,20 @@
 import { ApiError } from "@/lib/api-client";
-import type { SaleCatalogItem } from "@/lib/contracts";
+import type { SaleCatalogItem, SaleCutModel } from "@/lib/contracts";
 
-export type Line = { product: SaleCatalogItem; qty: number };
+export type Line = {
+  product: SaleCatalogItem;
+  qty: number;
+  cutModels?: SaleCutModel[];
+};
+
+export function getLineCutModels(line: Line): SaleCutModel[] {
+  if (line.product.itemType !== "Product" || !line.product.requiresCutModel)
+    return [];
+  if (!line.cutModels?.length) return [{ model: "", qty: line.qty }];
+  if (line.cutModels.length === 1)
+    return [{ ...line.cutModels[0], qty: line.qty }];
+  return line.cutModels;
+}
 
 const STOCK_CONFLICT_FALLBACK =
   "No hay stock disponible suficiente para completar esta venta.";
@@ -160,7 +173,7 @@ export function addOrIncrementLine(
     }
 
     merged = true;
-    return [...nextLines, { product: line.product, qty: matchingQty + 1 }];
+    return [...nextLines, { ...line, qty: matchingQty + 1 }];
   }, []);
 }
 

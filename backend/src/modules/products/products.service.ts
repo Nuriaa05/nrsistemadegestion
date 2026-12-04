@@ -129,6 +129,9 @@ export class ProductsService {
             marginPct: dto.marginPct,
             physicalStock: dto.physicalStock,
             minStock: dto.minStock,
+            requiresCutModel: dto.requiresCutModel ?? false,
+            compatiblePhoneModel:
+              dto.compatiblePhoneModel?.trim().replace(/\s+/g, " ") || null,
             archived: false,
             category: { connect: { id: dto.categoryId } },
             subcategory: dto.subcategoryId
@@ -215,6 +218,11 @@ export class ProductsService {
             priceAmountCents: dto.priceAmountCents,
             marginPct: dto.marginPct,
             minStock: dto.minStock,
+            requiresCutModel: dto.requiresCutModel ?? undefined,
+            compatiblePhoneModel:
+              dto.compatiblePhoneModel === undefined
+                ? undefined
+                : dto.compatiblePhoneModel?.trim().replace(/\s+/g, " ") || null,
             category: dto.categoryId
               ? { connect: { id: dto.categoryId } }
               : undefined,

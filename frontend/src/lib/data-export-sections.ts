@@ -60,8 +60,7 @@ export const additionalDataExportOptions = [
     id: "stock-summary",
     label: "Resumen de Stock",
     filename: "resumen-stock",
-    description:
-      "Valor al costo, minorista, mayorista, stock propio y deuda, con la misma referencia mayorista que Stock.",
+    description: "Valuación de inventario y deuda con proveedores.",
   },
   {
     id: "sale-profits",
@@ -244,13 +243,17 @@ export async function loadAdditionalDataExport(
           amount(summary.retailValueCents),
           "Precio de venta habitual",
         ],
-        [
-          "Valor mayorista",
-          amount(summary.wholesaleValueCents),
-          reference
-            ? `${reference.listName} · ${reference.quantity} unidades · ${reference.fallbackProductCount} productos con precio habitual`
-            : "Sin lista de referencia",
-        ],
+        ...(summary.wholesaleEnabled !== false
+          ? [
+              [
+                "Valor mayorista",
+                amount(summary.wholesaleValueCents),
+                reference
+                  ? `${reference.listName} · ${reference.quantity} unidades · ${reference.fallbackProductCount} productos con precio habitual`
+                  : "Sin lista de referencia",
+              ],
+            ]
+          : []),
         [
           "Stock propio",
           amount(summary.netRetailValueCents),
@@ -290,6 +293,7 @@ export async function loadAdditionalDataExport(
           "Tarjetas por completar ARS",
           "Alta",
           "Última edición",
+          "Modelo de celular",
         ],
         ...customers.map((customer) => [
           customer.id,
@@ -307,6 +311,7 @@ export async function loadAdditionalDataExport(
           (customer.cardUnscheduledAmountCents ?? 0) / 100,
           customer.createdAt ? formatDateTimeAR(customer.createdAt) : null,
           customer.updatedAt ? formatDateTimeAR(customer.updatedAt) : null,
+          customer.phoneModel ?? null,
         ]),
       ];
     }

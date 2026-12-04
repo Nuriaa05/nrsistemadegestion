@@ -4,6 +4,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
 } from "class-validator";
 
@@ -47,6 +48,15 @@ export class CreateProductDto {
   @IsInt()
   @Min(0)
   minStock!: number;
+
+  @IsOptional()
+  @IsBoolean()
+  requiresCutModel?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  compatiblePhoneModel?: string | null;
 }
 
 export class UpdateProductDto {
@@ -92,6 +102,15 @@ export class UpdateProductDto {
   @IsInt()
   @Min(0)
   minStock?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  requiresCutModel?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  compatiblePhoneModel?: string | null;
 }
 
 export class ArchiveProductDto {

@@ -119,6 +119,12 @@ describe("wholesale API and immutable receipt", () => {
     const html = buildBrowserReceiptHtml(receipt, "ComboLine");
     expect(html).toContain("Original &lt;lista&gt; · 6 unidades · Desde 5");
     expect(html).toContain("TOTAL");
+    const retail = buildBrowserReceiptHtml(
+      { ...receipt, wholesaleEnabled: false },
+      "ComboLine",
+    );
+    expect(retail).not.toContain("Original &lt;lista&gt;");
+    expect(retail).toContain("TOTAL");
     const legacy = buildBrowserReceiptHtml(
       { ...receipt, sale: { ...receipt.sale, pricingSnapshot: null } },
       "ComboLine",

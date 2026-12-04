@@ -12,7 +12,10 @@ describe("Stock valuations", () => {
   let db: SeededTestDatabase;
   let service: StockService;
 
+  const previousWholesaleMode = process.env.NR_WHOLESALE_ENABLED;
+
   beforeAll(async () => {
+    process.env.NR_WHOLESALE_ENABLED = "true";
     db = await createEmptyTestDatabase();
     const prisma = db.prisma as unknown as PrismaService;
     service = new StockService(prisma, new StockRulesService(prisma));
@@ -172,6 +175,9 @@ describe("Stock valuations", () => {
   });
 
   afterAll(async () => {
+    if (previousWholesaleMode === undefined)
+      delete process.env.NR_WHOLESALE_ENABLED;
+    else process.env.NR_WHOLESALE_ENABLED = previousWholesaleMode;
     await db?.cleanup();
   });
 

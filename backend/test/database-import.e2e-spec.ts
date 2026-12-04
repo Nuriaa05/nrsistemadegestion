@@ -33,7 +33,10 @@ describe("Database import", () => {
   let source: Buffer;
   let sourceName: string;
 
+  const previousWholesaleMode = process.env.NR_WHOLESALE_ENABLED;
+
   beforeEach(async () => {
+    process.env.NR_WHOLESALE_ENABLED = "true";
     backupDir = mkdtempSync(join(tmpdir(), "core-import-test-"));
     db = await createSeededTestDatabase();
     sourceName = (
@@ -66,6 +69,9 @@ describe("Database import", () => {
   });
 
   afterEach(async () => {
+    if (previousWholesaleMode === undefined)
+      delete process.env.NR_WHOLESALE_ENABLED;
+    else process.env.NR_WHOLESALE_ENABLED = previousWholesaleMode;
     await app?.close();
     await db?.cleanup();
     rmSync(backupDir, { recursive: true, force: true });

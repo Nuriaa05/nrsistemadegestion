@@ -55,6 +55,7 @@ export interface Product extends Partial<InventoryValuation> {
   reservedStock?: number;
   availableStock?: number;
   minStock: number;
+  requiresCutModel?: boolean;
   archived?: boolean;
 }
 
@@ -93,6 +94,14 @@ export interface Supplier {
 
 export type DeliveryStatus = "Pendiente" | "Entregado";
 export type SaleStatus = "Confirmada" | "Anulada";
+export type SaleCutModel = { model: string; qty: number };
+export type SaleCutCount = {
+  productId: string | null;
+  productName: string;
+  model: string;
+  sold: number;
+  discarded: number;
+};
 
 export interface Sale {
   fiscalDocuments?: { type: number; status: string; environment: string }[];
@@ -114,6 +123,7 @@ export interface Sale {
     qty: number;
     price: number;
     comboDiscount?: number;
+    cutModels?: SaleCutModel[];
     components?: ComboItem[];
   }[];
   couponId?: string;
@@ -197,6 +207,7 @@ export interface PaymentMethodSetting {
 }
 
 export interface LocalSettings {
+  wholesaleEnabled?: boolean;
   business: BusinessSettings;
   receipt: ReceiptSettings;
   defaultMargin: number;

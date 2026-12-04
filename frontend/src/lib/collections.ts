@@ -51,6 +51,7 @@ export type Customer = {
   id: string;
   name: string;
   phone: string | null;
+  phoneModel?: string | null;
   notes: string | null;
   active: boolean;
   createdAt: string;

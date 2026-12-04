@@ -6,18 +6,22 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { IncomingMessage } from "node:http";
+import type { OnlineConfig } from "../../config/online.config";
 
 @Injectable()
 export class BillingOriginGuard implements CanActivate {
   constructor(private readonly config: ConfigService) {}
 
   canActivate(context: ExecutionContext): boolean {
-    return this.assertLocal(
+    return this.assertAllowed(
       context.switchToHttp().getRequest<IncomingMessage>(),
     );
   }
 
-  assertLocal({ headers, method }: IncomingMessage): true {
+  assertAllowed({ headers, method }: IncomingMessage): true {
+    // In online mode the global guard validates the session, origin and CSRF token.
+    if (this.config.get<OnlineConfig>("online")) return true;
+
     if (
       !/^(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(headers.host ?? "")
     ) {

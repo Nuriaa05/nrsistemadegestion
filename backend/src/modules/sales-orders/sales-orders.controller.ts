@@ -67,7 +67,7 @@ export class SalesOrdersController {
     const { order, sale } = await this.orders.complete(id, dto);
     if (!sale) return order;
     try {
-      this.fiscalOrigin.assertLocal(request);
+      this.fiscalOrigin.assertAllowed(request);
     } catch {
       return { ...order, sale };
     }

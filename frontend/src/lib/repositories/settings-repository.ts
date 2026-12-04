@@ -7,6 +7,7 @@ import type {
 } from "@/lib/contracts";
 
 type ApiSettings = {
+  wholesaleEnabled?: boolean;
   business: LocalSettings["business"];
   receipt: LocalSettings["receipt"];
   defaultMarginPct?: number;
@@ -54,6 +55,7 @@ function toPaymentMethod(method: ApiPaymentMethod): PaymentMethodSetting {
 
 function toSettings(settings: ApiSettings): LocalSettings {
   return {
+    wholesaleEnabled: settings.wholesaleEnabled === true,
     business: { ...settings.business },
     receipt: { ...settings.receipt },
     defaultMargin: settings.defaultMarginPct ?? settings.defaultMargin,
