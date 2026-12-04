@@ -89,6 +89,9 @@ async function refreshApiCsrfToken(previousToken: string) {
 }
 
 export function getApiBaseUrl(): string {
+  if (import.meta.env.MODE === "demo") {
+    return getBrowserApiBaseUrl() ?? "https://nr-demo.invalid/api";
+  }
   const desktopApiBaseUrl =
     typeof window === "undefined" ? undefined : window.retailCore?.apiBaseUrl;
 
@@ -147,7 +150,10 @@ async function request<T>(
     },
     body,
   };
-  const response = await fetch(url, request);
+  const response =
+    import.meta.env.MODE === "demo"
+      ? (await import("./demo/demo-api")).demoFetch(url, request)
+      : await fetch(url, request);
 
   if (!response.ok) {
     let details: unknown;

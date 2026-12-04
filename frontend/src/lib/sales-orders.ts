@@ -1,4 +1,5 @@
 import { apiClient, getApiBaseUrl } from "@/lib/api-client";
+import { demoPrintUrl } from "@/lib/demo/demo-api";
 
 export type OrderStatus = "Reserved" | "Completed" | "Cancelled";
 export type OrderFilter = OrderStatus | "Overdue";
@@ -74,5 +75,7 @@ export const salesOrders = {
       { paymentMethodId },
     ),
   receiptUrl: (id: string) =>
-    `${getApiBaseUrl()}/sales-orders/${encodeURIComponent(id)}/receipt`,
+    import.meta.env.MODE === "demo"
+      ? demoPrintUrl("order", id)
+      : `${getApiBaseUrl()}/sales-orders/${encodeURIComponent(id)}/receipt`,
 };

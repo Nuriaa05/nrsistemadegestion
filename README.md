@@ -67,6 +67,12 @@ En el modo online, cargá el certificado y la clave privada desde **Configuraci�
 
 Para conservar la importación de respaldos de hasta 50 MiB, configurá el proxy con ese límite o uno mayor para `/api/backups/import/validate`.
 
+## Demo en Vercel
+
+La demo ejecuta la interfaz con datos ficticios guardados en cada navegador. Se ingresa con `demo` y `DemoNR2026`. El botón **Reiniciar demo** restaura los datos de muestra. Los comprobantes son simulados y llevan la leyenda **Sin validez fiscal**.
+
+Desde `frontend`, ejecutá `npm run build:demo` y `npm run preview:demo` para probarla. Al configurar Vercel con `frontend` como directorio raíz, `vercel.json` selecciona esta compilación y bloquea las conexiones de la aplicación a servicios externos. El despliegue solo necesita los archivos de `dist-demo`.
+
 ## Windows
 
 Para preparar un instalador, ejecutar `npm run build:installer` con Inno Setup disponible. El programa instalado usa el puerto local 43121. La base, los respaldos y las credenciales están bajo `%LOCALAPPDATA%\NRSistemaDeGestion`.

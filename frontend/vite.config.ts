@@ -8,16 +8,19 @@ import { defineConfig } from "vite";
 
 const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   server: {
     host: "127.0.0.1",
     port: 8082,
     strictPort: true,
-    proxy: {
-      "/api": "http://127.0.0.1:3003",
-      "/health": "http://127.0.0.1:3003",
-    },
+    proxy:
+      mode === "demo"
+        ? undefined
+        : {
+            "/api": "http://127.0.0.1:3003",
+            "/health": "http://127.0.0.1:3003",
+          },
   },
   resolve: { alias: { "@": resolve(projectRoot, "src") }, tsconfigPaths: true },
   plugins: [tanstackRouter({ target: "react" }), tailwindcss(), react()],
-});
+}));

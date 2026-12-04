@@ -7,6 +7,7 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { SaleDraftProvider } from "@/components/sale-draft-provider";
 import { OnlineAccess } from "@/components/online-access";
+import { DemoBanner } from "@/components/demo-banner";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   {
@@ -45,6 +46,7 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   return (
     <QueryClientProvider client={queryClient}>
+      {import.meta.env.MODE === "demo" && <DemoBanner />}
       <OnlineAccess>
         <SaleDraftProvider>
           <Outlet />

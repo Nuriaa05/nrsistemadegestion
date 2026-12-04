@@ -1,4 +1,5 @@
 import { apiClient, getApiBaseUrl } from "@/lib/api-client";
+import { demoPrintUrl } from "@/lib/demo/demo-api";
 
 export type FiscalEnvironment = "homologation" | "production";
 export type FiscalIssuer = {
@@ -158,7 +159,9 @@ export const billing = {
   pdfUrl: (id: string) =>
     `${getApiBaseUrl()}/billing/documents/${encodeURIComponent(id)}/pdf`,
   printUrl: (id: string) =>
-    `${getApiBaseUrl()}/billing/documents/${encodeURIComponent(id)}/print`,
+    import.meta.env.MODE === "demo"
+      ? demoPrintUrl("fiscal", id)
+      : `${getApiBaseUrl()}/billing/documents/${encodeURIComponent(id)}/print`,
 };
 
 type InvoiceReview = Pick<BillingSettings, "environment" | "issueDate">;
