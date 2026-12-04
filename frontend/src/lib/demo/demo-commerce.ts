@@ -275,6 +275,7 @@ function priceCart(
   customer: Customer | null,
   body: Body,
   applyRetailPricing = false,
+  manualPrices = new Map<string, number>(),
 ) {
   const { catalogPrices: _, ...pricing } = previewPricing(
     catalog,
@@ -285,17 +286,28 @@ function priceCart(
   if (pricing.lines.length === 0)
     throw new DemoError(400, "Agregá al menos un producto.");
   if (applyRetailPricing) {
-    pricing.lines = pricing.lines.map((line) => ({
-      ...line,
-      retailBasePriceAmountCents: line.appliedPriceAmountCents,
-      basePriceAmountCents: retailPriceAmountCents(line.basePriceAmountCents),
-      appliedPriceAmountCents: retailPriceAmountCents(
-        line.appliedPriceAmountCents,
-      ),
-    }));
+    pricing.lines = pricing.lines.map((line) => {
+      const retailBasePriceAmountCents =
+        manualPrices.get(line.itemId) ?? line.appliedPriceAmountCents;
+      return {
+        ...line,
+        retailBasePriceAmountCents,
+        basePriceAmountCents: retailPriceAmountCents(line.basePriceAmountCents),
+        appliedPriceAmountCents: retailPriceAmountCents(
+          retailBasePriceAmountCents,
+        ),
+      };
+    });
     pricing.fingerprint = fingerprint({
       pricing: pricing.fingerprint,
       applyRetailPricing,
+      ...(manualPrices.size > 0
+        ? {
+            manualPrices: [...manualPrices].sort(([a], [b]) =>
+              a.localeCompare(b),
+            ),
+          }
+        : {}),
     });
   }
   const items = pricing.lines.map((line) => ({
@@ -408,11 +420,35 @@ function prepareSale(catalog: Catalog, body: Body) {
   }
   const customer = getCustomer(catalog, body.customerId);
   const applyRetailPricing = body.applyRetailPricing === true;
+  const manualPrices = new Map<string, number>();
+  for (const value of Array.isArray(body.items) ? body.items : []) {
+    const item = record(value);
+    if (item.manualBasePriceAmountCents === undefined) continue;
+    if (!applyRetailPricing)
+      throw new DemoError(
+        400,
+        "El precio manual solo se aplica en Nueva venta.",
+      );
+    const amount = integer(
+      item.manualBasePriceAmountCents,
+      "Ingresá un precio base válido.",
+      1,
+    );
+    const id = stringValue(item.itemId ?? item.productId);
+    const previous = manualPrices.get(id);
+    if (previous !== undefined && previous !== amount)
+      throw new DemoError(
+        400,
+        "Usá un único precio para todas las unidades del artículo.",
+      );
+    manualPrices.set(id, amount);
+  }
   const { items, pricing, subtotal } = priceCart(
     catalog,
     customer,
     body,
     applyRetailPricing,
+    manualPrices,
   );
   checkStock(catalog, items, body.allowNegativeStock === true);
   const payment = getPayment(catalog, body.paymentMethodId);
@@ -426,6 +462,11 @@ function prepareSale(catalog: Catalog, body: Body) {
       : amountBeforeRounding,
     "El importe total es demasiado grande.",
   );
+  if (
+    manualPrices.size > 0 &&
+    Math.max(subtotal, surchargeAmountCents, totalAmountCents) > 2_147_483_647
+  )
+    throw new DemoError(400, "El importe total es demasiado grande.");
   const cashAmount = body.cashReceivedAmountCents;
   if (!payment.cashHandling && cashAmount !== undefined) {
     throw new DemoError(

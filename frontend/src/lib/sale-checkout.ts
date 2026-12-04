@@ -10,6 +10,7 @@ export type SaleQuoteKeyLine = {
   itemType: "Product" | "Combo";
   itemId: string;
   qty: number;
+  manualBasePriceAmountCents?: number;
 };
 
 export function parseOptionalCashInput(input: string): number | undefined {
@@ -29,7 +30,15 @@ export function buildSaleQuoteKey(input: {
   allowNegativeStock: boolean;
 }) {
   const lines = input.lines
-    .map((line) => [line.itemType, line.itemId, line.qty] as const)
+    .map(
+      (line) =>
+        [
+          line.itemType,
+          line.itemId,
+          line.qty,
+          line.manualBasePriceAmountCents ?? null,
+        ] as const,
+    )
     .sort((first, second) =>
       `${first[0]}:${first[1]}`.localeCompare(`${second[0]}:${second[1]}`),
     );

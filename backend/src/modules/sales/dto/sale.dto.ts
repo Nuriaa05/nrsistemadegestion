@@ -12,6 +12,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from "class-validator";
 
@@ -68,6 +69,14 @@ export class CreateSaleItemDto {
   @ValidateNested({ each: true })
   @Type(() => SaleCutModelDto)
   cutModels?: SaleCutModelDto[];
+}
+
+class CreateSaleCheckoutItemDto extends CreateSaleItemDto {
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  manualBasePriceAmountCents?: number;
 }
 
 export class DirectPlanDto {
@@ -156,8 +165,8 @@ export class CreateSaleDto {
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
-  @Type(() => CreateSaleItemDto)
-  items!: CreateSaleItemDto[];
+  @Type(() => CreateSaleCheckoutItemDto)
+  items!: CreateSaleCheckoutItemDto[];
 
   @IsOptional()
   @IsString()

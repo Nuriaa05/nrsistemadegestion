@@ -10,6 +10,7 @@ import { pricingContextLabel } from "@/lib/price-lists";
 import { getResolvedItemPrice, hasCurrentPricing } from "@/lib/sale-wholesale";
 import { SaleCustomerFields } from "@/components/sale-customer-fields";
 import { SaleCutModelFields } from "@/components/sale-cut-model-fields";
+import { SaleItemPriceEditor } from "@/components/sale-item-price-editor";
 import { Card, CardToolbar } from "@/components/ui/card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SaleFiscalDialog } from "@/components/sale-fiscal-dialog";
@@ -273,7 +274,7 @@ export function NuevaVenta() {
     () => getNegativeStockWarnings(lines),
     [lines],
   );
-  const quoteLines = useMemo(
+  const catalogLines = useMemo(
     () =>
       lines.map((line) => ({
         itemType:
@@ -287,12 +288,16 @@ export function NuevaVenta() {
   );
   const previewInput = {
     customerId: checkoutTerms.customerId,
-    items: quoteLines,
+    items: catalogLines,
     catalogItems: saleCatalogItems.map((item) => ({
       itemType: item.itemType,
       itemId: item.id,
     })),
   };
+  const quoteLines = catalogLines.map((item, index) => ({
+    ...item,
+    manualBasePriceAmountCents: lines[index].manualBasePriceAmountCents,
+  }));
   const previewQuery = useQuery({
     queryKey: ["price-preview", previewInput],
     queryFn: () => priceListsRepository.preview(previewInput),
@@ -398,11 +403,15 @@ export function NuevaVenta() {
       line.product.id,
       !confirmedSale && !salePricing,
     );
+    const manualBasePrice = line.manualBasePriceAmountCents;
     const product = {
       ...line.product,
       name: confirmedItem?.name ?? line.product.name,
       price:
         confirmedItem?.price ??
+        (manualBasePrice === undefined
+          ? undefined
+          : retailPriceAmountCents(manualBasePrice) / 100) ??
         resolved?.price ??
         (confirmedSale
           ? line.product.price
@@ -422,6 +431,7 @@ export function NuevaVenta() {
           line.product.id,
         );
     const cartPrice =
+      (manualBasePrice === undefined ? undefined : manualBasePrice / 100) ??
       resolved?.retailBasePrice ??
       catalogPrice?.price ??
       (confirmedSale ? product.price : line.product.price);
@@ -431,7 +441,10 @@ export function NuevaVenta() {
       cutModels: confirmedItem?.cutModels ?? getLineCutModels(line),
       product,
       cartPrice,
-      habitualPrice: catalogPrice?.habitualPrice ?? cartPrice,
+      habitualPrice:
+        manualBasePrice === undefined
+          ? (catalogPrice?.habitualPrice ?? cartPrice)
+          : (catalogPrice?.price ?? line.product.price),
     };
   });
   const effectivePrice = (item: SaleCatalogItem) =>
@@ -1297,7 +1310,34 @@ export function NuevaVenta() {
                           )}
                         </td>
                         <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">
-                          {formatARS(l.cartPrice)}
+                          <span className="inline-flex items-center gap-1">
+                            <span>{formatARS(l.cartPrice)}</span>
+                            {!locked && (
+                              <SaleItemPriceEditor
+                                name={l.product.name}
+                                priceAmountCents={pesosToAmountCents(
+                                  l.cartPrice,
+                                )}
+                                hasManualPrice={
+                                  l.manualBasePriceAmountCents !== undefined
+                                }
+                                disabled={createSaleMutation.isPending}
+                                onApply={(manualBasePriceAmountCents) => {
+                                  setLines((current) =>
+                                    current.map((line) =>
+                                      getCartItemKey(line.product) === itemKey
+                                        ? {
+                                            ...line,
+                                            manualBasePriceAmountCents,
+                                          }
+                                        : line,
+                                    ),
+                                  );
+                                  setSaleError(null);
+                                }}
+                              />
+                            )}
+                          </span>
                           {l.habitualPrice !== l.cartPrice ? (
                             <span className="block text-xs text-muted-foreground">
                               Habitual {formatARS(l.habitualPrice)}

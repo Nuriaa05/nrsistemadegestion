@@ -4,6 +4,7 @@ import type { SaleCatalogItem, SaleCutModel } from "@/lib/contracts";
 export type Line = {
   product: SaleCatalogItem;
   qty: number;
+  manualBasePriceAmountCents?: number;
   cutModels?: SaleCutModel[];
 };
 

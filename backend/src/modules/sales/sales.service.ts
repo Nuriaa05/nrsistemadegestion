@@ -24,7 +24,7 @@ import {
   pricingFingerprint,
   PricingSnapshot,
 } from "../price-lists/pricing-resolver";
-import { canonicalPayload } from "../collections/finance-rules";
+import { canonicalPayload, money } from "../collections/finance-rules";
 import {
   persistSaleFinance,
   prepareSaleFinance,
@@ -653,6 +653,22 @@ export class SalesService {
     const pricingOnly = quoteOptions?.pricingOnly === true;
     const applyRetailPricing = dto.applyRetailPricing === true;
     const requestedItems = aggregatePricingItems(dto.items);
+    const manualPrices = new Map<string, number>();
+    for (const item of dto.items) {
+      const amount = item.manualBasePriceAmountCents;
+      if (amount === undefined) continue;
+      if (!applyRetailPricing)
+        throw new BadRequestException(
+          "El precio manual solo se aplica en Nueva venta.",
+        );
+      const key = `${item.itemType ?? "Product"}:${item.itemId ?? item.productId}`;
+      const previous = manualPrices.get(key);
+      if (previous !== undefined && previous !== amount)
+        throw new BadRequestException(
+          "Usá un único precio para todas las unidades del artículo.",
+        );
+      manualPrices.set(key, money(amount, true));
+    }
     if (dto.customerId) {
       const customer = await tx.customer.findUnique({
         where: { id: dto.customerId },
@@ -715,12 +731,21 @@ export class SalesService {
       dto.customerId,
     );
     const prices = applyRetailPricing
-      ? resolved.lines.map((line) => ({
-          ...line,
-          retailBasePriceAmountCents: line.appliedPriceAmountCents,
-          basePriceAmountCents: Math.round((line.basePriceAmountCents * 121) / 100),
-          appliedPriceAmountCents: Math.round((line.appliedPriceAmountCents * 121) / 100),
-        }))
+      ? resolved.lines.map((line) => {
+          const key = `${line.itemType}:${line.itemId}`;
+          const retailBasePriceAmountCents =
+            manualPrices.get(key) ?? line.appliedPriceAmountCents;
+          return {
+            ...line,
+            retailBasePriceAmountCents,
+            basePriceAmountCents: Math.round(
+              (line.basePriceAmountCents * 121) / 100,
+            ),
+            appliedPriceAmountCents: Math.round(
+              (retailBasePriceAmountCents * 121) / 100,
+            ),
+          };
+        })
       : resolved.lines;
     for (const line of preparedLines) {
       const price = prices.find(
@@ -741,6 +766,11 @@ export class SalesService {
         ? dto.cashReceivedAmountCents
         : null,
     });
+    if (manualPrices.size > 0) {
+      money(totals.subtotalAmountCents);
+      money(totals.surchargeAmountCents);
+      money(totals.totalAmountCents);
+    }
     const finance = pricingOnly
       ? undefined
       : await prepareSaleFinance(tx, dto, totals.totalAmountCents);
@@ -756,6 +786,11 @@ export class SalesService {
     pricing.fingerprint = pricingFingerprint({
       pricing: resolved.fingerprint,
       ...(applyRetailPricing ? { applyRetailPricing } : {}),
+      ...(manualPrices.size > 0
+        ? {
+            manualPrices: [...manualPrices].sort(([a], [b]) => a.localeCompare(b)),
+          }
+        : {}),
       paymentTerms: dto.paymentTerms ?? "Immediate",
       paymentMethodId: payment.id,
       surchargeBasisPoints: payment.surchargeBasisPoints,

@@ -41,6 +41,25 @@ describe("sale checkout helpers", () => {
   });
 });
 
+it("invalidates quotes when the manual unit price changes", () => {
+  const line = { itemType: "Product" as const, itemId: "p", qty: 1 };
+  const input = {
+    lines: [line],
+    paymentMethodId: "pm1",
+    couponCode: "",
+    cashReceivedInput: "",
+    deliveryStatus: "Entregado" as const,
+    allowNegativeStock: false,
+  };
+  const manualPriceKey = (manualBasePriceAmountCents: number) =>
+    buildSaleQuoteKey({
+      ...input,
+      lines: [{ ...line, manualBasePriceAmountCents }],
+    });
+  expect(manualPriceKey(12_000)).not.toEqual(buildSaleQuoteKey(input));
+  expect(manualPriceKey(12_000)).not.toEqual(manualPriceKey(13_000));
+});
+
 it("invalidates quotes when customer, financing, upfront or manual card schedule changes", () => {
   const base = {
     lines: [{ itemType: "Product" as const, itemId: "p", qty: 1 }],

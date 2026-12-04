@@ -78,7 +78,7 @@ describe("coupon and sale-pricing repositories", () => {
     );
   });
 
-  it("maps authoritative sale quotes without exposing raw cents", async () => {
+  it("sends the manual base price and maps authoritative sale quotes to pesos", async () => {
     const fetchMock = vi.mocked(globalThis.fetch);
     fetchMock.mockImplementationOnce(() =>
       jsonResponse({
@@ -101,10 +101,18 @@ describe("coupon and sale-pricing repositories", () => {
 
     await expect(
       salesRepository.quote({
+        applyRetailPricing: true,
         paymentMethodId: "pm5",
         deliveryStatus: "Entregado",
         couponCode: "VERANO10",
-        items: [{ itemType: "Product", itemId: "p1", qty: 1 }],
+        items: [
+          {
+            itemType: "Product",
+            itemId: "p1",
+            qty: 1,
+            manualBasePriceAmountCents: 826_446,
+          },
+        ],
       }),
     ).resolves.toEqual(
       expect.objectContaining({
@@ -126,10 +134,18 @@ describe("coupon and sale-pricing repositories", () => {
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
+          applyRetailPricing: true,
           paymentMethodId: "pm5",
           deliveryStatus: "Entregado",
           couponCode: "VERANO10",
-          items: [{ itemType: "Product", itemId: "p1", qty: 1 }],
+          items: [
+            {
+              itemType: "Product",
+              itemId: "p1",
+              qty: 1,
+              manualBasePriceAmountCents: 826_446,
+            },
+          ],
         }),
       }),
     );

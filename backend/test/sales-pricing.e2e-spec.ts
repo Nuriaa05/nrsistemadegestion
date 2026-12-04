@@ -342,6 +342,48 @@ describe("Authoritative sale pricing endpoints", () => {
     );
   });
 
+  it("keeps a manual base price in the sale and receipt without changing the catalog", async () => {
+    const http = request(app.getHttpServer());
+    const product = await db.prisma.product.findUniqueOrThrow({
+      where: { id: "p1" },
+    });
+    const input = {
+      applyRetailPricing: true,
+      paymentMethodId: "pm1",
+      deliveryStatus: "Pendiente",
+      cashReceivedAmountCents: 1_600_000,
+      items: [{ productId: product.id, qty: 1, manualBasePriceAmountCents: 1_239_669 }],
+    };
+    const { body: quote } = await http.post("/api/sales/quote").send(input).expect(200);
+    expect(quote).toMatchObject({
+      subtotalAmountCents: 1_499_999,
+      totalAmountCents: 1_500_000,
+      changeAmountCents: 100_000,
+      pricing: {
+        lines: [expect.objectContaining({ retailBasePriceAmountCents: 1_239_669 })],
+      },
+    });
+    const payload = { ...input, expectedPricingFingerprint: quote.pricing.fingerprint };
+    await http.post("/api/sales").send({
+      ...payload,
+      items: [{ ...input.items[0], manualBasePriceAmountCents: 1_239_670 }],
+    }).expect(409);
+    await http.post("/api/sales/quote").send({
+      ...input,
+      items: [{ ...input.items[0], manualBasePriceAmountCents: -1 }],
+    }).expect(400);
+
+    const { body: sale } = await http.post("/api/sales").send(payload).expect(201);
+    const { body: receipt } = await http.get(`/api/sales/${sale.id}/receipt`).expect(200);
+    expect(receipt.totals.totalAmountCents).toBe(1_500_000);
+    expect(sale.items).toEqual([
+      expect.objectContaining({ unitPriceAmountCents: 1_499_999 }),
+    ]);
+    await expect(db.prisma.product.findUniqueOrThrow({
+      where: { id: product.id },
+    })).resolves.toMatchObject({ priceAmountCents: product.priceAmountCents });
+  });
+
   it("accepts and reloads optional customer details through the sale endpoints", async () => {
     const response = await request(app.getHttpServer())
       .post("/api/sales")

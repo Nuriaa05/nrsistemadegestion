@@ -105,6 +105,7 @@ export type CreateSaleInput = {
     itemId?: string;
     productId?: string;
     qty: number;
+    manualBasePriceAmountCents?: number;
     cutModels?: SaleCutModel[];
   }>;
   paymentMethodId?: string;
@@ -228,6 +229,9 @@ function toApiSaleInput(input: CreateSaleInput) {
       itemType: item.itemType ?? "Product",
       itemId: item.itemId ?? item.productId,
       qty: item.qty,
+      ...(item.manualBasePriceAmountCents === undefined
+        ? {}
+        : { manualBasePriceAmountCents: item.manualBasePriceAmountCents }),
       ...(item.cutModels?.length ? { cutModels: item.cutModels } : {}),
     })),
   };
