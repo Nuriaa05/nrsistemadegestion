@@ -1,6 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ProfitReportPage } from "@/components/profit-report";
 import { ReportBarChart } from "@/components/report-bar-chart";
+import { RankingSortControl } from "@/components/ranking-sort-control";
 import { SaleCutReport } from "@/components/sale-cut-report";
 import {
   CustomerPurchasesReport,
@@ -1077,43 +1078,6 @@ function ReportsContent({
         Comprobantes internos · No incluye facturación fiscal.
       </div>
     </AppShell>
-  );
-}
-
-function RankingSortControl({
-  value,
-  onChange,
-}: {
-  value: TopProductsSort;
-  onChange: (value: TopProductsSort) => void;
-}) {
-  const options: Array<{ value: TopProductsSort; label: string }> = [
-    { value: "quantity", label: "Más vendidos" },
-    { value: "revenue", label: "Más ingresos" },
-  ];
-
-  return (
-    <div
-      className="inline-flex rounded-md border border-border bg-muted/40 p-0.5"
-      aria-label="Criterio del ranking"
-    >
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          aria-pressed={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            "rounded px-2.5 py-1.5 text-xs font-medium transition-colors",
-            value === option.value
-              ? "bg-foreground text-background"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
   );
 }
 

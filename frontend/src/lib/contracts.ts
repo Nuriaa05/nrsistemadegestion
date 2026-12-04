@@ -104,6 +104,7 @@ export type SaleCutCount = {
   model: string;
   sold: number;
   discarded: number;
+  revenueAmountCents: number;
 };
 
 export interface Sale {

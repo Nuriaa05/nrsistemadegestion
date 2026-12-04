@@ -27,8 +27,7 @@ describe("reports and history UI contracts", () => {
     expect(source).toContain("detailProductsQuery");
     expect(source).toContain("from: selected.from");
     expect(source).toContain("to: selected.to");
-    expect(source).toContain("Más vendidos");
-    expect(source).toContain("Más ingresos");
+    expect(source).toContain("<RankingSortControl");
     expect(source).toContain("Ver todo el tiempo");
     expect(source).not.toContain("requiere un reporte específico del backend");
   });

@@ -249,6 +249,7 @@ export class SalesService {
         productName: true,
         product: { select: { name: true } },
         cutModels: true,
+        unitPriceAmountCents: true,
         sale: { select: { status: true } },
       },
       orderBy: { sale: { date: "asc" } },
@@ -259,6 +260,7 @@ export class SalesService {
       model: string;
       sold: number;
       discarded: number;
+      revenueAmountCents: number;
     }>();
     for (const item of items) {
       if (!item.cutModels) continue;
@@ -272,9 +274,14 @@ export class SalesService {
           model,
           sold: 0,
           discarded: 0,
+          revenueAmountCents: 0,
         };
-        if (item.sale.status === "Anulada") count.discarded += qty;
-        else count.sold += qty;
+        if (item.sale.status === "Anulada") {
+          count.discarded += qty;
+        } else {
+          count.sold += qty;
+          count.revenueAmountCents += qty * item.unitPriceAmountCents;
+        }
         counts.set(key, count);
       }
     }

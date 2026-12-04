@@ -206,7 +206,12 @@ describe("Authoritative sale pricing endpoints", () => {
       .expect(201);
     const { body: uv } = await http
       .post("/api/products")
-      .send({ ...sheetInput, name: "Hidrogel UV", physicalStock: 3 })
+      .send({
+        ...sheetInput,
+        name: "Hidrogel UV",
+        physicalStock: 3,
+        priceAmountCents: 3_000,
+      })
       .expect(201);
     const cuts = [
       { model: "iPhone 13", qty: 1 },
@@ -274,6 +279,7 @@ describe("Authoritative sale pricing endpoints", () => {
           model: "iPhone 13",
           sold: 1,
           discarded: 0,
+          revenueAmountCents: 2_000,
         },
         {
           productId: uv.id,
@@ -281,6 +287,7 @@ describe("Authoritative sale pricing endpoints", () => {
           model: "iPhone 13",
           sold: 1,
           discarded: 0,
+          revenueAmountCents: 3_000,
         },
       ]),
     );
@@ -317,7 +324,12 @@ describe("Authoritative sale pricing endpoints", () => {
     ]);
     const { body: afterCancel } = await http.get("/api/sales/cuts").expect(200);
     expect(afterCancel).toContainEqual(
-      expect.objectContaining({ model: "Moto G54", sold: 0, discarded: 1 }),
+      expect.objectContaining({
+        model: "Moto G54",
+        sold: 0,
+        discarded: 1,
+        revenueAmountCents: 0,
+      }),
     );
     expect(afterCancel).toContainEqual(
       expect.objectContaining({
@@ -325,6 +337,7 @@ describe("Authoritative sale pricing endpoints", () => {
         model: "iPhone 13",
         sold: 0,
         discarded: 1,
+        revenueAmountCents: 0,
       }),
     );
   });

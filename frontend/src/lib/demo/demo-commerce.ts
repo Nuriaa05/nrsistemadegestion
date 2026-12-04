@@ -1032,9 +1032,14 @@ export function demoCommerceRequest(
             model,
             sold: 0,
             discarded: 0,
+            revenueAmountCents: 0,
           };
-          if (sale.status === "Anulada") count.discarded += qty;
-          else count.sold += qty;
+          if (sale.status === "Anulada") {
+            count.discarded += qty;
+          } else {
+            count.sold += qty;
+            count.revenueAmountCents += qty * item.unitPriceAmountCents;
+          }
           counts.set(key, count);
         }
       }
