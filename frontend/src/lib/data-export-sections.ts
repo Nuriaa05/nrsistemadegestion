@@ -1,5 +1,6 @@
 import { apiClient } from "./api-client";
 import type { PageResult } from "./collections";
+import { customerDetailFields } from "./customer-details";
 import type { CsvCell } from "./csv";
 import { formatDateTimeAR } from "./formatters";
 import { collectionsRepository } from "./repositories/collections-repository";
@@ -74,7 +75,7 @@ export const additionalDataExportOptions = [
     label: "Clientes",
     filename: "clientes",
     description:
-      "Clientes activos y archivados, lista asignada y saldos separados de tarjetas.",
+      "Clientes activos y archivados, con datos de contacto, fiscales y saldos.",
   },
   {
     id: "customer-plans",
@@ -294,6 +295,8 @@ export async function loadAdditionalDataExport(
           "Alta",
           "Última edición",
           "Modelo de celular",
+          ...customerDetailFields.map(({ label }) => label),
+          "ID DUX",
         ],
         ...customers.map((customer) => [
           customer.id,
@@ -312,6 +315,8 @@ export async function loadAdditionalDataExport(
           customer.createdAt ? formatDateTimeAR(customer.createdAt) : null,
           customer.updatedAt ? formatDateTimeAR(customer.updatedAt) : null,
           customer.phoneModel ?? null,
+          ...customerDetailFields.map(({ key }) => customer[key]),
+          customer.duxId,
         ]),
       ];
     }

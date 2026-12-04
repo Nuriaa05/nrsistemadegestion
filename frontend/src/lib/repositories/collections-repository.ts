@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/api-client";
+import type { CustomerDetails } from "@/lib/customer-details";
 import type {
   Customer,
   CustomerAccount,
@@ -62,15 +63,17 @@ export const collectionsRepository = {
       includeInactive?: boolean;
     } = {},
   ) => apiClient.get<PageResult<Customer>>("/customers", query),
-  saveCustomer: (data: {
-    id?: string;
-    name: string;
-    phone?: string;
-    phoneModel?: string;
-    notes?: string;
-    active?: boolean;
-    priceListId?: string | null;
-  }) => {
+  saveCustomer: (
+    data: CustomerDetails & {
+      id?: string;
+      name?: string;
+      phone?: string;
+      phoneModel?: string;
+      notes?: string;
+      active?: boolean;
+      priceListId?: string | null;
+    },
+  ) => {
     const { id, ...payload } = data;
     return id
       ? apiClient.patch<Customer>(`/customers/${id}`, payload)

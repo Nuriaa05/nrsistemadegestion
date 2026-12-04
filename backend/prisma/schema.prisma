@@ -457,20 +457,27 @@ model BackupLog {
 }
 
 model Customer {
-  id          String           @id @default(cuid())
-  name        String
-  phone       String?
-  phoneModel  String?
-  notes       String?
-  priceListId String?
-  priceList   PriceList?       @relation(fields: [priceListId], references: [id], onDelete: Restrict)
-  active      Boolean          @default(true)
-  sales       Sale[]
-  plans       ReceivablePlan[]
-  collections Collection[]
-  salesOrders SalesOrder[]
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id             String           @id @default(cuid())
+  name           String
+  duxId          String?          @unique
+  taxCategory    String?
+  documentType   String?
+  documentNumber String?
+  taxId          String?
+  province       String?
+  locality       String?
+  phone          String?
+  phoneModel     String?
+  notes          String?
+  priceListId    String?
+  priceList      PriceList?       @relation(fields: [priceListId], references: [id], onDelete: Restrict)
+  active         Boolean          @default(true)
+  sales          Sale[]
+  plans          ReceivablePlan[]
+  collections    Collection[]
+  salesOrders    SalesOrder[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 
   @@index([name])
 }

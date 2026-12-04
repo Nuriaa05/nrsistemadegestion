@@ -40,3 +40,25 @@ it("requires a phone for a new customer and accepts editing a customer without o
   expect(editing).toMatch(/<input(?=[^>]*type="tel")(?![^>]*required="")/);
   expect(editing).not.toMatch(/<button[^>]*disabled=""/);
 });
+
+it("allows editing a contact that was imported without a name", () => {
+  const html = renderToStaticMarkup(
+    <CustomerForm
+      customer={{
+        id: "importado",
+        duxId: "7",
+        name: "",
+        phone: "3624000000",
+        notes: null,
+        active: true,
+        createdAt: "",
+        updatedAt: "",
+      }}
+      pending={false}
+      submit={vi.fn()}
+    />,
+  );
+
+  expect(html).not.toMatch(/<input[^>]*required=""/);
+  expect(html).not.toMatch(/<button[^>]*disabled=""/);
+});

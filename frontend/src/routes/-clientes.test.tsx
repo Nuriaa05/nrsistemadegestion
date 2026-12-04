@@ -35,8 +35,9 @@ it("opens the customer directory with contact details and without payment action
         active: true,
         balanceAmountCents: 150000,
       },
+      { id: "customer-2", name: "", phone: "3624 000001", active: true },
     ],
-    total: 1,
+    total: 2,
     hasMore: false,
   };
   client.setQueryData(["customers", "directory", "", false, 0], customerPage);
@@ -52,6 +53,7 @@ it("opens the customer directory with contact details and without payment action
   expect(html).toContain("3624 000000");
   expect(html).toContain("Samsung Galaxy A55");
   expect(html).toContain("Prefiere contacto por mensaje");
+  expect(html).toMatch(/<tr[^>]*><td[^>]*>—<\/td><td[^>]*>3624 000001<\/td>/);
   expect(html).not.toMatch(
     /Cobrar|Ver cuenta|Deuda del cliente|Acreditaciones|Reintegros/,
   );

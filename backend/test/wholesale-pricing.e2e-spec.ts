@@ -79,6 +79,28 @@ describe("Wholesale authoritative pricing", () => {
     await http().get("/api/customers?phone=cliente").expect(400);
   });
 
+  it("applies the page limit once when many customers match a phone", async () => {
+    const names = Array.from({ length: 1100 }, (_, index) =>
+      `Directorio paginado ${String(index).padStart(4, "0")}`,
+    );
+    await db.prisma.customer.createMany({
+      data: names.map((name) => ({ name, phone: "9-990-8712" })),
+    });
+    try {
+      const { body } = await http()
+        .get("/api/customers")
+        .query({ phone: "99908712", skip: 3, take: 3 })
+        .expect(200);
+      expect(body.total).toBe(names.length);
+      expect(body.items.map((item: { name: string }) => item.name)).toEqual(
+        names.slice(3, 6),
+      );
+      expect(body.hasMore).toBe(true);
+    } finally {
+      await db.prisma.customer.deleteMany({ where: { phone: "9-990-8712" } });
+    }
+  });
+
   it("persists an optional phone model in the customer profile", async () => {
     const { body: customer } = await http()
       .post("/api/customers")
@@ -119,6 +141,49 @@ describe("Wholesale authoritative pricing", () => {
       .patch(customerPath)
       .send({ phoneModel: "x".repeat(101) })
       .expect(400);
+  });
+
+  it("preserves imported customer details when editing a profile without a phone", async () => {
+    const { body: customer } = await http()
+      .post("/api/customers")
+      .send({
+        name: "Cliente de directorio",
+        taxCategory: "  EXENTO  ",
+        documentType: "CUIT",
+        documentNumber: "20998123450",
+        taxId: "20998123450",
+        province: "CHACO",
+        locality: "RESISTENCIA",
+      })
+      .expect(201);
+
+    const { body: list } = await http()
+      .get("/api/customers")
+      .query({ q: "20998123450" })
+      .expect(200);
+    expect(list.items).toMatchObject([
+      {
+        id: customer.id,
+        phone: null,
+        taxCategory: "EXENTO",
+        documentType: "CUIT",
+        documentNumber: "20998123450",
+        taxId: "20998123450",
+        province: "CHACO",
+        locality: "RESISTENCIA",
+      },
+    ]);
+
+    const { body: updated } = await http()
+      .patch(`/api/customers/${customer.id}`)
+      .send({ locality: " ", name: "Cliente actualizado del directorio" })
+      .expect(200);
+    expect(updated).toMatchObject({
+      locality: null,
+      taxCategory: "EXENTO",
+      taxId: "20998123450",
+      province: "CHACO",
+    });
   });
 
   it("seeds empty General and supports empty cart/catalog lookup without counting catalog rows", async () => {

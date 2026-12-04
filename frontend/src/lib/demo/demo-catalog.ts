@@ -4,6 +4,7 @@ import type {
   LocalSettings,
   PurchaseStatus,
 } from "@/lib/contracts";
+import { customerDetailFields } from "@/lib/customer-details";
 import { formatDateInputAR } from "@/lib/formatters";
 import type { PriceList } from "@/lib/price-lists";
 import {
@@ -759,7 +760,15 @@ export function demoCatalogRequest(
         catalog.customers.filter(
           (customer) =>
             (query.get("activeOnly") !== "true" || customer.active) &&
-            matches(`${customer.name} ${customer.phone ?? ""}`, q),
+            matches(
+              [
+                customer.name,
+                customer.phone,
+                customer.documentNumber,
+                customer.taxId,
+              ].join(" "),
+              q,
+            ),
         ),
         query,
       );
@@ -785,6 +794,14 @@ export function demoCatalogRequest(
         ? demoFind(catalog.customers, id, "Cliente no encontrado.")
         : undefined;
       const customer: Customer = {
+        ...Object.fromEntries(
+          customerDetailFields.map(({ key }) => [
+            key,
+            body[key] === undefined
+              ? existing?.[key]
+              : demoText(body[key]) || null,
+          ]),
+        ),
         id: existing?.id ?? crypto.randomUUID(),
         name: demoText(body.name) || existing?.name || "",
         phone:

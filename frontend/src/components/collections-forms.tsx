@@ -9,6 +9,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  customerDetailFields,
+  type CustomerDetails,
+} from "@/lib/customer-details";
 import { collectionsRepository as repo } from "@/lib/repositories/collections-repository";
 import { settingsRepository } from "@/lib/repositories/settings-repository";
 import type {
@@ -32,9 +36,18 @@ export function CustomerForm({
   const [phone, setPhone] = useState(customer?.phone ?? "");
   const [phoneModel, setPhoneModel] = useState(customer?.phoneModel ?? "");
   const [notes, setNotes] = useState(customer?.notes ?? "");
+  const [details, setDetails] = useState<CustomerDetails>(() =>
+    Object.fromEntries(
+      customerDetailFields.map(({ key }) => [key, customer?.[key] ?? ""]),
+    ),
+  );
+  const nameRequired = !customer || Boolean(customer.name.trim());
   const phoneRequired = !customer;
+  const trimmedName = name.trim();
   const canSave =
-    !pending && Boolean(name.trim()) && (!phoneRequired || /\d/.test(phone));
+    !pending &&
+    (!nameRequired || Boolean(trimmedName)) &&
+    (!phoneRequired || /\d/.test(phone));
   return (
     <form
       className="flex flex-col gap-4"
@@ -44,17 +57,18 @@ export function CustomerForm({
         submit(() =>
           repo.saveCustomer({
             id: customer?.id,
-            name: name.trim(),
+            name: trimmedName || undefined,
             phone: phone.trim(),
             phoneModel: phoneModel.trim(),
             notes: notes.trim(),
+            ...details,
           }),
         );
       }}
     >
       <Field label="Nombre">
         <Input
-          required
+          required={nameRequired}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
@@ -79,6 +93,27 @@ export function CustomerForm({
       <Field label="Notas">
         <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
+      <details
+        open={Boolean(customer?.duxId)}
+        className="rounded-md border border-border p-3"
+      >
+        <summary className="cursor-pointer text-sm font-medium">
+          Datos fiscales y ubicación
+        </summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {customerDetailFields.map(({ key, label, maxLength }) => (
+            <Field key={key} label={label}>
+              <Input
+                maxLength={maxLength}
+                value={details[key] ?? ""}
+                onChange={(e) =>
+                  setDetails({ ...details, [key]: e.target.value })
+                }
+              />
+            </Field>
+          ))}
+        </div>
+      </details>
       <Button type="submit" disabled={!canSave}>
         Guardar cliente
       </Button>

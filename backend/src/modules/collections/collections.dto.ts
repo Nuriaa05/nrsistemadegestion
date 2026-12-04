@@ -40,14 +40,22 @@ export class FinanceQueryDto {
 export class CustomerQueryDto extends FinanceQueryDto {
   @IsOptional() @Matches(/^\d{1,40}$/) phone?: string;
 }
-export class CreateCustomerDto {
+export class CustomerDetailsDto {
+  @IsOptional() @IsString() @MaxLength(80) taxCategory?: string | null;
+  @IsOptional() @IsString() @MaxLength(32) documentType?: string | null;
+  @IsOptional() @IsString() @MaxLength(32) documentNumber?: string | null;
+  @IsOptional() @IsString() @MaxLength(24) taxId?: string | null;
+  @IsOptional() @IsString() @MaxLength(100) province?: string | null;
+  @IsOptional() @IsString() @MaxLength(100) locality?: string | null;
+}
+export class CreateCustomerDto extends CustomerDetailsDto {
   @IsOptional() @IsString() @IsNotEmpty() priceListId?: string | null;
   @IsString() @IsNotEmpty() @MaxLength(100) name!: string;
   @IsOptional() @IsString() @MaxLength(40) phone?: string;
   @IsOptional() @IsString() @MaxLength(100) phoneModel?: string | null;
   @IsOptional() @IsString() @MaxLength(4000) notes?: string;
 }
-export class UpdateCustomerDto {
+export class UpdateCustomerDto extends CustomerDetailsDto {
   @IsOptional() @IsString() @IsNotEmpty() priceListId?: string | null;
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100) name?: string;
   @IsOptional() @IsString() @MaxLength(40) phone?: string;

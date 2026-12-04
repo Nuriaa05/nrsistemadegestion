@@ -1,3 +1,4 @@
+import type { CustomerDetails } from "./customer-details";
 import type { BusinessSettings, ReceiptSettings } from "./contracts";
 
 export type PaymentTerms =
@@ -46,7 +47,8 @@ export type SaleFinance = {
     }>;
   };
 };
-export type Customer = {
+export type Customer = CustomerDetails & {
+  duxId?: string | null;
   priceListId?: string | null;
   id: string;
   name: string;

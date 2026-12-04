@@ -110,7 +110,7 @@ export function ClientesPage() {
             />
             <Input
               aria-label="Buscar clientes"
-              placeholder="Nombre o celular"
+              placeholder="Nombre, celular, DNI o CUIT"
               className="pl-9"
               value={search}
               onChange={(event) => {
@@ -156,10 +156,17 @@ export function ClientesPage() {
           </p>
         ) : (
           <div className="max-h-[640px] overflow-auto">
-            <table className="w-full min-w-[540px] text-left text-sm">
+            <table className="w-full min-w-[730px] text-left text-sm">
               <thead className="sticky top-0 z-10 border-b border-border bg-card text-foreground">
                 <tr>
-                  {["Nombre", "Celular", "Notas", "Acciones"].map((heading) => (
+                  {[
+                    "Nombre",
+                    "Celular",
+                    "Documento",
+                    "Localidad",
+                    "Notas",
+                    "Acciones",
+                  ].map((heading) => (
                     <th
                       scope="col"
                       className={cn(
@@ -180,7 +187,7 @@ export function ClientesPage() {
                     key={customer.id}
                   >
                     <td className={cn(cellClass, "font-medium")}>
-                      {customer.name}
+                      {customer.name.trim() || "—"}
                       {!customer.active && (
                         <p className="text-xs text-muted-foreground">
                           Archivado
@@ -192,6 +199,23 @@ export function ClientesPage() {
                       {customer.phoneModel && (
                         <p className="max-w-48 whitespace-normal break-words text-xs text-muted-foreground">
                           {customer.phoneModel}
+                        </p>
+                      )}
+                    </td>
+                    <td className={cn(cellClass, "whitespace-nowrap")}>
+                      {customer.taxId
+                        ? `CUIT ${customer.taxId}`
+                        : customer.documentNumber
+                          ? [customer.documentType, customer.documentNumber]
+                              .filter(Boolean)
+                              .join(" ")
+                          : "—"}
+                    </td>
+                    <td className={cellClass}>
+                      {customer.locality || customer.province || "—"}
+                      {customer.locality && customer.province && (
+                        <p className="text-xs text-muted-foreground">
+                          {customer.province}
                         </p>
                       )}
                     </td>
@@ -272,7 +296,7 @@ export function ClientesPage() {
                 {editing.customer ? "Editar cliente" : "Nuevo cliente"}
               </DialogTitle>
               <DialogDescription>
-                Completá los datos de contacto del cliente.
+                Completá los datos del cliente.
               </DialogDescription>
             </DialogHeader>
             <CustomerForm

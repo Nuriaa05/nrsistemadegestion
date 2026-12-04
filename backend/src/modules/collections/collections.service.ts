@@ -12,6 +12,7 @@ import {
   CardScheduleDto,
   CreateCollectionDto,
   CreateCustomerDto,
+  CustomerDetailsDto,
   CreateRefundDto,
   CustomerQueryDto,
   FinanceQueryDto,
@@ -54,6 +55,19 @@ type CardBalanceRow = {
 };
 type Tx = Prisma.TransactionClient;
 
+function customerDetails(dto: CustomerDetailsDto) {
+  const optional = (value?: string | null) =>
+    value === undefined ? undefined : value?.trim() || null;
+  return {
+    taxCategory: optional(dto.taxCategory),
+    documentType: optional(dto.documentType),
+    documentNumber: optional(dto.documentNumber),
+    taxId: optional(dto.taxId),
+    province: optional(dto.province),
+    locality: optional(dto.locality),
+  };
+}
+
 @Injectable()
 export class CollectionsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -79,54 +93,58 @@ export class CollectionsService {
     return customer;
   }
 
-  private findCustomerIdsByPhone(phone: string) {
+  private customerPhoneFilter(phone: string) {
     const separators = [" ", "\u00a0", "\t", "\r", "\n", "+", "-", ".", "(", ")", "/"];
     const phoneWithoutSeparators = separators.reduce(
       (expression, separator) =>
         Prisma.sql`replace(${expression}, ${separator}, '')`,
       Prisma.sql`phone`,
     );
-    return this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT id FROM Customer WHERE instr(${phoneWithoutSeparators}, ${phone}) > 0
-    `);
+    return Prisma.sql`instr(${phoneWithoutSeparators}, ${phone}) > 0`;
   }
 
   async listCustomers(query: CustomerQueryDto = {}) {
-    const debtors = query.debtStatus
-      ? await this.prisma.$queryRaw<Array<{ customerId: string }>>(Prisma.sql`
-          SELECT DISTINCT p.customerId FROM ReceivablePlan p
-          JOIN ReceivableInstallment i ON i.planId = p.id
-          LEFT JOIN Sale s ON s.id = p.saleId
-          WHERE p.status = 'Activo' AND (p.saleId IS NULL OR s.status = 'Confirmada')
-          AND i.amountCents > (
-            SELECT COALESCE(SUM(a.amountCents), 0) FROM CollectionAllocation a
-            JOIN Collection c ON c.id = a.collectionId
-            WHERE a.installmentId = i.id AND c.reversedAt IS NULL
-          )
-          ${query.debtStatus === "overdue" ? Prisma.sql`AND i.dueDate < ${businessToday()}` : Prisma.empty}
-        `)
-      : undefined;
-    const phoneMatches = query.phone
-      ? await this.findCustomerIdsByPhone(query.phone)
-      : undefined;
-    const where: Prisma.CustomerWhereInput = {
-      ...(debtors ? { id: { in: debtors.map((row) => row.customerId) } } : {}),
-      AND: phoneMatches
-        ? { id: { in: phoneMatches.map((row) => row.id) } }
-        : undefined,
-      ...(query.includeInactive === "true" ? {} : { active: true }),
-      ...(query.q
-        ? {
-            OR: [
-              { name: { contains: query.q.trim() } },
-              { phone: { contains: query.q.trim() } },
-            ],
-          }
-        : {}),
-    };
-    const [items, total] = await this.prisma.$transaction([
-      this.prisma.customer.findMany({
-        where,
+    const { take = 100, skip = 0 } = query;
+    const filters: Prisma.Sql[] = [];
+    if (query.includeInactive !== "true") filters.push(Prisma.sql`active = true`);
+    if (query.phone) filters.push(this.customerPhoneFilter(query.phone));
+    if (query.q) {
+      const text = query.q.trim();
+      const search = `%${text}%`;
+      const document = text.replace(/[.\s-]/g, "");
+      const documentSearch = /^\d+$/.test(document) ? `%${document}%` : search;
+      filters.push(Prisma.sql`(
+        name LIKE ${search} OR phone LIKE ${search}
+        OR documentNumber LIKE ${documentSearch} OR taxId LIKE ${documentSearch}
+      )`);
+    }
+    if (query.debtStatus) {
+      filters.push(Prisma.sql`id IN (
+        SELECT p.customerId FROM ReceivablePlan p
+        JOIN ReceivableInstallment i ON i.planId = p.id
+        LEFT JOIN Sale s ON s.id = p.saleId
+        WHERE p.status = 'Activo' AND (p.saleId IS NULL OR s.status = 'Confirmada')
+        AND i.amountCents > (
+          SELECT COALESCE(SUM(a.amountCents), 0) FROM CollectionAllocation a
+          JOIN Collection c ON c.id = a.collectionId
+          WHERE a.installmentId = i.id AND c.reversedAt IS NULL
+        )
+        ${query.debtStatus === "overdue" ? Prisma.sql`AND i.dueDate < ${businessToday()}` : Prisma.empty}
+      )`);
+    }
+    const where = filters.length
+      ? Prisma.sql`WHERE ${Prisma.join(filters, " AND ")}`
+      : Prisma.empty;
+    const [items, total] = await this.prisma.$transaction(async (tx) => {
+      // Paginate matching IDs in SQLite so Prisma never splits the page into multiple IN queries.
+      const ids = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT id FROM Customer ${where} ORDER BY name ASC, id ASC LIMIT ${take} OFFSET ${skip}
+      `);
+      const [count] = await tx.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`
+        SELECT COUNT(*) AS total FROM Customer ${where}
+      `);
+      const page = await tx.customer.findMany({
+        where: { id: { in: ids.map(({ id }) => id) } },
         include: {
           plans: {
             where: {
@@ -154,11 +172,9 @@ export class CollectionsService {
           },
         },
         orderBy: [{ name: "asc" }, { id: "asc" }],
-        take: query.take ?? 100,
-        skip: query.skip ?? 0,
-      }),
-      this.prisma.customer.count({ where }),
-    ]);
+      });
+      return [page, Number(count.total)] as const;
+    });
     return {
       items: items.map(({ plans, sales, ...customer }) => {
         const settlements = sales.flatMap<CardBalanceRow>((sale) => {
@@ -205,7 +221,7 @@ export class CollectionsService {
         };
       }),
       total,
-      hasMore: (query.skip ?? 0) + items.length < total,
+      hasMore: skip + items.length < total,
     };
   }
 
@@ -232,6 +248,7 @@ export class CollectionsService {
           phone: dto.phone?.trim() || null,
           phoneModel: dto.phoneModel?.trim() || null,
           notes: dto.notes?.trim() || null,
+          ...customerDetails(dto),
         },
       });
     });
@@ -256,6 +273,7 @@ export class CollectionsService {
           ...(dto.notes !== undefined
             ? { notes: dto.notes?.trim() || null }
             : {}),
+          ...customerDetails(dto),
           ...(dto.active !== undefined ? { active: dto.active } : {}),
           ...(dto.priceListId !== undefined
             ? { priceListId: dto.priceListId }
