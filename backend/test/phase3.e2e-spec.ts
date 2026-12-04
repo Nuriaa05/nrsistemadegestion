@@ -311,6 +311,37 @@ describe("Phase 3 endpoints", () => {
     await api().delete(`${path}/${parent.id}`).expect(200);
   });
 
+  it("persists optional fiscal and address details on a supplier", async () => {
+    const http = request(app.getHttpServer());
+    const details = {
+      tradeName: "Nombre comercial QA",
+      taxCategory: "RESPONSABLE INSCRIPTO",
+      documentType: "CUIT",
+      documentNumber: "01-2345678",
+      taxId: "20123456786",
+      province: "Chaco",
+      locality: "Resistencia",
+      address: "Calle QA 123",
+    };
+    const { body: supplier } = await http
+      .post("/api/suppliers")
+      .send({ name: "Proveedor QA fiscal", phone: "-", ...details })
+      .expect(201);
+    expect(supplier).toMatchObject(details);
+    await http
+      .patch(`/api/suppliers/${supplier.id}`)
+      .send({ address: " ", locality: " Barranqueras " })
+      .expect(200);
+    const { body } = await http
+      .get(`/api/suppliers/${supplier.id}`)
+      .expect(200);
+    expect(body).toMatchObject({
+      ...details,
+      address: null,
+      locality: "Barranqueras",
+    });
+  });
+
   it("updates supplier status", async () => {
     await request(app.getHttpServer())
       .patch("/api/suppliers/s2/status")

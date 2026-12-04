@@ -5,6 +5,7 @@ import type {
   InventoryValuation,
 } from "@/lib/supplier-credit";
 import type { PaymentTerms, SaleFinance } from "@/lib/collections";
+import type { SupplierDetails } from "@/lib/supplier-details";
 export type Category = string;
 
 export type PaymentMethodName = string;
@@ -82,7 +83,7 @@ export interface Combo {
 
 export type SaleCatalogItem = Product | Combo;
 
-export interface Supplier {
+export interface Supplier extends SupplierDetails {
   id: string;
   name: string;
   phone: string;
@@ -90,6 +91,8 @@ export interface Supplier {
   lastPurchase: string;
   active: boolean;
   notes?: string;
+  duxId?: string;
+  createdAt?: string;
 }
 
 export type DeliveryStatus = "Pendiente" | "Entregado";

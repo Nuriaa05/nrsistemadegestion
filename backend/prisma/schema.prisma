@@ -15,6 +15,15 @@ model Supplier {
   lastPurchase DateTime?
   active       Boolean    @default(true)
   notes        String?
+  duxId        String?    @unique
+  tradeName    String?
+  taxCategory  String?
+  documentType String?
+  documentNumber String?
+  taxId        String?
+  province     String?
+  locality     String?
+  address      String?
   products     Product[]
   purchases    Purchase[]
   payables     SupplierPayable[]

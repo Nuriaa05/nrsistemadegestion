@@ -1,0 +1,10 @@
+ALTER TABLE "Supplier" ADD COLUMN "duxId" TEXT;
+ALTER TABLE "Supplier" ADD COLUMN "tradeName" TEXT;
+ALTER TABLE "Supplier" ADD COLUMN "taxCategory" TEXT;
+ALTER TABLE "Supplier" ADD COLUMN "documentType" TEXT;
+ALTER TABLE "Supplier" ADD COLUMN "documentNumber" TEXT;
+ALTER TABLE "Supplier" ADD COLUMN "taxId" TEXT;
+ALTER TABLE "Supplier" ADD COLUMN "province" TEXT;
+ALTER TABLE "Supplier" ADD COLUMN "locality" TEXT;
+ALTER TABLE "Supplier" ADD COLUMN "address" TEXT;
+CREATE UNIQUE INDEX "Supplier_duxId_key" ON "Supplier"("duxId");

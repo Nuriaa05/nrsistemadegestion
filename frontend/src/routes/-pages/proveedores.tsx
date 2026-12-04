@@ -17,6 +17,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { type Supplier } from "@/lib/contracts";
+import {
+  supplierDetailFields,
+  type SupplierDetails,
+} from "@/lib/supplier-details";
+import { formatDateAR } from "@/lib/formatters";
 import { suppliersRepository } from "@/lib/repositories";
 import {
   canShowLess,
@@ -109,7 +114,7 @@ export function ProveedoresPage() {
     () =>
       (suppliersQuery.data ?? []).filter((supplier) => {
         const matchesText =
-          `${supplier.name} ${supplier.phone} ${supplier.email ?? ""}`
+          `${supplier.name} ${supplier.tradeName ?? ""} ${supplier.taxId ?? ""} ${supplier.phone} ${supplier.email ?? ""}`
             .toLocaleLowerCase("es-AR")
             .includes(search.trim().toLocaleLowerCase("es-AR"));
         const balance = balances.get(supplier.id);
@@ -197,7 +202,7 @@ export function ProveedoresPage() {
           <Input
             className="max-w-sm"
             aria-label="Buscar proveedor"
-            placeholder="Buscar proveedor o contacto"
+            placeholder="Buscar proveedor, CUIT o contacto"
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
@@ -318,6 +323,7 @@ function SupplierDialog({
   const [email, setEmail] = useState("");
   const [lastPurchase, setLastPurchase] = useState("");
   const [notes, setNotes] = useState("");
+  const [details, setDetails] = useState<SupplierDetails>({});
 
   useEffect(() => {
     if (editing?.mode === "edit") {
@@ -330,12 +336,21 @@ function SupplierDialog({
           : editing.supplier.lastPurchase,
       );
       setNotes(editing.supplier.notes ?? "");
+      setDetails(
+        Object.fromEntries(
+          supplierDetailFields.map(({ key }) => [
+            key,
+            editing.supplier[key] ?? "",
+          ]),
+        ),
+      );
     } else if (editing?.mode === "create") {
       setName("");
       setPhone("");
       setEmail("");
       setLastPurchase("");
       setNotes("");
+      setDetails({});
     }
   }, [editing]);
 
@@ -347,6 +362,7 @@ function SupplierDialog({
     if (editing.mode === "edit") {
       void onSave({
         ...editing.supplier,
+        ...details,
         name: name.trim(),
         phone: phone.trim(),
         email: email.trim(),
@@ -356,6 +372,7 @@ function SupplierDialog({
     } else {
       void onSave({
         id: "",
+        ...details,
         name: name.trim(),
         phone: phone.trim(),
         email: email.trim(),
@@ -373,7 +390,7 @@ function SupplierDialog({
         if (!o) onCancel();
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {isEdit ? "Editar proveedor" : "Nuevo proveedor"}
@@ -431,6 +448,41 @@ function SupplierDialog({
               placeholder="Días de entrega, condiciones de pago…"
             />
           </div>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">
+              Datos fiscales y domicilio
+            </legend>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {supplierDetailFields.map(({ key, label, maxLength }) => (
+                <div className="space-y-1.5" key={key}>
+                  <Label
+                    className="text-xs text-muted-foreground"
+                    htmlFor={`supplier-${key}`}
+                  >
+                    {label}
+                  </Label>
+                  <Input
+                    id={`supplier-${key}`}
+                    maxLength={maxLength}
+                    value={details[key] ?? ""}
+                    onChange={(event) =>
+                      setDetails((previous) => ({
+                        ...previous,
+                        [key]: event.target.value,
+                      }))
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          </fieldset>
+          {isEdit && editing.supplier.duxId && (
+            <p className="text-xs text-muted-foreground">
+              ID DUX {editing.supplier.duxId}
+              {editing.supplier.createdAt &&
+                ` · Fecha de alta ${formatDateAR(`${editing.supplier.createdAt}T12:00:00`)}`}
+            </p>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>

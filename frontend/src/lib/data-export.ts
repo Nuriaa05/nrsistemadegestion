@@ -1,4 +1,5 @@
 import type { CsvCell } from "@/lib/csv";
+import { supplierDetailFields } from "@/lib/supplier-details";
 import { formatDateTimeAR } from "@/lib/formatters";
 import {
   additionalDataExportOptions,
@@ -587,6 +588,9 @@ export async function loadDataExport(
           "Deuda vencida ARS",
           "Próximo vencimiento pendiente",
           "Reintegros a favor ARS",
+          ...supplierDetailFields.map(({ label }) => label),
+          "ID DUX",
+          "Fecha de alta",
         ],
         ...suppliers.map((supplier) => {
           const debts = payables.filter(
@@ -613,6 +617,9 @@ export async function loadDataExport(
                 .sort()[0] ?? "",
             ),
             debts.reduce((sum, row) => sum + row.refundPendingCents, 0) / 100,
+            ...supplierDetailFields.map(({ key }) => supplier[key]),
+            supplier.duxId,
+            calendarDate(supplier.createdAt ?? ""),
           ];
         }),
       ];

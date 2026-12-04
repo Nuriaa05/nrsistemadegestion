@@ -5,10 +5,53 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
   ValidateIf,
 } from "class-validator";
 
-export class CreateSupplierDto {
+export class SupplierDetailsDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  tradeName?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  taxCategory?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  documentType?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  documentNumber?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  taxId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  province?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  locality?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(240)
+  address?: string | null;
+}
+
+export class CreateSupplierDto extends SupplierDetailsDto {
   @IsString()
   @IsNotEmpty()
   name!: string;
@@ -35,7 +78,7 @@ export class CreateSupplierDto {
   notes?: string;
 }
 
-export class UpdateSupplierDto {
+export class UpdateSupplierDto extends SupplierDetailsDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()

@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { Supplier } from "@prisma/client";
 
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   CreateSupplierDto,
+  SupplierDetailsDto,
   UpdateSupplierDto,
   UpdateSupplierStatusDto,
 } from "./dto/supplier.dto";
@@ -19,11 +24,28 @@ export type FindSuppliersOptions = {
   activeOnly?: boolean;
 };
 
+function supplierDetails(dto: SupplierDetailsDto) {
+  const optional = (value?: string | null) =>
+    value === undefined ? undefined : value?.trim() || null;
+  return {
+    tradeName: optional(dto.tradeName),
+    taxCategory: optional(dto.taxCategory),
+    documentType: optional(dto.documentType),
+    documentNumber: optional(dto.documentNumber),
+    taxId: optional(dto.taxId),
+    province: optional(dto.province),
+    locality: optional(dto.locality),
+    address: optional(dto.address),
+  };
+}
+
 @Injectable()
 export class SuppliersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(options: FindSuppliersOptions = {}): Promise<SupplierResponse[]> {
+  async findAll(
+    options: FindSuppliersOptions = {},
+  ): Promise<SupplierResponse[]> {
     const suppliers = await this.prisma.supplier.findMany({
       where: options.activeOnly ? { active: true } : undefined,
       orderBy: { name: "asc" },
@@ -52,6 +74,7 @@ export class SuppliersService {
         lastPurchase: this.toDate(dto.lastPurchase),
         active: dto.active ?? true,
         notes: dto.notes ?? null,
+        ...supplierDetails(dto),
       },
     });
 
@@ -74,6 +97,7 @@ export class SuppliersService {
           dto.lastPurchase === null ? null : this.toDate(dto.lastPurchase),
         active: dto.active,
         notes: dto.notes,
+        ...supplierDetails(dto),
       },
     });
 

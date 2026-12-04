@@ -43,6 +43,12 @@ export function SupplierTable({
             <th className="app-table-heading text-left font-medium">
               Proveedor
             </th>
+            <th className="app-table-heading text-left font-medium">
+              CUIT/CUIL
+            </th>
+            <th className="app-table-heading text-left font-medium">
+              Localidad
+            </th>
             <th className="app-table-heading text-center font-medium">
               Última compra
             </th>
@@ -77,10 +83,24 @@ export function SupplierTable({
                       </span>
                     ) : null}
                   </div>
+                  {supplier.tradeName &&
+                    supplier.tradeName !== supplier.name && (
+                      <p className="text-xs text-muted-foreground">
+                        {supplier.tradeName}
+                      </p>
+                    )}
                   <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground">
                     {supplier.phone || "Sin teléfono"} ·{" "}
                     {supplier.email || "Sin email"}
                   </p>
+                </td>
+                <td className="whitespace-nowrap px-5 py-3 tabular-nums">
+                  {supplier.taxId || "—"}
+                </td>
+                <td className="px-5 py-3">
+                  {[supplier.locality, supplier.province]
+                    .filter(Boolean)
+                    .join(" · ") || "—"}
                 </td>
                 <td className="whitespace-nowrap px-5 py-3 text-center text-muted-foreground">
                   {supplier.lastPurchase && supplier.lastPurchase !== "-"
@@ -170,7 +190,7 @@ export function SupplierTable({
           {!items.length ? (
             <tr>
               <td
-                colSpan={6}
+                colSpan={8}
                 className="px-5 py-8 text-center text-muted-foreground"
               >
                 No hay proveedores que coincidan con los filtros.

@@ -7,6 +7,10 @@ import type {
 import { formatDateInputAR } from "@/lib/formatters";
 import type { PriceList } from "@/lib/price-lists";
 import {
+  supplierDetailFields,
+  type SupplierDetails,
+} from "@/lib/supplier-details";
+import {
   DemoError,
   demoFind,
   demoInteger,
@@ -17,7 +21,7 @@ import {
   type DemoRequest,
 } from "./demo-contracts";
 
-type DemoSupplier = {
+type DemoSupplier = SupplierDetails & {
   id: string;
   name: string;
   phone: string;
@@ -825,6 +829,14 @@ export function demoCatalogRequest(
         ? demoFind(catalog.suppliers, id, "Proveedor no encontrado.")
         : undefined;
       const supplier: DemoSupplier = {
+        ...Object.fromEntries(
+          supplierDetailFields.map(({ key }) => [
+            key,
+            body[key] === undefined
+              ? existing?.[key]
+              : demoText(body[key]) || null,
+          ]),
+        ),
         id: existing?.id ?? crypto.randomUUID(),
         name: demoText(body.name) || existing?.name || "",
         phone:

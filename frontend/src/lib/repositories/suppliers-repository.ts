@@ -1,7 +1,11 @@
 import { apiClient, ApiError } from "@/lib/api-client";
 import type { Supplier } from "@/lib/contracts";
+import {
+  supplierDetailFields,
+  type SupplierDetails,
+} from "@/lib/supplier-details";
 
-type ApiSupplier = {
+type ApiSupplier = SupplierDetails & {
   id: string;
   name: string;
   phone: string;
@@ -9,6 +13,8 @@ type ApiSupplier = {
   lastPurchase: string | null;
   active: boolean;
   notes: string | null;
+  duxId?: string | null;
+  createdAt?: string;
 };
 
 type SupplierSaveInput = Omit<Supplier, "id" | "lastPurchase"> & {
@@ -27,6 +33,13 @@ function toSupplier(supplier: ApiSupplier): Supplier {
     lastPurchase: supplier.lastPurchase ?? EMPTY_LAST_PURCHASE,
     active: supplier.active,
     notes: supplier.notes ?? undefined,
+    ...(supplier.duxId && { duxId: supplier.duxId }),
+    ...(supplier.createdAt && { createdAt: supplier.createdAt.slice(0, 10) }),
+    ...Object.fromEntries(
+      supplierDetailFields
+        .filter(({ key }) => supplier[key] != null)
+        .map(({ key }) => [key, supplier[key]]),
+    ),
   };
 }
 
@@ -43,6 +56,11 @@ function toSupplierPayload(supplier: SupplierSaveInput) {
           : undefined,
     active: supplier.active,
     notes: supplier.notes ?? null,
+    ...Object.fromEntries(
+      supplierDetailFields
+        .filter(({ key }) => supplier[key] !== undefined)
+        .map(({ key }) => [key, supplier[key]?.trim() || null]),
+    ),
   };
 }
 
