@@ -78,7 +78,7 @@ async function main() {
   const settings = await request("/api/settings");
   const categories = settings.categories.filter((category) => category.active);
   const payments = settings.paymentMethods.filter((payment) => payment.enabled);
-  assert(categories.length > 0, "Debe existir una categoría activa.");
+  assert(categories.length > 0, "Debe existir un rubro activo.");
   assert(payments.length > 0, "Debe existir un medio de pago activo.");
 
   const backup = await request("/api/backups", "POST", {});

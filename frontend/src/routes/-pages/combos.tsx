@@ -88,7 +88,11 @@ export function CombosPage() {
     [productsQuery.data],
   );
   const activeProducts = useMemo(
-    () => products.filter((product) => !product.archived),
+    () =>
+      products.filter(
+        (product) =>
+          !product.archived && !product.filmPackId && !product.isFilmPack,
+      ),
     [products],
   );
   const combos = useMemo(() => combosQuery.data ?? [], [combosQuery.data]);
@@ -383,7 +387,7 @@ export function CombosPage() {
                 }
               />
             </Field>
-            <Field label="Código de barras opcional">
+            <Field label="Código opcional">
               <Input
                 value={form.barcode}
                 onChange={(event) =>

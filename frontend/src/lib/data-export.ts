@@ -51,7 +51,7 @@ export const dataExportOptions: Array<{
     label: "Productos",
     filename: "productos",
     description:
-      "Catálogo completo, incluidos archivados, con categoría, proveedor y precios.",
+      "Catálogo completo, incluidos archivados, con rubro, proveedor y precios.",
   },
   {
     id: "stock",
@@ -120,9 +120,9 @@ export const dataExportOptions: Array<{
   },
   {
     id: "categories",
-    label: "Categorías",
-    filename: "categorias",
-    description: "Listado de categorías registradas.",
+    label: "Rubros",
+    filename: "rubros",
+    description: "Listado de rubros registrados.",
   },
   {
     id: "payment-methods",
@@ -178,9 +178,9 @@ export function buildProductExportRows(
     return [
       [
         "ID producto",
-        "Código de barras",
+        "Código",
         "Producto",
-        "Categoría",
+        "Rubro",
         "Proveedor",
         "Stock físico",
         "Stock reservado",
@@ -223,10 +223,10 @@ export function buildProductExportRows(
   return [
     [
       "ID producto",
-      "Código de barras",
+      "Código",
       "Producto",
-      "ID categoría",
-      "Categoría",
+      "ID rubro",
+      "Rubro",
       "ID proveedor",
       "Proveedor",
       "Costo ARS",
@@ -235,8 +235,13 @@ export function buildProductExportRows(
       "Stock físico",
       "Stock mínimo",
       "Archivado",
-      "ID subcategoría",
-      "Subcategoría",
+      "ID subrubro",
+      "Subrubro",
+      "Descripción",
+      "Tipo en Excel",
+      "Stockeable en Excel",
+      "Acepta stock negativo en Excel",
+      "Habilitado para vender",
     ],
     ...products.map((product) => [
       product.id,
@@ -254,6 +259,11 @@ export function buildProductExportRows(
       product.archived ?? false,
       product.subcategoryId,
       product.subcategory,
+      product.description,
+      product.duxProductType,
+      product.duxStockable,
+      product.duxAllowsNegativeStock,
+      product.saleEnabled ?? true,
     ]),
   ];
 }
@@ -438,7 +448,7 @@ export async function loadDataExport(
       return [
         [
           "ID combo",
-          "Código de barras",
+          "Código",
           "Combo",
           "Valor de productos ARS",
           "Precio de venta ARS",
@@ -465,7 +475,7 @@ export async function loadDataExport(
           "Archivado",
           "ID producto",
           "Producto",
-          "Código de barras",
+          "Código",
           "Cantidad por combo",
         ],
         ...combos.flatMap((combo) =>
@@ -692,7 +702,7 @@ export async function loadDataExport(
     case "categories": {
       const categories = await settingsRepository.findCategories();
       return [
-        ["ID categoría", "Categoría"],
+        ["ID rubro", "Rubro"],
         ...categories.map((category) => [category.id, category.name]),
       ];
     }

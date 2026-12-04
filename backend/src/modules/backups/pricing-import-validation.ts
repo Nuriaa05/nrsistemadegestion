@@ -82,6 +82,7 @@ export function validatePricingImport(database: DatabaseSync): void {
     if (byKey.size !== items.length) invalid();
     let units = 0;
     let subtotal = 0;
+    let retailLines = 0;
     for (const line of snapshot.lines) {
       if (
         !record(line) ||
@@ -93,10 +94,18 @@ export function validatePricingImport(database: DatabaseSync): void {
         !Array.isArray(line.components)
       )
         invalid();
+      const retail = line.retailBasePriceAmountCents !== undefined;
+      if (retail) {
+        if (
+          !integer(line.retailBasePriceAmountCents) ||
+          line.appliedPriceAmountCents !== Math.round((line.retailBasePriceAmountCents * 121) / 100)
+        ) invalid();
+        retailLines++;
+      }
       if (line.origin === "Catalog") {
         if (
           line.effectiveMinimumQty !== null ||
-          line.appliedPriceAmountCents !== line.basePriceAmountCents
+          (!retail && line.appliedPriceAmountCents !== line.basePriceAmountCents)
         )
           invalid();
       } else if (line.origin === "List") {
@@ -111,6 +120,7 @@ export function validatePricingImport(database: DatabaseSync): void {
       const item = byKey.get(key);
       if (
         !item ||
+        (line.stockProductId ?? null) !== (item.stockProductId ?? null) ||
         line.qty !== item.qty ||
         line.appliedPriceAmountCents !== item.unitPriceAmountCents ||
         line.qty * line.appliedPriceAmountCents !== item.lineTotalAmountCents
@@ -155,6 +165,8 @@ export function validatePricingImport(database: DatabaseSync): void {
       subtotal += line.qty * line.appliedPriceAmountCents;
     }
     // Historical snapshots are compared with the original sale, never today's list/catalog.
+    const beforeRounding =
+      subtotal - Number(sale.discountAmountCents) + Number(sale.surchargeAmountCents);
     if (
       !integer(units, 1) ||
       !integer(subtotal) ||
@@ -170,8 +182,10 @@ export function validatePricingImport(database: DatabaseSync): void {
           ((subtotal - sale.discountAmountCents) * sale.surchargeBasisPoints) /
             10_000,
         ) ||
-      sale.totalAmountCents !==
-        subtotal - sale.discountAmountCents + sale.surchargeAmountCents
+      (retailLines !== 0 && retailLines !== items.length) ||
+      sale.totalAmountCents !== (retailLines
+        ? Math.round(beforeRounding / 100) * 100
+        : beforeRounding)
     )
       invalid();
   }

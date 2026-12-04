@@ -395,6 +395,7 @@ export class PurchasesService {
         name: true,
         physicalStock: true,
         archived: true,
+        filmPackId: true,
       },
     });
     const productsById = new Map(
@@ -411,6 +412,8 @@ export class PurchasesService {
       if (product.archived) {
         throw new BadRequestException("El producto indicado está archivado.");
       }
+      if (product.filmPackId)
+        throw new BadRequestException("Registrá la compra con el pack físico de la lámina.");
     }
 
     return productsById;

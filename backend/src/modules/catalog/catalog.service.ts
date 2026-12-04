@@ -20,7 +20,7 @@ export class CatalogService {
     const normalized = this.barcodeService.normalize(barcode);
 
     if (!normalized) {
-      throw new NotFoundException("Código de barras no encontrado.");
+      throw new NotFoundException("Código no encontrado.");
     }
 
     const owner = await this.barcodeService.findOwner(normalized);
@@ -39,6 +39,6 @@ export class CatalogService {
       };
     }
 
-    throw new NotFoundException("Código de barras no encontrado.");
+    throw new NotFoundException("Código no encontrado.");
   }
 }

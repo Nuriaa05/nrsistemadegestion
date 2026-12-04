@@ -594,6 +594,7 @@ export class ReportsService {
       include: {
         sale: { select: { deliveryStatus: true } },
         components: true,
+        stockProduct: { select: { name: true } },
       },
     });
     const byProduct = new Map<
@@ -649,10 +650,11 @@ export class ReportsService {
         continue;
       }
 
-      if (item.productId) {
+      const stockProductId = item.stockProductId ?? item.productId;
+      if (stockProductId) {
         addConsumption(
-          item.productId,
-          item.productName,
+          stockProductId,
+          item.stockProduct?.name ?? item.productName,
           item.qty,
           "direct",
           item.sale.deliveryStatus,

@@ -50,10 +50,11 @@ function originalCost(
 ): number | null {
   const quantities = new Map<string, number>();
   for (const item of sale.items) {
-    if (item.itemType === "Product" && item.productId && item.qty > 0) {
+    const stockProductId = item.stockProductId ?? item.productId;
+    if (item.itemType === "Product" && stockProductId && item.qty > 0) {
       quantities.set(
-        item.productId,
-        (quantities.get(item.productId) ?? 0) + item.qty,
+        stockProductId,
+        (quantities.get(stockProductId) ?? 0) + item.qty,
       );
     } else if (item.itemType === "Combo" && item.components.length > 0) {
       for (const component of item.components) {

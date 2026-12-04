@@ -1,5 +1,5 @@
 import { ApiError } from "@/lib/api-client";
-import type { SaleCatalogItem, SaleCutModel } from "@/lib/contracts";
+import type { Product, SaleCatalogItem, SaleCutModel } from "@/lib/contracts";
 
 export type Line = {
   product: SaleCatalogItem;
@@ -9,8 +9,11 @@ export type Line = {
 };
 
 export function getLineCutModels(line: Line): SaleCutModel[] {
-  if (line.product.itemType !== "Product" || !line.product.requiresCutModel)
-    return [];
+  const { product, qty } = line;
+  if (product.itemType !== "Product") return [];
+  if (product.filmPackId && product.compatiblePhoneModel)
+    return [{ model: product.compatiblePhoneModel, qty }];
+  if (!product.requiresCutModel) return [];
   if (!line.cutModels?.length) return [{ model: "", qty: line.qty }];
   if (line.cutModels.length === 1)
     return [{ ...line.cutModels[0], qty: line.qty }];
@@ -47,7 +50,11 @@ export function filterSaleCatalogItems(
   return items.filter(
     (item) =>
       item.name.toLocaleLowerCase("es-AR").includes(normalizedQuery) ||
-      item.barcode.toLocaleLowerCase("es-AR").includes(normalizedQuery),
+      item.barcode.toLocaleLowerCase("es-AR").includes(normalizedQuery) ||
+      (item.itemType === "Product" &&
+        item.compatiblePhoneModel
+          ?.toLocaleLowerCase("es-AR")
+          .includes(normalizedQuery)),
   );
 }
 
@@ -107,47 +114,54 @@ export type NegativeStockWarning = {
 
 export function getNegativeStockWarnings(
   lines: Line[],
+  stockByProductId?: ReadonlyMap<string, Product>,
 ): NegativeStockWarning[] {
-  return lines.flatMap((line) => {
+  const requests = new Map<string, NegativeStockWarning>();
+  const requestStock = (
+    productId: string,
+    productName: string,
+    requestedQty: number,
+    fallbackStock: number,
+  ) => {
+    const stockProduct = stockByProductId?.get(productId);
+    const availableStock =
+      stockProduct?.availableStock ?? stockProduct?.stock ?? fallbackStock;
+    const totalQty =
+      (requests.get(productId)?.requestedQty ?? 0) + requestedQty;
+    requests.set(productId, {
+      productId,
+      productName,
+      requestedQty: totalQty,
+      availableStock,
+      resultingStock: availableStock - totalQty,
+    });
+  };
+
+  for (const line of lines) {
     if (line.product.itemType === "Combo") {
-      return line.product.items.flatMap((component) => {
-        const requestedQty = component.qty * line.qty;
-        const availableStock = component.availableStock ?? component.stock ?? 0;
-        const resultingStock = availableStock - requestedQty;
-
-        if (resultingStock >= 0) {
-          return [];
-        }
-
-        return [
-          {
-            productId: component.productId,
-            productName: component.productName,
-            requestedQty,
-            availableStock,
-            resultingStock,
-          },
-        ];
-      });
+      for (const component of line.product.items) {
+        requestStock(
+          component.productId,
+          component.productName,
+          component.qty * line.qty,
+          component.availableStock ?? component.stock ?? 0,
+        );
+      }
+      continue;
     }
 
-    const availableStock = line.product.availableStock ?? line.product.stock;
-    const resultingStock = availableStock - line.qty;
+    const { product, qty } = line;
+    requestStock(
+      product.filmPackId ?? product.id,
+      product.filmPack?.name ?? product.name,
+      qty,
+      product.availableStock ?? product.stock,
+    );
+  }
 
-    if (resultingStock >= 0) {
-      return [];
-    }
-
-    return [
-      {
-        productId: line.product.id,
-        productName: line.product.name,
-        requestedQty: line.qty,
-        availableStock,
-        resultingStock,
-      },
-    ];
-  });
+  return [...requests.values()].filter(
+    ({ resultingStock }) => resultingStock < 0,
+  );
 }
 
 export function addOrIncrementLine(

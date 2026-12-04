@@ -59,7 +59,7 @@ async function loadTestCatalog(origin = "http://127.0.0.1:3003") {
     const name = `[PRUEBA] ${category.name}`;
     const existingCategory = categoriesByName.get(name);
     if (existingCategory && !existingCategory.active)
-      throw new Error(`La categoría ${name} está desactivada.`);
+      throw new Error(`El rubro ${name} está desactivado.`);
     const products = Array.from(
       { length: productsPerCategory },
       (_, productIndex) => {

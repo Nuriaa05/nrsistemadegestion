@@ -10,15 +10,16 @@ const MAX_XML_BYTES = 8 * 1024 * 1024;
 export const MAX_PRODUCT_NUMBER = 2_147_483_647;
 export const productHeaders = [
   "Nombre",
-  "Código de barras",
-  "Categoría",
-  "Subcategoría",
+  "Código",
+  "Rubro",
+  "Subrubro",
   "Proveedor",
   "Precio de costo",
   "Precio de venta",
   "Stock inicial",
   "Stock mínimo",
   "Requiere modelo de celular",
+  "Descripción",
 ] as const;
 
 export type ProductWorkbookRow = { row: number; cells: (CellValue | null)[] };
@@ -72,8 +73,14 @@ export async function readProductWorkbook(
   const [header, ...data] = sheet;
   if (
     productHeaders.some(
-      (column, index) =>
-        catalogKey(workbookText(header?.[index])) !== catalogKey(column),
+      (column, index) => {
+        const actual = catalogKey(workbookText(header?.[index]));
+        if (index === 1 && actual === "código de barras") return false;
+        if (index === 2 && actual === "categoría") return false;
+        if (index === 3 && actual === "subcategoría") return false;
+        if (index === 10 && !actual) return false;
+        return actual !== catalogKey(column);
+      },
     ) ||
     header
       ?.slice(productHeaders.length)

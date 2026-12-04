@@ -288,7 +288,13 @@ export class SalesOrdersService {
     const [customer, products, reserved, pricing] = await Promise.all([
       tx.customer.findUnique({ where: { id: dto.customerId } }),
       tx.product.findMany({
-        where: { id: { in: ids }, archived: false, saleEnabled: true },
+        where: {
+          id: { in: ids },
+          archived: false,
+          saleEnabled: true,
+          filmPackId: null,
+          isFilmPack: false,
+        },
         select: { id: true, name: true, barcode: true, physicalStock: true, requiresCutModel: true },
       }),
       this.stock.getReservedStockByProductIds(ids, tx),

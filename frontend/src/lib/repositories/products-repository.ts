@@ -6,6 +6,10 @@ export type ApiProduct = {
   id: string;
   barcode: string | null;
   name: string;
+  description?: string | null;
+  duxProductType?: string | null;
+  duxStockable?: boolean | null;
+  duxAllowsNegativeStock?: boolean | null;
   category: { id: string; name: string };
   subcategory?: { id: string; name: string } | null;
   supplier: { id: string; name: string } | null;
@@ -15,7 +19,13 @@ export type ApiProduct = {
   physicalStock: number;
   minStock: number;
   requiresCutModel?: boolean;
-  compatiblePhoneModel?: string | null;
+  saleEnabled?: boolean;
+  configuredSaleEnabled?: boolean;
+  compatiblePhoneModel?: Product["compatiblePhoneModel"];
+  isFilmPack?: Product["isFilmPack"];
+  filmPackId?: Product["filmPackId"];
+  filmPack?: Product["filmPack"];
+  filmPriceOverrideAmountCents?: Product["filmPriceOverrideAmountCents"];
   archived: boolean;
 };
 
@@ -45,6 +55,10 @@ export function toProduct(product: ApiProduct): Product {
     id: product.id,
     barcode: product.barcode ?? "",
     name: product.name,
+    description: product.description,
+    duxProductType: product.duxProductType,
+    duxStockable: product.duxStockable,
+    duxAllowsNegativeStock: product.duxAllowsNegativeStock,
     categoryId: product.category.id,
     category: product.category.name as Category,
     ...(product.subcategory && {
@@ -58,6 +72,13 @@ export function toProduct(product: ApiProduct): Product {
     stock: product.physicalStock,
     minStock: product.minStock,
     requiresCutModel: product.requiresCutModel,
+    saleEnabled: product.saleEnabled,
+    configuredSaleEnabled: product.configuredSaleEnabled,
+    compatiblePhoneModel: product.compatiblePhoneModel,
+    isFilmPack: product.isFilmPack,
+    filmPackId: product.filmPackId,
+    filmPack: product.filmPack,
+    filmPriceOverrideAmountCents: product.filmPriceOverrideAmountCents,
     archived: product.archived,
   };
 }
@@ -66,6 +87,7 @@ function toProductPayload(product: ProductSaveInput) {
   return {
     barcode: product.barcode.trim() || null,
     name: product.name,
+    description: product.description,
     categoryId: product.categoryId ?? product.category,
     subcategoryId: product.subcategoryId,
     supplierId: product.supplierId || null,
@@ -79,9 +101,16 @@ function toProductPayload(product: ProductSaveInput) {
 }
 
 function toProductUpdatePayload(product: ProductSaveInput) {
-  const { physicalStock, ...payload } = toProductPayload(product);
+  const { physicalStock, priceAmountCents, ...payload } =
+    toProductPayload(product);
   void physicalStock;
-  return payload;
+  return {
+    ...payload,
+    saleEnabled: product.saleEnabled,
+    ...(product.filmPackId
+      ? { filmPriceOverrideAmountCents: product.filmPriceOverrideAmountCents }
+      : { priceAmountCents }),
+  };
 }
 
 export const productsRepository = {

@@ -403,7 +403,7 @@ export function ConfigPage() {
   const deleteCategory = async (category: Cat) => {
     if (!canDeleteCategory(category, products)) {
       toast.error(
-        "No se puede eliminar la categoría porque tiene productos asociados.",
+        "No se puede eliminar el rubro porque tiene productos asociados.",
       );
       return;
     }
@@ -411,10 +411,10 @@ export function ConfigPage() {
     try {
       await deleteCategoryMutation.mutateAsync(category.id);
       setCats((arr) => arr.filter((item) => item.id !== category.id));
-      toast.success("Categoría eliminada.");
+      toast.success("Rubro eliminado.");
     } catch (error) {
       toast.error(
-        getMutationErrorMessage(error, "No se pudo eliminar la categoría."),
+        getMutationErrorMessage(error, "No se pudo eliminar el rubro."),
       );
     }
   };
@@ -1132,15 +1132,15 @@ export function ConfigPage() {
             hidden={activeSection !== "catalog"}
           >
             <SettingsCard
-              title="Categorías"
+              title="Rubros"
               description="Clasifican los productos del catálogo."
             >
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   value={newCat}
                   onChange={(e) => setNewCat(e.target.value)}
-                  placeholder="Nombre de la categoría"
-                  aria-label="Nombre de la categoría"
+                  placeholder="Nombre del rubro"
+                  aria-label="Nombre del rubro"
                   onKeyDown={(e) => {
                     if (
                       e.key === "Enter" &&
@@ -1201,12 +1201,12 @@ export function ConfigPage() {
                           }
                           title={
                             hasSubcategories
-                              ? "No se puede eliminar: tiene subcategorías"
+                              ? "No se puede eliminar: tiene subrubros"
                               : verifying
                                 ? "Verificando productos asociados"
                                 : blocked
                                   ? "No se puede eliminar: tiene productos asociados"
-                                  : "Eliminar categoría"
+                                  : "Eliminar rubro"
                           }
                           onClick={() => void deleteCategory(c)}
                           className="text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -1220,17 +1220,17 @@ export function ConfigPage() {
                 })}
                 {cats.length === 0 && (
                   <li className="py-3 text-sm text-muted-foreground">
-                    Todavía no hay categorías. Agregá una para organizar el
+                    Todavía no hay rubros. Agregá uno para organizar el
                     catálogo.
                   </li>
                 )}
               </ul>
               <p className="text-xs text-muted-foreground">
-                Solo se pueden borrar categorías sin productos ni subcategorías
-                asociadas.
+                Solo se pueden borrar rubros sin productos ni subrubros
+                asociados.
               </p>
             </SettingsCard>
-            <SettingsCard title="Subcategorías">
+            <SettingsCard title="Subrubros">
               <ProductSubcategoriesSettings
                 categories={cats}
                 products={products}

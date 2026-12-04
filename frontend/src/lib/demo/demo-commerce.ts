@@ -241,8 +241,11 @@ function previewPricing(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([id, qty]) => {
       const product = getProduct(catalog, id);
-      if (product.archived)
-        throw new DemoError(400, "El producto indicado está archivado.");
+      if (product.archived || product.saleEnabled === false)
+        throw new DemoError(
+          400,
+          "El producto indicado está deshabilitado para vender.",
+        );
       return priceLine(product, qty);
     });
   const context = {
@@ -256,7 +259,10 @@ function previewPricing(
     ? body.catalogItems.flatMap((value) => {
         const item = record(value);
         const product = catalog.products.find(
-          (entry) => !entry.archived && entry.id === item.itemId,
+          (entry) =>
+            !entry.archived &&
+            entry.saleEnabled !== false &&
+            entry.id === item.itemId,
         );
         return product && item.itemType === "Product"
           ? [priceLine(product, 0)]

@@ -38,7 +38,7 @@ const countLabels: Record<keyof DatabaseImportPreview["counts"], string> = {
   inventoryLots: "Ingresos de mercadería por origen",
   priceLists: "Listas de precios",
   priceListPrices: "Precios por escala",
-  categories: "Categorías",
+  categories: "Rubros",
   paymentMethods: "Medios de pago",
   coupons: "Cupones",
   saleItems: "Detalle de ventas",

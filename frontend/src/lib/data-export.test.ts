@@ -18,7 +18,7 @@ describe("settings data exports", () => {
       id: `product-${index}`,
       barcode: `00${index}`,
       name: `Producto ${index}`,
-      category: { id: "category-1", name: "Categoría" },
+      category: { id: "category-1", name: "Rubro" },
       subcategory:
         index === 11 ? { id: "subcategory-1", name: "Accesorios" } : null,
       supplier: { id: "supplier-1", name: "Proveedor" },
@@ -54,9 +54,9 @@ describe("settings data exports", () => {
     const cell = (column: string) => rows[12][rows[0].indexOf(column)];
     expect(rows).toHaveLength(13);
     expect(cell("Archivado")).toBe(true);
-    expect(cell("ID subcategoría")).toBe("subcategory-1");
-    expect(cell("Subcategoría")).toBe("Accesorios");
-    expect(rows[1][rows[0].indexOf("Subcategoría")]).toBeUndefined();
+    expect(cell("ID subrubro")).toBe("subcategory-1");
+    expect(cell("Subrubro")).toBe("Accesorios");
+    expect(rows[1][rows[0].indexOf("Subrubro")]).toBeUndefined();
     expect(rows[0]).not.toContain("Venta habilitada");
     expect(cell("Proveedor")).toBe("Proveedor");
     expect(cell("Costo ARS")).toBe(1200.25);
@@ -81,7 +81,7 @@ describe("settings data exports", () => {
                   productId: "product-1",
                   productName: "Producto",
                   barcode: null,
-                  category: { id: "category-1", name: "Categoría" },
+                  category: { id: "category-1", name: "Rubro" },
                   supplier: null,
                   costAmountCents: 100,
                   priceAmountCents: 200,

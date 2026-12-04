@@ -44,6 +44,10 @@ export interface Product extends Partial<InventoryValuation> {
   id: string;
   barcode: string;
   name: string;
+  description?: string | null;
+  duxProductType?: string | null;
+  duxStockable?: boolean | null;
+  duxAllowsNegativeStock?: boolean | null;
   categoryId?: string;
   category: Category;
   subcategoryId?: string | null;
@@ -57,6 +61,13 @@ export interface Product extends Partial<InventoryValuation> {
   availableStock?: number;
   minStock: number;
   requiresCutModel?: boolean;
+  saleEnabled?: boolean;
+  configuredSaleEnabled?: boolean;
+  compatiblePhoneModel?: string | null;
+  isFilmPack?: boolean;
+  filmPackId?: string | null;
+  filmPack?: { id: string; name: string; archived: boolean } | null;
+  filmPriceOverrideAmountCents?: number | null;
   archived?: boolean;
 }
 
@@ -198,6 +209,7 @@ export interface CategorySetting {
 export interface SubcategorySetting {
   id: string;
   name: string;
+  filmBasePriceAmountCents?: number | null;
 }
 
 export interface PaymentMethodSetting {

@@ -108,17 +108,26 @@ export const settingsRepository = {
     await apiClient.delete(`/settings/categories/${id}`);
   },
 
-  async createSubcategory(categoryId: string, name: string) {
+  async createSubcategory(
+    categoryId: string,
+    name: string,
+    filmBasePriceAmountCents?: number | null,
+  ) {
     return apiClient.post<SubcategorySetting>(
       `/settings/categories/${categoryId}/subcategories`,
-      { name },
+      { name, filmBasePriceAmountCents },
     );
   },
 
-  async updateSubcategory(categoryId: string, id: string, name: string) {
+  async updateSubcategory(
+    categoryId: string,
+    id: string,
+    name: string,
+    filmBasePriceAmountCents?: number | null,
+  ) {
     return apiClient.patch<SubcategorySetting>(
       `/settings/categories/${categoryId}/subcategories/${id}`,
-      { name },
+      { name, filmBasePriceAmountCents },
     );
   },
 

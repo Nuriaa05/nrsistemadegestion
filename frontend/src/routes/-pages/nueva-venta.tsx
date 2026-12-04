@@ -151,14 +151,17 @@ export function NuevaVenta() {
       void queryClient.invalidateQueries({ queryKey: ["history"] });
     },
   });
+  const stockByProductId = useMemo(
+    () =>
+      new Map((stockQuery.data ?? []).map((product) => [product.id, product])),
+    [stockQuery.data],
+  );
   const saleProducts = useMemo(() => {
-    const stockByProductId = new Map(
-      (stockQuery.data ?? []).map((product) => [product.id, product]),
-    );
-
     return getSaleableProducts(
       (productsQuery.data ?? []).map((product) => {
-        const stockProduct = stockByProductId.get(product.id);
+        const stockProduct = stockByProductId.get(
+          product.filmPackId ?? product.id,
+        );
 
         return {
           ...product,
@@ -169,16 +172,14 @@ export function NuevaVenta() {
         };
       }),
     );
-  }, [productsQuery.data, stockQuery.data]);
-  const saleCombos = useMemo(() => {
-    const stockByProductId = new Map(
-      (stockQuery.data ?? []).map((product) => [product.id, product]),
-    );
-
-    return (combosQuery.data ?? []).map((combo) =>
-      enrichComboStock(combo, stockByProductId),
-    );
-  }, [combosQuery.data, stockQuery.data]);
+  }, [productsQuery.data, stockByProductId]);
+  const saleCombos = useMemo(
+    () =>
+      (combosQuery.data ?? []).map((combo) =>
+        enrichComboStock(combo, stockByProductId),
+      ),
+    [combosQuery.data, stockByProductId],
+  );
   const saleCatalogItems = useMemo<SaleCatalogItem[]>(
     () => [...saleProducts, ...saleCombos],
     [saleProducts, saleCombos],
@@ -271,8 +272,8 @@ export function NuevaVenta() {
   const paymentLabel =
     confirmedSale?.payment ?? selectedPaymentMethod?.name ?? "";
   const negativeStockWarnings = useMemo(
-    () => getNegativeStockWarnings(lines),
-    [lines],
+    () => getNegativeStockWarnings(lines, stockByProductId),
+    [lines, stockByProductId],
   );
   const catalogLines = useMemo(
     () =>
@@ -286,10 +287,17 @@ export function NuevaVenta() {
       })),
     [lines],
   );
+  const searchCandidates = useMemo(() => {
+    const matches = filterSaleCatalogItems(saleCatalogItems, search);
+    const exact = findCatalogItemByBarcode(matches, search.trim())?.item;
+    return exact
+      ? [exact, ...matches.filter((item) => item !== exact).slice(0, 59)]
+      : matches.slice(0, 60);
+  }, [saleCatalogItems, search]);
   const previewInput = {
     customerId: checkoutTerms.customerId,
     items: catalogLines,
-    catalogItems: saleCatalogItems.map((item) => ({
+    catalogItems: searchCandidates.map((item) => ({
       itemType: item.itemType,
       itemId: item.id,
     })),
@@ -498,7 +506,9 @@ export function NuevaVenta() {
     selectedPaymentMethod?.cashHandling === true &&
     cashReceivedInput.trim().length === 0;
   const cutLines = lines.filter(
-    ({ product }) => product.itemType === "Product" && product.requiresCutModel,
+    ({ product }) =>
+      product.itemType === "Product" &&
+      (product.requiresCutModel || product.filmPackId),
   );
   const cutIssue =
     cutLines.length > 0 && delivery === "Pendiente"
@@ -668,24 +678,9 @@ export function NuevaVenta() {
     setCancelReason("");
   };
 
-  const filtered = useMemo(
-    () =>
-      filterSaleCatalogItems(
-        saleCatalogItems.filter(
-          (item) =>
-            previewReady &&
-            Boolean(
-              getResolvedItemPrice(
-                previewQuery.data?.catalogPrices,
-                item.itemType,
-                item.id,
-              ),
-            ),
-        ),
-        search,
-      ),
-    [saleCatalogItems, search, previewReady, previewQuery.data],
-  );
+  const filtered = previewReady
+    ? searchCandidates.filter((item) => effectivePrice(item))
+    : searchCandidates;
 
   useEffect(() => {
     const handleQuantityShortcut = (event: KeyboardEvent) => {
@@ -878,7 +873,10 @@ export function NuevaVenta() {
 
   const addProduct = (p: SaleCatalogItem) => {
     if (locked) return;
-    if (!previewReady || !effectivePrice(p)) {
+    if (
+      p.archived ||
+      (p.itemType === "Product" && (p.isFilmPack || p.saleEnabled === false))
+    ) {
       toast.error("El producto o combo no está disponible para esta venta.");
       return;
     }
@@ -920,8 +918,12 @@ export function NuevaVenta() {
 
     const barcodeMatch = findCatalogItemByBarcode(saleCatalogItems, query);
     if (!barcodeMatch && filtered.length > 0) {
-      if (filtered.length === 1) {
-        addProduct(filtered[0]);
+      const [onlyMatch] = filtered;
+      if (
+        filtered.length === 1 &&
+        (onlyMatch.itemType !== "Product" || !onlyMatch.filmPackId)
+      ) {
+        addProduct(onlyMatch);
         setSearch("");
       }
       return;
@@ -933,15 +935,7 @@ export function NuevaVenta() {
       if (found) {
         addProduct(
           found.itemType === "Combo"
-            ? enrichComboStock(
-                found.item,
-                new Map(
-                  (stockQuery.data ?? []).map((product) => [
-                    product.id,
-                    product,
-                  ]),
-                ),
-              )
+            ? enrichComboStock(found.item, stockByProductId)
             : (saleProducts.find((product) => product.id === found.item.id) ??
                 found.item),
         );
@@ -990,7 +984,10 @@ export function NuevaVenta() {
         paymentMethodId,
         deliveryStatus: delivery,
         items: quoteLines.map((item, index) => {
-          const cuts = getLineCutModels(lines[index]);
+          const line = lines[index];
+          if (line.product.itemType === "Product" && line.product.filmPackId)
+            return item;
+          const cuts = getLineCutModels(line);
           return cuts.length
             ? {
                 ...item,
@@ -1087,45 +1084,57 @@ export function NuevaVenta() {
                     }
                   }}
                   aria-label="Buscar producto o combo por nombre o código"
-                  placeholder="Escaneá un código o buscá por nombre"
+                  aria-describedby="sale-catalog-model-search"
+                  placeholder="Nombre, código o modelo de celular"
                   className="h-14 pl-12 text-base placeholder:text-muted-foreground"
                   autoComplete="off"
                   disabled={locked}
                   autoFocus
                 />
+                <span id="sale-catalog-model-search" className="sr-only">
+                  También podés buscar láminas por modelo de celular.
+                </span>
                 {!locked && filtered.length > 0 && (
                   <div className="absolute z-10 top-full left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-card border border-border rounded-md shadow-sm">
-                    {filtered.map((p) => (
-                      <button
-                        key={getCartItemKey(p)}
-                        type="button"
-                        onClick={() => {
-                          addProduct(p);
-                          setSearch("");
-                        }}
-                        className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center justify-between"
-                      >
-                        <span className="flex items-center gap-2">
-                          <span>{p.name}</span>
-                          {p.itemType === "Combo" && (
-                            <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
-                              Combo
-                            </span>
-                          )}
-                        </span>
-                        <span className="text-muted-foreground tabular-nums">
-                          {formatARS(effectivePrice(p)?.price ?? p.price)}
-                          {effectivePrice(p) &&
-                          effectivePrice(p)!.price !==
-                            effectivePrice(p)!.habitualPrice ? (
-                            <span className="ml-2 text-xs text-muted-foreground">
-                              Habitual{" "}
-                              {formatARS(effectivePrice(p)!.habitualPrice)}
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
-                    ))}
+                    {filtered.map((p) => {
+                      const film =
+                        p.itemType === "Product" && p.filmPackId ? p : null;
+                      const price = effectivePrice(p);
+                      return (
+                        <button
+                          key={getCartItemKey(p)}
+                          type="button"
+                          onClick={() => {
+                            addProduct(p);
+                            setSearch("");
+                          }}
+                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-muted"
+                        >
+                          <span className="min-w-0">
+                            <span>{film?.compatiblePhoneModel ?? p.name}</span>
+                            {film ? (
+                              <span className="block text-xs text-muted-foreground">
+                                {[film.subcategory, film.filmPack?.name]
+                                  .filter(Boolean)
+                                  .join(" · ") || film.name}
+                              </span>
+                            ) : p.itemType === "Combo" ? (
+                              <span className="ml-2 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
+                                Combo
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="shrink-0 text-right text-muted-foreground tabular-nums">
+                            {formatARS(price?.price ?? p.price)}
+                            {price && price.price !== price.habitualPrice ? (
+                              <span className="ml-2 text-xs text-muted-foreground">
+                                Habitual {formatARS(price.habitualPrice)}
+                              </span>
+                            ) : null}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1180,7 +1189,8 @@ export function NuevaVenta() {
                         colSpan={5}
                         className="px-5 py-10 text-center text-muted-foreground text-sm"
                       >
-                        Escaneá un código o buscá por nombre para comenzar.
+                        Escaneá un código o buscá por nombre o modelo de
+                        celular.
                       </td>
                     </tr>
                   )}
@@ -1223,7 +1233,7 @@ export function NuevaVenta() {
                             </div>
                           )}
                           {l.cutModels.length > 0 &&
-                            (locked ? (
+                            (locked || (!isCombo && product.filmPackId) ? (
                               <div className="mt-1 text-xs text-muted-foreground">
                                 {l.cutModels
                                   .map(({ model, qty }) => `${qty}× ${model}`)

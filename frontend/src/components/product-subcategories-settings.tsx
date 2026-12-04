@@ -14,7 +14,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { CategorySetting, Product } from "@/lib/contracts";
+import { formatAmountCentsAsARS } from "@/lib/money";
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
+import { parseOptionalFilmPrice } from "@/lib/product-pricing";
 import { settingsRepository } from "@/lib/repositories/settings-repository";
 
 export function ProductSubcategoriesSettings({
@@ -27,29 +29,46 @@ export function ProductSubcategoriesSettings({
   const queryClient = useQueryClient();
   const [categoryId, setCategoryId] = useState("");
   const [name, setName] = useState("");
+  const [filmBasePrice, setFilmBasePrice] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const category =
     categories.find((item) => item.id === categoryId) ?? categories[0];
   const subcategories = category?.subcategories ?? [];
+  const showFilmPrice =
+    subcategories.some(
+      (subcategory) => subcategory.filmBasePriceAmountCents != null,
+    ) ||
+    products.some(
+      (product) => product.categoryId === category?.id && product.filmPackId,
+    );
 
   const refreshCatalog = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["settings"] }),
       queryClient.invalidateQueries({ queryKey: ["products"] }),
+      queryClient.invalidateQueries({ queryKey: ["price-preview"] }),
+      queryClient.invalidateQueries({ queryKey: ["sale-price"] }),
+      queryClient.invalidateQueries({ queryKey: ["sale-quote"] }),
     ]);
   const save = useMutation({
     mutationFn: (input: {
       categoryId: string;
       name: string;
       id: string | null;
+      filmBasePriceAmountCents?: number | null;
     }) =>
       input.id
         ? settingsRepository.updateSubcategory(
             input.categoryId,
             input.id,
             input.name,
+            input.filmBasePriceAmountCents,
           )
-        : settingsRepository.createSubcategory(input.categoryId, input.name),
+        : settingsRepository.createSubcategory(
+            input.categoryId,
+            input.name,
+            input.filmBasePriceAmountCents,
+          ),
     onSuccess: refreshCatalog,
   });
   const remove = useMutation({
@@ -61,21 +80,20 @@ export function ProductSubcategoriesSettings({
 
   const clearForm = () => {
     setName("");
+    setFilmBasePrice("");
     setEditingId(null);
   };
 
   if (!category) {
     return (
-      <p className="text-sm text-muted-foreground">
-        Agregá una categoría primero.
-      </p>
+      <p className="text-sm text-muted-foreground">Agregá un rubro primero.</p>
     );
   }
 
   return (
     <>
       <div className="space-y-1.5">
-        <Label htmlFor="subcategory-parent">Categoría</Label>
+        <Label htmlFor="subcategory-parent">Rubro</Label>
         <Select
           value={category.id}
           onValueChange={(id) => {
@@ -97,7 +115,7 @@ export function ProductSubcategoriesSettings({
         </Select>
       </div>
       <form
-        className="flex flex-col gap-2 sm:flex-row"
+        className="space-y-2"
         onSubmit={async (event) => {
           event.preventDefault();
           if (!name.trim() || busy) return;
@@ -106,44 +124,68 @@ export function ProductSubcategoriesSettings({
               categoryId: category.id,
               name: name.trim(),
               id: editingId,
+              filmBasePriceAmountCents: showFilmPrice
+                ? parseOptionalFilmPrice(filmBasePrice)
+                : undefined,
             });
             clearForm();
           } catch (error) {
             toast.error(
-              getMutationErrorMessage(
-                error,
-                "No se pudo guardar la subcategoría.",
-              ),
+              getMutationErrorMessage(error, "No se pudo guardar el subrubro."),
             );
           }
         }}
       >
-        <Input
-          aria-label="Nombre de la subcategoría"
-          placeholder="Nombre de la subcategoría"
-          value={name}
-          maxLength={80}
-          onChange={(event) => setName(event.target.value)}
-          disabled={busy}
-        />
-        <Button type="submit" variant="outline" disabled={!name.trim() || busy}>
-          {!editingId && <Plus />}
-          {editingId ? "Guardar cambios" : "Agregar subcategoría"}
-        </Button>
-        {editingId && (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={clearForm}
-            disabled={busy}
-          >
-            Cancelar
-          </Button>
+        {showFilmPrice && (
+          <div className="space-y-1.5">
+            <Label htmlFor="subcategory-film-price">
+              Precio base por lámina (opcional)
+            </Label>
+            <Input
+              id="subcategory-film-price"
+              inputMode="decimal"
+              className="sm:max-w-xs"
+              value={filmBasePrice}
+              onChange={(event) => setFilmBasePrice(event.target.value)}
+              disabled={busy}
+            />
+            <p className="text-xs text-muted-foreground">
+              Se aplica a los modelos que no tienen un precio propio.
+            </p>
+          </div>
         )}
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            aria-label="Nombre del subrubro"
+            placeholder="Nombre del subrubro"
+            value={name}
+            maxLength={80}
+            onChange={(event) => setName(event.target.value)}
+            disabled={busy}
+          />
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={!name.trim() || busy}
+          >
+            {!editingId && <Plus />}
+            {editingId ? "Guardar cambios" : "Agregar subrubro"}
+          </Button>
+          {editingId && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={clearForm}
+              disabled={busy}
+            >
+              Cancelar
+            </Button>
+          )}
+        </div>
       </form>
       {subcategories.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Todavía no hay subcategorías.
+          Todavía no hay subrubros.
         </p>
       ) : (
         <ul>
@@ -158,6 +200,14 @@ export function ProductSubcategoriesSettings({
               >
                 <span className="min-w-0 break-words text-sm">
                   {subcategory.name}
+                  {subcategory.filmBasePriceAmountCents != null && (
+                    <span className="block text-xs text-muted-foreground">
+                      {formatAmountCentsAsARS(
+                        subcategory.filmBasePriceAmountCents,
+                      )}{" "}
+                      por lámina
+                    </span>
+                  )}
                 </span>
                 <div className="flex shrink-0 items-center gap-1">
                   <Button
@@ -169,6 +219,13 @@ export function ProductSubcategoriesSettings({
                     onClick={() => {
                       setEditingId(subcategory.id);
                       setName(subcategory.name);
+                      setFilmBasePrice(
+                        subcategory.filmBasePriceAmountCents == null
+                          ? ""
+                          : formatAmountCentsAsARS(
+                              subcategory.filmBasePriceAmountCents,
+                            ),
+                      );
                     }}
                   >
                     <Pencil />
@@ -180,9 +237,7 @@ export function ProductSubcategoriesSettings({
                     className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                     disabled={busy || inUse}
                     title={
-                      inUse
-                        ? "Tiene productos asociados"
-                        : "Eliminar subcategoría"
+                      inUse ? "Tiene productos asociados" : "Eliminar subrubro"
                     }
                     aria-label={`Eliminar ${subcategory.name}`}
                     onClick={async () => {
@@ -196,7 +251,7 @@ export function ProductSubcategoriesSettings({
                         toast.error(
                           getMutationErrorMessage(
                             error,
-                            "No se pudo eliminar la subcategoría.",
+                            "No se pudo eliminar el subrubro.",
                           ),
                         );
                       }

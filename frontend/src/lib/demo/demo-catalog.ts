@@ -206,7 +206,7 @@ export function createDemoCatalog() {
       const category = demoFind(
         categories,
         categoryId,
-        "Categoría de muestra inválida.",
+        "Rubro de muestra inválido.",
       );
       return {
         id,
@@ -386,7 +386,7 @@ function saveProduct(
   const category = demoFind(
     catalog.settings.categories,
     demoText(body.categoryId) || current?.category.id || "",
-    "Elegí una categoría válida.",
+    "Elegí un rubro válido.",
   );
   const subcategory =
     body.subcategoryId === undefined && current?.category.id === category.id
@@ -397,6 +397,17 @@ function saveProduct(
   const product: DemoProduct = {
     id: current?.id ?? crypto.randomUUID(),
     name: demoText(body.name) || current?.name || "",
+    description:
+      body.description === undefined
+        ? current?.description
+        : demoText(body.description) || null,
+    saleEnabled:
+      typeof body.saleEnabled === "boolean"
+        ? body.saleEnabled
+        : current?.saleEnabled,
+    duxProductType: current?.duxProductType,
+    duxStockable: current?.duxStockable,
+    duxAllowsNegativeStock: current?.duxAllowsNegativeStock,
     barcode:
       body.barcode === undefined
         ? (current?.barcode ?? null)
@@ -439,7 +450,7 @@ function saveProduct(
       (entry) => entry.id !== product.id && entry.barcode === product.barcode,
     )
   ) {
-    throw new DemoError(409, "El código de barras ya está en uso.");
+    throw new DemoError(409, "El código ya está en uso.");
   }
   if (current) Object.assign(current, product);
   else {
@@ -892,10 +903,7 @@ export function demoCatalogRequest(
       if (method === "POST" && !action) {
         const name = demoText(body.name);
         if (!name || settings.categories.some((item) => item.name === name))
-          throw new DemoError(
-            409,
-            "Ingresá un nombre de categoría disponible.",
-          );
+          throw new DemoError(409, "Ingresá un nombre de rubro disponible.");
         const category = { id: crypto.randomUUID(), name, subcategories: [] };
         settings.categories.push(category);
         return category;
@@ -903,7 +911,7 @@ export function demoCatalogRequest(
       const category = demoFind(
         settings.categories,
         action,
-        "Categoría no encontrada.",
+        "Rubro no encontrado.",
       );
       if (nestedId === "subcategories") {
         const childId = path.split("/")[5];
@@ -916,7 +924,7 @@ export function demoCatalogRequest(
           )
             throw new DemoError(
               409,
-              "Ingresá un nombre de subcategoría disponible.",
+              "Ingresá un nombre de subrubro disponible.",
             );
           const child = { id: crypto.randomUUID(), name };
           category.subcategories.push(child);
@@ -925,7 +933,7 @@ export function demoCatalogRequest(
         const child = demoFind(
           category.subcategories,
           childId,
-          "Subcategoría no encontrada.",
+          "Subrubro no encontrado.",
         );
         if (method === "PATCH" && demoText(body.name)) {
           child.name = demoText(body.name);
@@ -940,10 +948,7 @@ export function demoCatalogRequest(
               (product) => product.subcategory?.id === child.id,
             )
           )
-            throw new DemoError(
-              409,
-              "La subcategoría tiene productos asociados.",
-            );
+            throw new DemoError(409, "El subrubro tiene productos asociados.");
           category.subcategories = category.subcategories.filter(
             (item) => item.id !== child.id,
           );
@@ -957,7 +962,7 @@ export function demoCatalogRequest(
             (product) => product.category.id === category.id,
           )
         )
-          throw new DemoError(409, "La categoría está en uso.");
+          throw new DemoError(409, "El rubro está en uso.");
         settings.categories = settings.categories.filter(
           (item) => item.id !== category.id,
         );

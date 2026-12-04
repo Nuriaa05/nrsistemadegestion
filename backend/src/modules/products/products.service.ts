@@ -16,16 +16,40 @@ import {
   CreateProductDto,
   UpdateProductDto,
 } from "./dto/product.dto";
+import {
+  catalogBasePrice,
+  catalogSaleEnabled,
+  filmPackSelect,
+  pricedSubcategorySelect,
+  serializePricedSubcategory,
+} from "./film-pricing";
 
 const productInclude = {
   category: true,
-  subcategory: { select: { id: true, name: true } },
+  subcategory: { select: pricedSubcategorySelect },
+  filmPack: { select: filmPackSelect },
   supplier: true,
 } satisfies Prisma.ProductInclude;
 
-export type ProductResponse = Prisma.ProductGetPayload<{
+type ProductRecord = Prisma.ProductGetPayload<{
   include: typeof productInclude;
 }>;
+export type ProductResponse = Omit<ProductRecord, "subcategory"> & {
+  configuredSaleEnabled: boolean;
+  subcategory: ReturnType<typeof serializePricedSubcategory> | null;
+};
+
+function serializeProduct(product: ProductRecord): ProductResponse {
+  return {
+    ...product,
+    subcategory: product.subcategory
+      ? serializePricedSubcategory(product.subcategory)
+      : null,
+    configuredSaleEnabled: product.saleEnabled,
+    saleEnabled: catalogSaleEnabled(product),
+    priceAmountCents: catalogBasePrice(product),
+  };
+}
 
 export type FindProductsOptions = {
   includeArchived?: boolean;
@@ -51,15 +75,20 @@ export class ProductsService {
     }
 
     if (query) {
-      where.name = { contains: query };
+      where.OR = [
+        { name: { contains: query } },
+        { barcode: { contains: query } },
+        { compatiblePhoneModel: { contains: query } },
+      ];
     }
 
-    return this.prisma.product.findMany({
+    const products = await this.prisma.product.findMany({
       where,
       include: productInclude,
       orderBy: { name: "asc" },
       take: options.limit,
     });
+    return products.map(serializeProduct);
   }
 
   async findById(id: string): Promise<ProductResponse> {
@@ -72,7 +101,7 @@ export class ProductsService {
       throw new NotFoundException("Producto no encontrado.");
     }
 
-    return product;
+    return serializeProduct(product);
   }
 
   async findByBarcode(barcode: string): Promise<ProductResponse> {
@@ -91,13 +120,13 @@ export class ProductsService {
       throw new NotFoundException("Producto no encontrado.");
     }
 
-    return product;
+    return serializeProduct(product);
   }
 
   async findInventoryAlerts(limit?: number): Promise<ProductResponse[]> {
     const products = await this.findAll({});
     const alerts = products.filter(
-      (product) => product.physicalStock <= product.minStock,
+      (product) => !product.filmPackId && product.physicalStock <= product.minStock,
     );
 
     return typeof limit === "number" ? alerts.slice(0, limit) : alerts;
@@ -138,6 +167,7 @@ export class ProductsService {
         id: productId,
         barcode,
         name: dto.name,
+        description: dto.description?.trim() || null,
         costAmountCents: dto.costAmountCents,
         priceAmountCents: dto.priceAmountCents,
         marginPct: dto.marginPct,
@@ -178,7 +208,7 @@ export class ProductsService {
         });
     }
 
-    return product;
+    return serializeProduct(product);
   }
 
   async update(id: string, dto: UpdateProductDto): Promise<ProductResponse> {
@@ -189,11 +219,38 @@ export class ProductsService {
       return await this.prisma.$transaction(async (tx) => {
         const current = await tx.product.findUnique({
           where: { id },
-          select: { categoryId: true },
+          select: {
+            categoryId: true,
+            priceAmountCents: true,
+            saleEnabled: true,
+            duxProductType: true,
+            filmPackId: true,
+            isFilmPack: true,
+          },
         });
         if (!current) {
           throw new NotFoundException("Producto no encontrado.");
         }
+        if (
+          !current.filmPackId &&
+          !current.saleEnabled &&
+          dto.saleEnabled === true &&
+          (dto.priceAmountCents ?? current.priceAmountCents) <= 0
+        ) {
+          throw new BadRequestException("Ingresá un precio para habilitar la venta.");
+        }
+        if (
+          !current.filmPackId &&
+          dto.saleEnabled === true &&
+          current.duxProductType &&
+          current.duxProductType !== "SIMPLE"
+        ) {
+          throw new BadRequestException("La ficha importada requiere definir sus componentes.");
+        }
+        if (current.isFilmPack && dto.saleEnabled === true)
+          throw new BadRequestException("Los packs de láminas se usan como insumos de stock.");
+        if (!current.filmPackId && dto.filmPriceOverrideAmountCents != null)
+          throw new BadRequestException("El precio por modelo se aplica a láminas con pack.");
 
         const categoryId = dto.categoryId ?? current.categoryId;
         const subcategoryId =
@@ -218,16 +275,22 @@ export class ProductsService {
           });
         }
 
-        return tx.product.update({
+        const updated = await tx.product.update({
           where: { id },
           data: {
             barcode,
             name: dto.name,
+            description:
+              dto.description === undefined ? undefined : dto.description?.trim() || null,
+            saleEnabled: dto.saleEnabled,
             costAmountCents: dto.costAmountCents,
-            priceAmountCents: dto.priceAmountCents,
+            priceAmountCents: current.filmPackId ? undefined : dto.priceAmountCents,
+            filmPriceOverrideAmountCents: current.filmPackId
+              ? dto.filmPriceOverrideAmountCents
+              : undefined,
             marginPct: dto.marginPct,
             minStock: dto.minStock,
-            requiresCutModel: dto.requiresCutModel ?? undefined,
+            requiresCutModel: current.filmPackId ? true : dto.requiresCutModel ?? undefined,
             compatiblePhoneModel:
               dto.compatiblePhoneModel === undefined
                 ? undefined
@@ -250,6 +313,7 @@ export class ProductsService {
           },
           include: productInclude,
         });
+        return serializeProduct(updated);
       });
     } catch (error) {
       this.handleKnownPrismaError(error);
@@ -267,11 +331,12 @@ export class ProductsService {
   ): Promise<ProductResponse> {
     await this.findById(id);
 
-    return this.prisma.product.update({
+    const product = await this.prisma.product.update({
       where: { id },
       data: { archived: dto.archived },
       include: productInclude,
     });
+    return serializeProduct(product);
   }
 
   private async assertCategoryExists(categoryId?: string): Promise<void> {
@@ -285,7 +350,7 @@ export class ProductsService {
     });
 
     if (!category) {
-      throw new BadRequestException("La categoría indicada no existe.");
+      throw new BadRequestException("El rubro indicado no existe.");
     }
   }
 
@@ -302,7 +367,7 @@ export class ProductsService {
     });
     if (!subcategory) {
       throw new BadRequestException(
-        "La subcategoría indicada no pertenece a la categoría del producto.",
+        "El subrubro indicado no pertenece al rubro del producto.",
       );
     }
   }

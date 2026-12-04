@@ -1,3 +1,14 @@
+import { parsePesosToAmountCents } from "@/lib/money";
+
+export function parseOptionalFilmPrice(input: string): number | null {
+  if (!input.trim()) return null;
+  const amount = parsePesosToAmountCents(input);
+  if (amount < 1 || amount > 2_147_483_647) {
+    throw new Error("El precio debe estar entre $0,01 y $21.474.836,47.");
+  }
+  return amount;
+}
+
 export function calculateSalePriceFromMargin(
   cost: number,
   marginPct: number,

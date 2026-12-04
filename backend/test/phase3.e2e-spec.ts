@@ -85,7 +85,7 @@ describe("Phase 3 endpoints", () => {
       [
         "Vidrio QA",
         "7790001000017",
-        "Categoría desconocida",
+        "Rubro desconocido",
         "",
         original.supplier!.name,
         80,
@@ -104,11 +104,7 @@ describe("Phase 3 endpoints", () => {
     expect(
       bad.rows[1].errors.map(({ field }: { field: string }) => field),
     ).toEqual(
-      expect.arrayContaining([
-        "Código de barras",
-        "Categoría",
-        "Stock inicial",
-      ]),
+      expect.arrayContaining(["Código", "Rubro", "Stock inicial"]),
     );
     expect(await db.prisma.product.count()).toBe(before);
 
@@ -152,6 +148,23 @@ describe("Phase 3 endpoints", () => {
       .send(file)
       .expect(409);
     expect(await db.prisma.product.count()).toBe(before + 1);
+  });
+
+  it("accepts product workbooks with legacy column names", async () => {
+    const { body: preview } = await request(app.getHttpServer())
+      .post("/api/products/import/preview")
+      .type(excelMime)
+      .send(
+        makeProductWorkbook(
+          [["Funda QA sin rubro"]],
+          ["Código de barras", "Categoría", "Subcategoría"],
+        ),
+      )
+      .expect(200);
+
+    expect(preview.rows[0].errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: "Rubro" })]),
+    );
   });
 
   it("rejects product payloads with unknown fields", async () => {
@@ -217,7 +230,7 @@ describe("Phase 3 endpoints", () => {
   it("deletes unused categories and payment methods through settings endpoints", async () => {
     const category = await request(app.getHttpServer())
       .post("/api/settings/categories")
-      .send({ name: "Categoría temporal" })
+      .send({ name: "Rubro temporal" })
       .expect(201);
     const paymentMethod = await request(app.getHttpServer())
       .post("/api/settings/payment-methods")
@@ -361,12 +374,15 @@ describe("Phase 3 endpoints", () => {
 const excelMime =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-function makeProductWorkbook(rows: Array<Array<string | number>>) {
+function makeProductWorkbook(
+  rows: Array<Array<string | number>>,
+  [code, category, subcategory] = ["Código", "Rubro", "Subrubro"],
+) {
   const columns = [
     "Nombre",
-    "Código de barras",
-    "Categoría",
-    "Subcategoría",
+    code,
+    category,
+    subcategory,
     "Proveedor",
     "Precio de costo",
     "Precio de venta",

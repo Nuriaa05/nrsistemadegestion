@@ -38,6 +38,7 @@ export type StockReadModel = StockValuation & {
   availableStock: number;
   minStock: number;
   archived: boolean;
+  isFilmPack?: boolean;
 };
 
 @Injectable()
@@ -121,7 +122,7 @@ export class StockRulesService {
     client: StockRulesClient = this.prisma,
   ): Promise<StockReadModel[]> {
     const products = await client.product.findMany({
-      where: productIds ? { id: { in: productIds } } : undefined,
+      where: { filmPackId: null, ...(productIds && { id: { in: productIds } }) },
       include: stockProductInclude,
       orderBy: { name: "asc" },
     });
@@ -200,6 +201,7 @@ export class StockRulesService {
       availableStock: product.physicalStock - reservedStock,
       minStock: product.minStock,
       archived: product.archived,
+      ...(product.isFilmPack ? { isFilmPack: true } : {}),
     };
   }
 }

@@ -341,12 +341,14 @@ export class StockService {
     return this.prisma.$transaction(async (tx) => {
       const product = await tx.product.findUnique({
         where: { id: dto.productId },
-        select: { id: true, physicalStock: true, costAmountCents: true },
+        select: { id: true, physicalStock: true, costAmountCents: true, filmPackId: true },
       });
 
       if (!product) {
         throw new NotFoundException("Producto no encontrado.");
       }
+      if (product.filmPackId)
+        throw new BadRequestException("Ajustá las unidades en el pack de la lámina.");
 
       const physicalDelta = this.calculateAdjustmentDelta(
         dto,

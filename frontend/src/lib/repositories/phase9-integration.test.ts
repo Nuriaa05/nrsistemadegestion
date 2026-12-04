@@ -123,6 +123,54 @@ describe("phase 9 repository integration", () => {
     );
   });
 
+  it("saves and clears the base film price on the subcategory", async () => {
+    const fetchMock = vi.mocked(globalThis.fetch);
+    fetchMock
+      .mockImplementationOnce(() =>
+        mockJsonResponse({
+          id: "sub-1",
+          name: "Mate",
+          filmBasePriceAmountCents: 120000,
+        }),
+      )
+      .mockImplementationOnce(() =>
+        mockJsonResponse({
+          id: "sub-1",
+          name: "Mate",
+          filmBasePriceAmountCents: null,
+        }),
+      );
+
+    await settingsRepository.createSubcategory("cat-1", "Mate", 120000);
+    const cleared = await settingsRepository.updateSubcategory(
+      "cat-1",
+      "sub-1",
+      "Mate",
+      null,
+    );
+
+    expect(cleared.filmBasePriceAmountCents).toBeNull();
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "http://127.0.0.1:3003/api/settings/categories/cat-1/subcategories",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          name: "Mate",
+          filmBasePriceAmountCents: 120000,
+        }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "http://127.0.0.1:3003/api/settings/categories/cat-1/subcategories/sub-1",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ name: "Mate", filmBasePriceAmountCents: null }),
+      }),
+    );
+  });
+
   it("archives and restores products through the existing archive endpoint", async () => {
     const fetchMock = vi.mocked(globalThis.fetch);
     const apiProduct = {

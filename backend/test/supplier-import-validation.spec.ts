@@ -17,7 +17,7 @@ function schema(database: DatabaseSync, includeCredit = true) {
 function base(database: DatabaseSync) {
   database.exec(`
     INSERT INTO Supplier(id,name,phone,email,updatedAt) VALUES('s','Proveedor','','',CURRENT_TIMESTAMP);
-    INSERT INTO Category(id,name,updatedAt) VALUES('c','Categoría',CURRENT_TIMESTAMP);
+    INSERT INTO Category(id,name,updatedAt) VALUES('c','Rubro',CURRENT_TIMESTAMP);
     INSERT INTO Product(id,name,categoryId,costAmountCents,priceAmountCents,marginPct,physicalStock,updatedAt)
       VALUES('p','Producto','c',10001,20000,100,10,CURRENT_TIMESTAMP);
     INSERT INTO Purchase(id,supplierId,date,status,totalAmountCents,updatedAt)

@@ -33,7 +33,7 @@ export function SettingsSectionNavigation({
     {
       id: "catalog",
       label: "Catálogo",
-      description: `${categoryCount} ${categoryCount === 1 ? "categoría" : "categorías"}`,
+      description: `${categoryCount} ${categoryCount === 1 ? "rubro" : "rubros"}`,
     },
     {
       id: "receipts",

@@ -25,6 +25,7 @@ import {
   PricingSnapshot,
 } from "../price-lists/pricing-resolver";
 import { canonicalPayload, money } from "../collections/finance-rules";
+import { catalogSaleEnabled, filmPricingSelect } from "../products/film-pricing";
 import {
   persistSaleFinance,
   prepareSaleFinance,
@@ -79,6 +80,7 @@ type StockRequirement = {
 type PreparedSaleLine = {
   itemType: "Product" | "Combo";
   productId: string | null;
+  stockProductId?: string | null;
   comboId: string | null;
   productName: string;
   barcode: string;
@@ -87,6 +89,7 @@ type PreparedSaleLine = {
   lineTotalAmountCents: number;
   comboDiscountAmountCents: number;
   requiresCutModel?: boolean;
+  fixedCutModel?: string | null;
   cutModels?: SaleCutModelDto[];
   components: Array<{
     productId: string;
@@ -105,6 +108,8 @@ type ProductForSale = {
   physicalStock: number;
   archived: boolean;
   requiresCutModel: boolean;
+  filmPackId: string | null;
+  compatiblePhoneModel: string | null;
 };
 
 type PaymentMethodForSale = {
@@ -246,7 +251,9 @@ export class SalesService {
       where: { cutModels: { not: null }, sale: { deliveryStatus: "Entregado" } },
       select: {
         productId: true,
+        stockProductId: true,
         productName: true,
+        stockProduct: { select: { name: true } },
         product: { select: { name: true } },
         cutModels: true,
         unitPriceAmountCents: true,
@@ -265,11 +272,12 @@ export class SalesService {
     for (const item of items) {
       if (!item.cutModels) continue;
       const cuts = JSON.parse(item.cutModels) as SaleCutModelDto[];
-      const productName = item.product?.name ?? item.productName;
+      const productId = item.stockProductId ?? item.productId;
+      const productName = item.stockProduct?.name ?? item.product?.name ?? item.productName;
       for (const { model, qty } of cuts) {
-        const key = JSON.stringify([item.productId ?? productName, model.toLocaleLowerCase("es-AR")]);
+        const key = JSON.stringify([productId ?? productName, model.toLocaleLowerCase("es-AR")]);
         const count = counts.get(key) ?? {
-          productId: item.productId,
+          productId,
           productName,
           model,
           sold: 0,
@@ -393,6 +401,7 @@ export class SalesService {
             create: context.preparedLines.map((line) => ({
               itemType: line.itemType,
               productId: line.productId,
+              stockProductId: line.stockProductId,
               comboId: line.comboId,
               productName: line.productName,
               barcode: line.barcode,
@@ -532,9 +541,10 @@ export class SalesService {
       }
 
       if (sale.deliveryStatus === "Entregado") {
-        const cutProductIds = sale.items.flatMap((item) =>
-          item.cutModels && item.productId ? [item.productId] : [],
-        );
+        const cutProductIds = sale.items.flatMap((item) => {
+          const productId = item.stockProductId ?? item.productId;
+          return item.cutModels && productId ? [productId] : [];
+        });
         if (cutProductIds.length > 0) {
           await tx.stockMovement.updateMany({
             where: { sourceType: "Sale", sourceId: sale.id, type: "Venta", productId: { in: cutProductIds } },
@@ -629,6 +639,10 @@ export class SalesService {
       }
       if (dto.deliveryStatus !== "Entregado")
         throw new BadRequestException("Las láminas cortadas se registran con entrega inmediata.");
+      if (line.fixedCutModel) {
+        line.cutModels = [{ model: line.fixedCutModel, qty: line.qty }];
+        continue;
+      }
       if (cuts.reduce((total, cut) => total + cut.qty, 0) !== line.qty)
         throw new BadRequestException(`Indicá el modelo de celular de cada lámina de «${line.productName}».`);
       const byModel = new Map<string, SaleCutModelDto>();
@@ -720,6 +734,8 @@ export class SalesService {
     const stockRequirements = this.aggregateStockRequirements(
       this.getStockRequirements(preparedLines),
     );
+    if (dto.deliveryStatus !== "Entregado" && preparedLines.some(({ stockProductId }) => stockProductId))
+      throw new BadRequestException("Las láminas cortadas se registran con entrega inmediata.");
 
     await this.assertAvailableStock(tx, stockRequirements, {
       allowNegativeStock: dto.allowNegativeStock === true,
@@ -886,6 +902,7 @@ export class SalesService {
         return {
           itemType: "Product",
           productId: product.id,
+          stockProductId: product.filmPackId,
           comboId: null,
           productName: product.name,
           barcode: product.barcode ?? "",
@@ -893,7 +910,8 @@ export class SalesService {
           unitPriceAmountCents: product.priceAmountCents,
           lineTotalAmountCents: item.qty * product.priceAmountCents,
           comboDiscountAmountCents: 0,
-          requiresCutModel: product.requiresCutModel,
+          requiresCutModel: product.requiresCutModel || Boolean(product.filmPackId),
+          fixedCutModel: product.filmPackId ? product.compatiblePhoneModel : null,
           components: [],
         };
       }
@@ -951,7 +969,9 @@ export class SalesService {
         priceAmountCents: true,
         physicalStock: true,
         archived: true,
+        saleEnabled: true,
         requiresCutModel: true,
+        ...filmPricingSelect,
       },
     });
     const productsById = new Map(
@@ -967,6 +987,9 @@ export class SalesService {
 
       if (product.archived) {
         throw new BadRequestException("El producto indicado está archivado.");
+      }
+      if (!catalogSaleEnabled(product)) {
+        throw new BadRequestException("El producto está deshabilitado para vender.");
       }
     }
 
@@ -1018,7 +1041,7 @@ export class SalesService {
   private getStockRequirements(lines: PreparedSaleLine[]): StockRequirement[] {
     return lines.flatMap((line) =>
       line.itemType === "Product" && line.productId
-        ? [{ productId: line.productId, qty: line.qty }]
+        ? [{ productId: line.stockProductId ?? line.productId, qty: line.qty }]
         : line.components.map((component) => ({
             productId: component.productId,
             qty: component.totalQty,
@@ -1032,7 +1055,7 @@ export class SalesService {
     return this.aggregateStockRequirements(
       sale.items.flatMap((item) =>
         item.itemType === "Product" && item.productId
-          ? [{ productId: item.productId, qty: item.qty }]
+          ? [{ productId: item.stockProductId ?? item.productId, qty: item.qty }]
           : item.components.map((component) => ({
               productId: component.productId,
               qty: component.totalQty,

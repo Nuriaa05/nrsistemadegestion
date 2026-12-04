@@ -411,6 +411,78 @@ describe("Authoritative sale pricing endpoints", () => {
     expect(receipt.body.sale).toMatchObject(expected);
   });
 
+  it("prices film models and consumes their shared pack without restocking cut sheets", async () => {
+    const http = request(app.getHttpServer());
+    const category = await db.prisma.category.findFirstOrThrow();
+    const subcategory = await db.prisma.subcategory.create({
+      data: { name: "Film mate de prueba", categoryId: category.id },
+    });
+    await http.patch(`/api/settings/categories/${category.id}/subcategories/${subcategory.id}`)
+      .send({ name: subcategory.name, filmBasePriceAmountCents: 10_000 })
+      .expect(200);
+    const base = {
+      categoryId: category.id,
+      subcategoryId: subcategory.id,
+      costAmountCents: 2000,
+      priceAmountCents: 0,
+      marginPct: 0,
+      minStock: 0,
+    };
+    const { body: pack } = await http.post("/api/products")
+      .send({ ...base, name: "Pack mate de prueba", physicalStock: 3 }).expect(201);
+    await db.prisma.$executeRaw`UPDATE Product SET isFilmPack=1,saleEnabled=0 WHERE id=${pack.id}`;
+    const ids: string[] = [];
+    for (const [model, price] of [["Moto G54", null], ["iPhone 15", 20_000]] as const) {
+      const { body: modelProduct } = await http.post("/api/products")
+        .send({ ...base, name: `Mate ${model}`, compatiblePhoneModel: model, physicalStock: 0 })
+        .expect(201);
+      await db.prisma.$executeRaw`UPDATE Product SET filmPackId=${pack.id},requiresCutModel=1 WHERE id=${modelProduct.id}`;
+      await http.patch(`/api/products/${modelProduct.id}`)
+        .send({ filmPriceOverrideAmountCents: price })
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            filmPackId: pack.id,
+            saleEnabled: true,
+            priceAmountCents: price ?? 10_000,
+          });
+        });
+      ids.push(modelProduct.id);
+    }
+    const items = ids.map((productId) => ({ productId, qty: 1 }));
+    const input = { items, deliveryStatus: "Entregado", paymentMethodId: "pm2", applyRetailPricing: true };
+    const { body: quote } = await http.post("/api/sales/quote").send(input).expect(200);
+    expect(quote.totalAmountCents).toBe(36_300);
+    await http.post("/api/sales").send({
+      ...input,
+      items: items.map((item) => ({ ...item, qty: 2 })),
+    }).expect(409);
+    const { body: sale } = await http.post("/api/sales").send({
+      ...input,
+      expectedPricingFingerprint: quote.pricing.fingerprint,
+    }).expect(201);
+    expect(sale.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ productId: ids[0], unitPriceAmountCents: 12_100, cutModels: [{ model: "Moto G54", qty: 1 }] }),
+      expect.objectContaining({ productId: ids[1], unitPriceAmountCents: 24_200, cutModels: [{ model: "iPhone 15", qty: 1 }] }),
+    ]));
+    const currentPack = () => db.prisma.product.findUniqueOrThrow({ where: { id: pack.id } });
+    await expect(currentPack()).resolves.toMatchObject({ physicalStock: 1 });
+    const { body: cuts } = await http.get("/api/sales/cuts").expect(200);
+    expect(cuts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ productId: pack.id, model: "Moto G54", sold: 1 }),
+      expect.objectContaining({ productId: pack.id, model: "iPhone 15", sold: 1 }),
+    ]));
+    const { body: consumption } = await http.get("/api/reports/product-consumption?range=all").expect(200);
+    expect(consumption).toContainEqual(
+      expect.objectContaining({ productId: pack.id, directQty: 2 }),
+    );
+    await http.post(`/api/sales/${sale.id}/cancel`).send({}).expect(200);
+    await expect(currentPack()).resolves.toMatchObject({ physicalStock: 1 });
+    expect(await db.prisma.stockMovement.findMany({
+      where: { sourceId: sale.id, sourceType: "Sale" },
+    })).toEqual([expect.objectContaining({ productId: pack.id, physicalDelta: -2 })]);
+  });
+
   it.each([
     { customerName: 42 },
     { customerPhone: 3624123456 },

@@ -159,7 +159,7 @@ export function ComprasPage() {
   });
   const list = useMemo(() => purchasesQuery.data ?? [], [purchasesQuery.data]);
   const purchaseProducts = useMemo(
-    () => productsQuery.data ?? [],
+    () => (productsQuery.data ?? []).filter((product) => !product.filmPackId),
     [productsQuery.data],
   );
   const suppliers = useMemo(

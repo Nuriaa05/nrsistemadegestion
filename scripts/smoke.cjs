@@ -510,7 +510,7 @@ async function main() {
     await prisma.category.createMany({
       data: Array.from({ length: 30 }, (_, index) => ({
         id: `scroll-category-${index}`,
-        name: `Categoria scroll ${String(index).padStart(2, "0")}`,
+        name: `Rubro scroll ${String(index).padStart(2, "0")}`,
       })),
     });
     await page.goto(url + "/productos");

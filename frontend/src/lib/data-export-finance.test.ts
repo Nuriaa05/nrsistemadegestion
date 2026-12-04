@@ -126,7 +126,7 @@ describe("complete exports after financing and wholesale pricing", () => {
                 {
                   productId: "p",
                   productName: "Producto",
-                  category: { id: "cat", name: "Categoría" },
+                  category: { id: "cat", name: "Rubro" },
                   physicalStock: 14,
                   reservedStock: 2,
                   availableStock: 12,
@@ -374,7 +374,7 @@ describe("complete exports after financing and wholesale pricing", () => {
               name: "Producto",
               costAmountCents: 1,
               priceAmountCents: 200,
-              category: { id: "cat", name: "Categoría" },
+              category: { id: "cat", name: "Rubro" },
             },
           ]);
         if (path.endsWith("/combos"))

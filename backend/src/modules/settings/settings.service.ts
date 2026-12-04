@@ -9,6 +9,7 @@ import { Prisma } from "@prisma/client";
 
 import { isWholesaleEnabled } from "../../config/wholesale.config";
 import { PrismaService } from "../../prisma/prisma.service";
+import { pricedSubcategorySelect, serializePricedSubcategory } from "../products/film-pricing";
 import {
   CreateCategoryDto,
   CreatePaymentMethodDto,
@@ -40,7 +41,7 @@ export type SettingsResponse = {
     id: string;
     name: string;
     active: boolean;
-    subcategories: Array<{ id: string; name: string }>;
+    subcategories: ReturnType<typeof serializePricedSubcategory>[];
   }>;
   paymentMethods: Array<{
     id: string;
@@ -145,7 +146,7 @@ export class SettingsService {
   }
 
   async findCategories() {
-    return this.prisma.category.findMany({
+    const categories = await this.prisma.category.findMany({
       orderBy: { name: "asc" },
       select: {
         id: true,
@@ -153,10 +154,14 @@ export class SettingsService {
         active: true,
         subcategories: {
           orderBy: { name: "asc" },
-          select: { id: true, name: true },
+          select: pricedSubcategorySelect,
         },
       },
     });
+    return categories.map((category) => ({
+      ...category,
+      subcategories: category.subcategories.map(serializePricedSubcategory),
+    }));
   }
 
   async createCategory(dto: CreateCategoryDto) {
@@ -170,7 +175,7 @@ export class SettingsService {
         select: { id: true, name: true, active: true },
       });
     } catch (error) {
-      this.handleUniqueError(error, "Ya existe una categoría con ese nombre.");
+      this.handleUniqueError(error, "Ya existe un rubro con ese nombre.");
       throw error;
     }
   }
@@ -185,7 +190,7 @@ export class SettingsService {
         select: { id: true, name: true, active: true },
       });
     } catch (error) {
-      this.handleUniqueError(error, "Ya existe una categoría con ese nombre.");
+      this.handleUniqueError(error, "Ya existe un rubro con ese nombre.");
       throw error;
     }
   }
@@ -199,7 +204,7 @@ export class SettingsService {
 
     if (productsCount > 0) {
       throw new ConflictException(
-        "No se puede eliminar la categoría porque tiene productos asociados.",
+        "No se puede eliminar el rubro porque tiene productos asociados.",
       );
     }
 
@@ -211,7 +216,7 @@ export class SettingsService {
         error.code === "P2003"
       ) {
         throw new ConflictException(
-          "No se puede eliminar la categoría porque tiene productos o subcategorías asociados.",
+          "No se puede eliminar el rubro porque tiene productos o subrubros asociados.",
         );
       }
       throw error;
@@ -222,23 +227,25 @@ export class SettingsService {
 
   async createSubcategory(categoryId: string, dto: SaveSubcategoryDto) {
     try {
-      return await this.prisma.subcategory.create({
+      const subcategory = await this.prisma.subcategory.create({
         data: {
           name: dto.name,
+          filmBasePriceAmountCents: dto.filmBasePriceAmountCents,
           category: { connect: { id: categoryId } },
         },
-        select: { id: true, name: true },
+        select: pricedSubcategorySelect,
       });
+      return serializePricedSubcategory(subcategory);
     } catch (error) {
       this.handleUniqueError(
         error,
-        "Ya existe una subcategoría con ese nombre en esta categoría.",
+        "Ya existe un subrubro con ese nombre en este rubro.",
       );
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2025"
       ) {
-        throw new NotFoundException("Categoría no encontrada.");
+        throw new NotFoundException("Rubro no encontrado.");
       }
       throw error;
     }
@@ -250,15 +257,16 @@ export class SettingsService {
     dto: SaveSubcategoryDto,
   ) {
     try {
-      return await this.prisma.subcategory.update({
+      const subcategory = await this.prisma.subcategory.update({
         where: { id, categoryId },
-        data: { name: dto.name },
-        select: { id: true, name: true },
+        data: { name: dto.name, filmBasePriceAmountCents: dto.filmBasePriceAmountCents },
+        select: pricedSubcategorySelect,
       });
+      return serializePricedSubcategory(subcategory);
     } catch (error) {
       this.handleUniqueError(
         error,
-        "Ya existe una subcategoría con ese nombre en esta categoría.",
+        "Ya existe un subrubro con ese nombre en este rubro.",
       );
       this.handleMissingSubcategory(error);
       throw error;
@@ -276,7 +284,7 @@ export class SettingsService {
         error.code === "P2003"
       ) {
         throw new ConflictException(
-          "No se puede eliminar la subcategoría porque tiene productos asociados.",
+          "No se puede eliminar el subrubro porque tiene productos asociados.",
         );
       }
       throw error;
@@ -289,7 +297,7 @@ export class SettingsService {
       error.code === "P2025"
     ) {
       throw new NotFoundException(
-        "Subcategoría no encontrada en esta categoría.",
+        "Subrubro no encontrado en este rubro.",
       );
     }
   }
@@ -395,7 +403,7 @@ export class SettingsService {
     });
 
     if (!category) {
-      throw new NotFoundException("Categoría no encontrada.");
+      throw new NotFoundException("Rubro no encontrado.");
     }
   }
 

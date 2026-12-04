@@ -10,6 +10,7 @@ import {
   clearAppliedCoupon,
   filterSaleCatalogItems,
   getCartItemKey,
+  getLineCutModels,
   getNegativeStockWarnings,
   getSaleCreationErrorMessage,
   normalizeCartQty,
@@ -151,6 +152,52 @@ describe("Nueva venta cart helpers", () => {
     ]);
   });
 
+  it("counts different phone models against the same pack of film sheets", () => {
+    const pack = { id: "pack-1", name: "Pack hidrogel mate", archived: false };
+    const sheets = {
+      filmPackId: pack.id,
+      filmPack: pack,
+      stock: 4,
+      availableStock: 3,
+    };
+
+    expect(
+      getNegativeStockWarnings([
+        {
+          product: { ...product("p1"), ...sheets, compatiblePhoneModel: "A05" },
+          qty: 2,
+        },
+        {
+          product: { ...product("p2"), ...sheets, compatiblePhoneModel: "A15" },
+          qty: 2,
+        },
+      ]),
+    ).toEqual([
+      {
+        productId: pack.id,
+        productName: pack.name,
+        requestedQty: 4,
+        availableStock: 3,
+        resultingStock: -1,
+      },
+    ]);
+  });
+
+  it("uses the mapped phone model for every sheet on the line", () => {
+    expect(
+      getLineCutModels({
+        product: {
+          ...product("p1"),
+          filmPackId: "pack-1",
+          compatiblePhoneModel: "Samsung A05",
+          requiresCutModel: true,
+        },
+        qty: 3,
+        cutModels: [{ model: "Samsung A15", qty: 1 }],
+      }),
+    ).toEqual([{ model: "Samsung A05", qty: 3 }]);
+  });
+
   it("keeps product and combo lines separated even if ids overlap", () => {
     const firstProduct = product("combo-1");
     const firstCombo = { ...combo(), barcode: "" };
@@ -229,6 +276,23 @@ describe("Nueva venta cart helpers", () => {
     expect(filterSaleCatalogItems(catalog, " COMPARTIDO ")).toEqual(catalog);
     expect(filterSaleCatalogItems(catalog, "abc-001")).toEqual([firstCombo]);
     expect(filterSaleCatalogItems(catalog, "sin coincidencias")).toEqual([]);
+  });
+
+  it("finds all film types for a model even when the name omits the model", () => {
+    const first = {
+      ...product("p1"),
+      name: "Hidrogel mate",
+      compatiblePhoneModel: "Samsung Galaxy A05",
+    };
+    const second = {
+      ...product("p2"),
+      name: "Hidrogel transparente",
+      compatiblePhoneModel: "Samsung Galaxy A05",
+    };
+
+    expect(
+      filterSaleCatalogItems([first, second, combo()], " galaxy a05 "),
+    ).toEqual([first, second]);
   });
 
   it("confirms only with a complete valid quote and sufficient cash", () => {

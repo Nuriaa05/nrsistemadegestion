@@ -47,6 +47,7 @@ model Subcategory {
   id         String    @id @default(cuid())
   name       String
   categoryId String
+  filmBasePriceAmountCents Int?
   category   Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   products   Product[]
 
@@ -84,6 +85,10 @@ model Product {
   id               String              @id
   barcode          String?             @unique
   name             String
+  description      String?
+  duxProductType   String?
+  duxStockable     Boolean?
+  duxAllowsNegativeStock Boolean?
   categoryId       String
   subcategoryId    String?
   supplierId       String?
@@ -95,11 +100,17 @@ model Product {
   saleEnabled      Boolean             @default(true)
   requiresCutModel Boolean             @default(false)
   compatiblePhoneModel String?
+  filmPackId       String?
+  isFilmPack       Boolean             @default(false)
+  filmPriceOverrideAmountCents Int?
   archived         Boolean             @default(false)
   category         Category            @relation(fields: [categoryId], references: [id])
   subcategory      Subcategory?        @relation(fields: [subcategoryId], references: [id], onDelete: Restrict)
   supplier         Supplier?           @relation(fields: [supplierId], references: [id])
   saleItems        SaleItem[]
+  filmPack         Product?            @relation("FilmPack", fields: [filmPackId], references: [id], onDelete: Restrict)
+  filmVariants     Product[]           @relation("FilmPack")
+  stockSaleItems   SaleItem[]          @relation("SaleItemStockProduct")
   listPrices       PriceListPrice[]
   comboItems       ComboItem[]
   saleComponents   SaleItemComponent[]
@@ -112,6 +123,7 @@ model Product {
 
   @@index([categoryId])
   @@index([subcategoryId])
+  @@index([filmPackId])
   @@index([supplierId])
   @@index([name])
 }
@@ -320,6 +332,7 @@ model SaleItem {
   saleId                   String
   itemType                 String              @default("Product")
   productId                String?
+  stockProductId           String?
   comboId                  String?
   productName              String
   barcode                  String
@@ -330,11 +343,13 @@ model SaleItem {
   cutModels                String?
   sale                     Sale                @relation(fields: [saleId], references: [id])
   product                  Product?            @relation(fields: [productId], references: [id])
+  stockProduct             Product?            @relation("SaleItemStockProduct", fields: [stockProductId], references: [id], onDelete: Restrict)
   combo                    Combo?              @relation(fields: [comboId], references: [id])
   components               SaleItemComponent[]
 
   @@index([saleId])
   @@index([productId])
+  @@index([stockProductId])
   @@index([comboId])
   @@index([itemType])
 }

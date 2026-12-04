@@ -260,7 +260,7 @@ export function validateImportData(
       .get();
     if (mismatchedSubcategory) {
       throw new BadRequestException(
-        "El respaldo contiene productos con subcategorías de otra categoría.",
+        "El respaldo contiene productos con subrubros de otro rubro.",
       );
     }
     const count = (table: string) =>

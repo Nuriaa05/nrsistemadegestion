@@ -48,6 +48,7 @@ export function NewSalesOrderDialog({
       ?.filter(
         (product) =>
           !product.archived &&
+          !product.isFilmPack &&
           (product.availableStock ?? 0) > 0 &&
           (product.name.toLocaleLowerCase("es-AR").includes(searchTerm) ||
             product.barcode.includes(searchTerm)),
@@ -157,7 +158,7 @@ export function NewSalesOrderDialog({
                   className="pl-9"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Nombre o código de barras"
+                  placeholder="Nombre o código"
                 />
               </div>
               {stock.isPending && (

@@ -223,7 +223,9 @@ export class ProductImportService {
       const barcode = text(1, false);
       const category = text(2, true);
       const subcategory = text(3, false);
-      const supplier = text(4, true);
+      const supplier = text(4, false);
+      const description = text(10, false);
+      if (description.length > 500) issue(10, "Usá hasta 500 caracteres.");
       const categoryEntry = find(
         2,
         category,
@@ -239,11 +241,9 @@ export class ProductImportService {
               ),
             )
           : undefined;
-      const supplierEntry = find(
-        4,
-        supplier,
-        supplierNames.get(catalogKey(supplier)),
-      );
+      const supplierEntry = supplier
+        ? find(4, supplier, supplierNames.get(catalogKey(supplier)))
+        : undefined;
       const costAmountCents = money(5);
       const priceAmountCents = money(6);
       const physicalStock = stock(7, -MAX_PRODUCT_NUMBER - 1);
@@ -283,12 +283,12 @@ export class ProductImportService {
         if (firstRow !== undefined)
           issue(
             0,
-            `El producto sin código de barras se repite en la fila ${firstRow}.`,
+            `El producto sin código se repite en la fila ${firstRow}.`,
           );
         if (existingNames.has(key))
           issue(
             0,
-            "Ya existe un producto con ese nombre en esta categoría y subcategoría. Usá un código distinto para una variante nueva.",
+            "Ya existe un producto con ese nombre en este rubro y subrubro. Usá un código distinto para una variante nueva.",
           );
         nameRows.set(key, firstRow ?? row);
       }
@@ -309,13 +309,14 @@ export class ProductImportService {
         stock: Number.isFinite(physicalStock) ? physicalStock : null,
         errors,
       });
-      if (!errors.length && categoryEntry && supplierEntry)
+      if (!errors.length && categoryEntry)
         drafts.push({
           name,
+          description: description || null,
           barcode: barcode || null,
           categoryId: categoryEntry.id,
           subcategoryId: subcategoryEntry?.id,
-          supplierId: supplierEntry.id,
+          supplierId: supplierEntry?.id,
           costAmountCents,
           priceAmountCents,
           marginPct,

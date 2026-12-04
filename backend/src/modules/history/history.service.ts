@@ -332,7 +332,7 @@ export class HistoryService {
           "category",
           category.id,
           category.createdAt,
-          "Categoría creada",
+          "Rubro creado",
           category.name,
         ),
       );

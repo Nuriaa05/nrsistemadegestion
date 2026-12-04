@@ -79,7 +79,7 @@ export class BarcodeService {
     }
 
     throw new ConflictException(
-      "El código de barras ya está usado por otro producto o combo.",
+      "El código ya está usado por otro producto o combo.",
     );
   }
 }

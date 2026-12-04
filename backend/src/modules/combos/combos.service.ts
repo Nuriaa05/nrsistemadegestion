@@ -218,7 +218,7 @@ export class CombosService {
   ): Promise<void> {
     const products = await tx.product.findMany({
       where: { id: { in: productIds } },
-      select: { id: true, archived: true },
+      select: { id: true, archived: true, filmPackId: true, isFilmPack: true },
     });
 
     if (products.length !== productIds.length) {
@@ -230,6 +230,10 @@ export class CombosService {
         "El combo no puede contener productos archivados.",
       );
     }
+    if (products.some(({ filmPackId, isFilmPack }) => filmPackId || isFilmPack))
+      throw new BadRequestException(
+        "Agregá las láminas por modelo directamente en Nueva venta.",
+      );
   }
 
   private serialize(combo: ComboWithItems): ComboResponse {

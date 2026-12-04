@@ -77,6 +77,12 @@ export class SaveSubcategoryDto {
   @IsNotEmpty()
   @MaxLength(80)
   name!: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  filmBasePriceAmountCents?: number | null;
 }
 
 export class CreatePaymentMethodDto {

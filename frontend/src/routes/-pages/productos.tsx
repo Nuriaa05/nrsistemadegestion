@@ -80,11 +80,16 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { amountCentsToPesos, parsePesosToAmountCents } from "@/lib/money";
+import {
+  amountCentsToPesos,
+  formatAmountCentsAsARS,
+  parsePesosToAmountCents,
+} from "@/lib/money";
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
 import {
   calculateMarginPctFromSalePrice,
   calculateSalePriceFromMargin,
+  parseOptionalFilmPrice,
 } from "@/lib/product-pricing";
 import { filterProductsForList } from "@/lib/product-visibility";
 import { toast } from "sonner";
@@ -117,8 +122,13 @@ export function ProductosPage() {
   const saveProductMutation = useMutation({
     mutationFn: (product: Parameters<typeof productsRepository.save>[0]) =>
       productsRepository.save(product),
-    onSuccess: () => {
+    onSuccess: (_, product) => {
       invalidateInventoryQueries(queryClient);
+      if (product.filmPackId) {
+        void queryClient.invalidateQueries({ queryKey: ["price-preview"] });
+        void queryClient.invalidateQueries({ queryKey: ["sale-price"] });
+        void queryClient.invalidateQueries({ queryKey: ["sale-quote"] });
+      }
     },
   });
   const archiveProductMutation = useMutation({
@@ -343,7 +353,7 @@ export function ProductosPage() {
               <Input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Buscar por nombre o código de barras"
+                placeholder="Buscar por nombre o código"
                 className="pl-9"
               />
             </div>
@@ -354,16 +364,13 @@ export function ProductosPage() {
                 setSubcategoryFilterId("");
               }}
             >
-              <SelectTrigger
-                aria-label="Filtrar por categoría"
-                className="md:w-56"
-              >
+              <SelectTrigger aria-label="Filtrar por rubro" className="md:w-56">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {categories.map((c) => (
                   <SelectItem key={c} value={c}>
-                    {c}
+                    {c === "Todas" ? "Todos los rubros" : c}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -376,13 +383,13 @@ export function ProductosPage() {
                 }
               >
                 <SelectTrigger
-                  aria-label="Filtrar por subcategoría"
+                  aria-label="Filtrar por subrubro"
                   className="md:w-56"
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">Todas las subcategorías</SelectItem>
+                  <SelectItem value="all">Todos los subrubros</SelectItem>
                   {subcategoryFilters.map(({ id, label }) => (
                     <SelectItem key={id} value={id}>
                       {label}
@@ -404,11 +411,9 @@ export function ProductosPage() {
             <table className="w-full text-sm">
               <thead className="sticky top-0 z-10 text-left text-sm text-foreground border-b border-border bg-card">
                 <tr>
-                  <th className="app-table-heading font-medium">
-                    Código de barras
-                  </th>
+                  <th className="app-table-heading font-medium">Código</th>
                   <th className="app-table-heading font-medium">Producto</th>
-                  <th className="app-table-heading font-medium">Categoría</th>
+                  <th className="app-table-heading font-medium">Rubro</th>
                   <th className="app-table-heading font-medium text-right">
                     Stock
                   </th>
@@ -441,6 +446,16 @@ export function ProductosPage() {
                       </td>
                       <td className="px-5 py-3 font-medium text-foreground">
                         {p.name}
+                        {p.description && (
+                          <div className="text-xs font-normal text-muted-foreground">
+                            {p.description}
+                          </div>
+                        )}
+                        {p.filmPack && (
+                          <div className="text-xs font-normal text-muted-foreground">
+                            Usa láminas de {p.filmPack.name}
+                          </div>
+                        )}
                         {p.archived && (
                           <span className="ml-2 text-xs text-muted-foreground">
                             (archivado)
@@ -454,19 +469,37 @@ export function ProductosPage() {
                         )}
                       </td>
                       <td className="px-5 py-3 text-right tabular-nums">
-                        {p.stock}
+                        {p.filmPackId ? "—" : p.stock}
                       </td>
                       <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">
-                        {formatARS(p.cost)}
+                        {p.filmPackId ? "—" : formatARS(p.cost)}
                       </td>
                       <td className="px-5 py-3 text-right tabular-nums">
-                        {p.marginPct}%
+                        {p.filmPackId || p.isFilmPack ? "—" : `${p.marginPct}%`}
                       </td>
                       <td className="px-5 py-3 text-right tabular-nums font-medium">
-                        {formatARS(p.price)}
+                        {p.isFilmPack
+                          ? "—"
+                          : p.saleEnabled === false && p.price === 0
+                            ? "Sin precio"
+                            : formatARS(p.price)}
                       </td>
                       <td className="px-5 py-3">
-                        <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                        {p.filmPackId ? (
+                          <span className="text-xs text-muted-foreground">
+                            {p.filmPack?.archived
+                              ? "Pack archivado"
+                              : p.saleEnabled === false
+                                ? "Venta deshabilitada"
+                                : "Stock compartido"}
+                          </span>
+                        ) : p.saleEnabled === false && !p.isFilmPack ? (
+                          <span className="text-xs text-muted-foreground">
+                            Venta deshabilitada
+                          </span>
+                        ) : (
+                          <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                        )}
                       </td>
                       <td className="px-2 py-3">
                         <DropdownMenu>
@@ -644,11 +677,17 @@ function ProductDialog({
   saving,
 }: ProductDialogProps) {
   const isEdit = !!initial;
+  const isFilmModel = Boolean(initial?.filmPackId);
+  const isFilmPack = initial?.isFilmPack === true;
   const initialCost = initial?.cost ?? 1500;
   const initialMargin = initial?.marginPct ?? defaultMargin;
   const initialPrice =
     initial?.price ?? calculateSalePriceFromMargin(initialCost, initialMargin);
   const [name, setName] = useState(initial?.name ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [saleEnabled, setSaleEnabled] = useState(
+    (initial?.configuredSaleEnabled ?? initial?.saleEnabled) !== false,
+  );
   const [barcode, setBarcode] = useState(initial?.barcode ?? "");
   const [categoryId, setCategoryId] = useState<string>(
     initial?.categoryId ?? catOptions[0]?.id ?? "",
@@ -662,6 +701,13 @@ function ProductDialog({
   const [costInput, setCostInput] = useState(formatPriceInput(initialCost));
   const [margin, setMargin] = useState(initialMargin);
   const [priceInput, setPriceInput] = useState(formatPriceInput(initialPrice));
+  const [filmPriceInput, setFilmPriceInput] = useState(
+    initial?.filmPriceOverrideAmountCents == null
+      ? ""
+      : formatPriceInput(
+          amountCentsToPesos(initial.filmPriceOverrideAmountCents),
+        ),
+  );
   const [initialStockInput, setInitialStockInput] = useState("");
   const [minStock, setMinStock] = useState(initial?.minStock ?? 5);
   const [requiresCutModel, setRequiresCutModel] = useState(
@@ -677,23 +723,35 @@ function ProductDialog({
     try {
       return parsePesosToAmountCents(costInput);
     } catch {
-      return 0;
+      return NaN;
     }
   })();
-  const cost = amountCentsToPesos(costAmountCents);
+  const cost = Number.isNaN(costAmountCents)
+    ? 0
+    : amountCentsToPesos(costAmountCents);
   const priceAmountCents = (() => {
     try {
       return parsePesosToAmountCents(priceInput);
     } catch {
-      return 0;
+      return NaN;
     }
   })();
-  const price = amountCentsToPesos(priceAmountCents);
+  const price = Number.isNaN(priceAmountCents)
+    ? 0
+    : amountCentsToPesos(priceAmountCents);
+  const filmPriceOverrideAmountCents = (() => {
+    try {
+      return parseOptionalFilmPrice(filmPriceInput);
+    } catch {
+      return NaN;
+    }
+  })();
   const category = catOptions.find((option) => option.id === categoryId);
   const subcategories = category?.subcategories ?? [];
   const selectedSubcategory = subcategories.find(
     (subcategory) => subcategory.id === subcategoryId,
   );
+  const filmBasePrice = selectedSubcategory?.filmBasePriceAmountCents;
 
   const changeCategory = (id: string) => {
     if (id !== categoryId) setSubcategoryId("");
@@ -704,13 +762,15 @@ function ProductDialog({
     !saving &&
     name.trim().length > 0 &&
     !!category &&
-    supplierId &&
-    costAmountCents > 0 &&
-    priceAmountCents > 0 &&
+    costAmountCents >= 0 &&
+    (isFilmModel
+      ? !Number.isNaN(filmPriceOverrideAmountCents)
+      : priceAmountCents >= (saleEnabled && !isFilmPack ? 1 : 0)) &&
     (isEdit || validInitialStock);
 
   const handleCostChange = (value: string) => {
     setCostInput(value);
+    if (isFilmPack) return;
 
     try {
       const nextCost = amountCentsToPesos(parsePesosToAmountCents(value));
@@ -749,6 +809,8 @@ function ProductDialog({
     await onSave({
       id: initial?.id,
       name: name.trim(),
+      description: description.trim() || null,
+      saleEnabled,
       barcode: barcode.trim(),
       categoryId,
       category: category.name as Product["category"],
@@ -757,6 +819,10 @@ function ProductDialog({
       cost,
       marginPct: margin,
       price,
+      ...(isFilmModel && {
+        filmPackId: initial?.filmPackId,
+        filmPriceOverrideAmountCents,
+      }),
       stock: initial?.stock ?? initialStock,
       minStock,
       requiresCutModel,
@@ -784,14 +850,21 @@ function ProductDialog({
             placeholder="Nombre del producto"
           />
         </Field>
-        <Field label="Código de barras (opcional)">
+        <Field label="Código (opcional)">
           <Input
             value={barcode}
             onChange={(e) => setBarcode(e.target.value)}
             placeholder="Puede quedar vacío"
           />
         </Field>
-        <Field label="Categoría">
+        <Field label="Descripción (opcional)">
+          <Input
+            value={description}
+            maxLength={500}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </Field>
+        <Field label="Rubro">
           <Combobox
             value={categoryId}
             onChange={changeCategory}
@@ -802,11 +875,11 @@ function ProductDialog({
               const created = await onCreateCategory(v);
               changeCategory(created.id);
             }}
-            placeholder="Buscar o crear categoría"
-            createLabel="Crear categoría"
+            placeholder="Buscar o crear rubro"
+            createLabel="Crear rubro"
           />
         </Field>
-        <Field label="Proveedor">
+        <Field label="Proveedor (opcional)">
           <Combobox
             value={supplierId}
             onChange={setSupplierId}
@@ -824,7 +897,7 @@ function ProductDialog({
             createLabel="Crear proveedor"
           />
         </Field>
-        <Field label="Subcategoría (opcional)" htmlFor="product-subcategory">
+        <Field label="Subrubro (opcional)" htmlFor="product-subcategory">
           <Select
             value={selectedSubcategory?.id ?? "none"}
             onValueChange={(value) =>
@@ -836,7 +909,7 @@ function ProductDialog({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="none">Sin subcategoría</SelectItem>
+              <SelectItem value="none">Sin subrubro</SelectItem>
               {subcategories.map((subcategory) => (
                 <SelectItem key={subcategory.id} value={subcategory.id}>
                   {subcategory.name}
@@ -845,31 +918,78 @@ function ProductDialog({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Precio de costo">
-          <Input
-            inputMode="decimal"
-            value={costInput}
-            onChange={(e) => handleCostChange(e.target.value)}
-          />
-        </Field>
-        <Field label="Porcentaje de ganancia">
-          <Input
-            type="number"
-            value={margin}
-            onChange={(e) => handleMarginChange(e.target.value)}
-          />
-        </Field>
-        <Field label="Precio de venta">
-          <Input
-            inputMode="decimal"
-            value={priceInput}
-            onChange={(e) => handlePriceChange(e.target.value)}
-          />
-          <p className="text-xs text-muted-foreground">
-            Al cambiar este precio se recalcula el porcentaje de ganancia.
-          </p>
-        </Field>
-        {initial ? (
+        {!isFilmModel && (
+          <Field label="Precio de costo">
+            <Input
+              inputMode="decimal"
+              value={costInput}
+              onChange={(e) => handleCostChange(e.target.value)}
+            />
+          </Field>
+        )}
+        {!isFilmModel && !isFilmPack && (
+          <>
+            <Field label="Porcentaje de ganancia">
+              <Input
+                type="number"
+                value={margin}
+                onChange={(e) => handleMarginChange(e.target.value)}
+              />
+            </Field>
+            <Field label="Precio de venta">
+              <Input
+                inputMode="decimal"
+                value={priceInput}
+                onChange={(e) => handlePriceChange(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Al cambiar este precio se recalcula el porcentaje de ganancia.
+              </p>
+            </Field>
+          </>
+        )}
+        {isFilmModel && (
+          <>
+            <Field label="Modelo de celular" htmlFor="product-film-model">
+              <Input
+                id="product-film-model"
+                value={initial?.compatiblePhoneModel ?? ""}
+                readOnly
+              />
+            </Field>
+            <Field label="Pack de láminas" htmlFor="product-film-pack">
+              <Input
+                id="product-film-pack"
+                value={initial?.filmPack?.name ?? ""}
+                readOnly
+              />
+            </Field>
+            <Field
+              label="Precio propio para este modelo (opcional)"
+              htmlFor="product-film-price"
+            >
+              <Input
+                id="product-film-price"
+                inputMode="decimal"
+                aria-describedby="product-film-price-help"
+                aria-invalid={Number.isNaN(filmPriceOverrideAmountCents)}
+                value={filmPriceInput}
+                onChange={(event) => setFilmPriceInput(event.target.value)}
+              />
+              <p
+                id="product-film-price-help"
+                className="text-xs text-muted-foreground"
+              >
+                {Number.isNaN(filmPriceOverrideAmountCents)
+                  ? "Ingresá un precio entre $0,01 y $21.474.836,47."
+                  : filmBasePrice == null
+                    ? "Podés fijar el precio base en la configuración del subrubro."
+                    : `Si dejás el campo vacío, se aplica el precio base de ${formatAmountCentsAsARS(filmBasePrice)}.`}
+              </p>
+            </Field>
+          </>
+        )}
+        {isFilmModel ? null : initial ? (
           <Field label="Stock actual">
             <Input type="number" value={initial.stock} disabled />
           </Field>
@@ -887,33 +1007,54 @@ function ProductDialog({
             />
           </Field>
         )}
-        <Field label="Stock mínimo">
-          <Input
-            type="number"
-            value={minStock}
-            onChange={(e) => setMinStock(Number(e.target.value))}
-          />
-        </Field>
+        {!isFilmModel && (
+          <Field label="Stock mínimo">
+            <Input
+              type="number"
+              value={minStock}
+              onChange={(e) => setMinStock(Number(e.target.value))}
+            />
+          </Field>
+        )}
       </div>
-      <label className="flex items-start gap-2 text-sm">
-        <input
-          className="mt-0.5 size-4 accent-primary"
-          type="checkbox"
-          checked={requiresCutModel}
-          onChange={(event) => setRequiresCutModel(event.target.checked)}
-          aria-describedby="product-cut-model-help"
-        />
-        <span>
-          Requiere modelo de celular al vender
-          <span
-            id="product-cut-model-help"
-            className="block text-xs text-muted-foreground"
-          >
-            Activá esta opción para láminas que se cortan en el momento de la
-            venta.
+      {initial && !isFilmPack && (
+        <label className="flex items-center gap-2 text-sm">
+          <Switch
+            checked={saleEnabled}
+            disabled={
+              !saleEnabled &&
+              !isFilmModel &&
+              (price === 0 ||
+                Boolean(
+                  initial.duxProductType && initial.duxProductType !== "SIMPLE",
+                ))
+            }
+            onCheckedChange={setSaleEnabled}
+          />
+          Habilitado para vender
+        </label>
+      )}
+      {!isFilmModel && !isFilmPack && (
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            className="mt-0.5 size-4 accent-primary"
+            type="checkbox"
+            checked={requiresCutModel}
+            onChange={(event) => setRequiresCutModel(event.target.checked)}
+            aria-describedby="product-cut-model-help"
+          />
+          <span>
+            Requiere modelo de celular al vender
+            <span
+              id="product-cut-model-help"
+              className="block text-xs text-muted-foreground"
+            >
+              Activá esta opción para láminas que se cortan en el momento de la
+              venta.
+            </span>
           </span>
-        </span>
-      </label>
+        </label>
+      )}
       {isEdit && (
         <p className="text-xs text-muted-foreground -mt-1">
           Los cambios afectan datos de catálogo y precios, no el historial ni el

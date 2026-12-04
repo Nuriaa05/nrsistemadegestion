@@ -12,7 +12,7 @@ const baseProduct: Product = {
   barcode: "7790001000001",
   name: "Producto activo",
   categoryId: "cat-1",
-  category: "Categoría general",
+  category: "Rubro general",
   supplierId: "supplier-1",
   cost: 1000,
   marginPct: 40,
@@ -39,7 +39,7 @@ describe("product visibility helpers", () => {
     }),
     product({ id: "legacy", name: "Otro producto" }),
     product({ id: "archived", name: "Producto archivado", archived: true }),
-    product({ id: "other-category", category: "Otra categoría" }),
+    product({ id: "other-category", category: "Otro rubro" }),
   ];
 
   it("lists active products regardless of the legacy sale flag", () => {
@@ -58,7 +58,7 @@ describe("product visibility helpers", () => {
       expect(
         filterProductsForList(products, {
           query,
-          category: "Categoría general",
+          category: "Rubro general",
           showArchived: false,
         }).map((item) => item.id),
       ).toEqual(["legacy-disabled"]);
@@ -69,7 +69,7 @@ describe("product visibility helpers", () => {
     expect(
       filterProductsForList(products, {
         query: "",
-        category: "Categoría general",
+        category: "Rubro general",
         showArchived: true,
       }).map((item) => item.id),
     ).toEqual(["active", "legacy-disabled", "legacy", "archived"]);
@@ -92,10 +92,9 @@ describe("product visibility helpers", () => {
     ).toEqual(["match"]);
   });
 
-  it("offers every active product for sale and excludes archived products", () => {
+  it("excludes archived products and products disabled for sale", () => {
     expect(getSaleableProducts(products).map((item) => item.id)).toEqual([
       "active",
-      "legacy-disabled",
       "legacy",
       "other-category",
     ]);

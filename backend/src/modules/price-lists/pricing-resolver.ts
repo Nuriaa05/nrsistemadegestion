@@ -8,6 +8,7 @@ import { isWholesaleEnabled } from "../../config/wholesale.config";
 import { createHash } from "node:crypto";
 import { canonicalPayload, money } from "../collections/finance-rules";
 import { CreateSaleItemDto } from "../sales/dto/sale.dto";
+import { catalogBasePrice, catalogSaleEnabled, filmPricingSelect } from "../products/film-pricing";
 import { CatalogPriceItemDto } from "./price-lists.dto";
 
 export type PricingLine = {
@@ -17,6 +18,7 @@ export type PricingLine = {
   basePriceAmountCents: number;
   appliedPriceAmountCents: number;
   retailBasePriceAmountCents?: number;
+  stockProductId?: string;
   origin: "Catalog" | "List";
   effectiveMinimumQty: number | null;
   components: Array<{ productId: string; qtyPerCombo: number }>;
@@ -134,7 +136,13 @@ export class PricingResolver {
               .map((i) => i.itemId),
           },
         },
-        select: { id: true, priceAmountCents: true, archived: true },
+        select: {
+          id: true,
+          priceAmountCents: true,
+          archived: true,
+          saleEnabled: true,
+          ...filmPricingSelect,
+        },
       }),
       tx.combo.findMany({
         where: {
@@ -146,7 +154,7 @@ export class PricingResolver {
         },
         include: {
           items: {
-            include: { product: { select: { archived: true } } },
+            include: { product: { select: { archived: true, saleEnabled: true, filmPackId: true, isFilmPack: true } } },
             orderBy: { productId: "asc" },
           },
         },
@@ -157,14 +165,16 @@ export class PricingResolver {
     const isAvailableLookup = (item: CatalogPriceItemDto): boolean => {
       if (item.itemType === "Product") {
         const product = productsById.get(item.itemId);
-        return Boolean(product && !product.archived);
+        return Boolean(product && !product.archived && catalogSaleEnabled(product));
       }
       const combo = combosById.get(item.itemId);
       return Boolean(
         combo &&
         !combo.archived &&
         combo.items.length &&
-        combo.items.every((component) => !component.product.archived),
+        combo.items.every(({ product }) =>
+          !product.archived && product.saleEnabled && !product.filmPackId && !product.isFilmPack,
+        ),
       );
     };
     const catalog = (item: CatalogPriceItemDto) => {
@@ -173,8 +183,11 @@ export class PricingResolver {
         if (!product) throw new NotFoundException("Producto no encontrado.");
         if (product.archived)
           throw new BadRequestException("El producto indicado está archivado.");
+        if (!catalogSaleEnabled(product))
+          throw new BadRequestException("El producto está deshabilitado para vender.");
         return {
-          basePriceAmountCents: product.priceAmountCents,
+          basePriceAmountCents: catalogBasePrice(product),
+          ...(product.filmPackId ? { stockProductId: product.filmPackId } : {}),
           components: [],
         };
       }
@@ -183,10 +196,12 @@ export class PricingResolver {
       if (
         combo.archived ||
         !combo.items.length ||
-        combo.items.some((i) => i.product.archived)
+        combo.items.some(({ product }) =>
+          product.archived || !product.saleEnabled || product.filmPackId || product.isFilmPack,
+        )
       )
         throw new BadRequestException(
-          "El combo está archivado, vacío o contiene productos archivados.",
+          "El combo está archivado, vacío o contiene productos deshabilitados.",
         );
       return {
         basePriceAmountCents: combo.priceAmountCents,
@@ -216,7 +231,7 @@ export class PricingResolver {
       const { appliedPriceAmountCents, effectiveMinimumQty } = resolveTierPrice(
         item,
         base.basePriceAmountCents,
-        eligible,
+        "stockProductId" in base ? [] : eligible,
       );
       money(appliedPriceAmountCents * qty);
       return {

@@ -152,7 +152,7 @@ export function ProductImportDialog({
                       Producto
                     </th>
                     <th scope="col" className="p-2 text-left">
-                      Categoría
+                      Rubro
                     </th>
                     <th scope="col" className="p-2 text-right">
                       Stock inicial

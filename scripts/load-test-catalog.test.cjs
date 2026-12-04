@@ -72,7 +72,7 @@ test("loads 20 categories and 100 products through the API, backs up existing da
     const category = await prisma.category.create({
       data: {
         id: "existing-category",
-        name: "Categoría existente",
+        name: "Rubro existente",
         active: true,
       },
     });
