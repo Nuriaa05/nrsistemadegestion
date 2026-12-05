@@ -25,6 +25,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           type="button"
           onClick={() => {
             if (
+              error instanceof Error &&
               /^(Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed)/.test(
                 error.message,
               )
