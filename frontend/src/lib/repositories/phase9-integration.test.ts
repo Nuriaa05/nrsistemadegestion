@@ -93,7 +93,7 @@ describe("phase 9 repository integration", () => {
     );
   });
 
-  it("updates minimum stock through product update without sending physical stock", async () => {
+  it("updates stock levels without sending physical stock", async () => {
     const fetchMock = vi.mocked(globalThis.fetch);
     fetchMock.mockImplementationOnce(() =>
       mockJsonResponse({
@@ -107,18 +107,23 @@ describe("phase 9 repository integration", () => {
         marginPct: 50,
         physicalStock: 10,
         minStock: 7,
+        idealStock: 15,
         archived: false,
       }),
     );
 
-    const product = await productsRepository.updateMinStock("p1", 7);
+    const product = await productsRepository.updateStockLevels("p1", {
+      minStock: 7,
+      idealStock: 15,
+    });
 
     expect(product.minStock).toBe(7);
+    expect(product.idealStock).toBe(15);
     expect(fetchMock).toHaveBeenCalledWith(
       "http://127.0.0.1:3003/api/products/p1",
       expect.objectContaining({
         method: "PATCH",
-        body: JSON.stringify({ minStock: 7 }),
+        body: JSON.stringify({ minStock: 7, idealStock: 15 }),
       }),
     );
   });

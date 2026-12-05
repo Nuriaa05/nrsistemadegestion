@@ -97,6 +97,7 @@ model Product {
   marginPct        Int
   physicalStock    Int                 @default(0)
   minStock         Int                 @default(0)
+  idealStock       Int?
   saleEnabled      Boolean             @default(true)
   requiresCutModel Boolean             @default(false)
   compatiblePhoneModel String?

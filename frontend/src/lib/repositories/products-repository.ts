@@ -18,6 +18,7 @@ export type ApiProduct = {
   marginPct: number;
   physicalStock: number;
   minStock: number;
+  idealStock?: number | null;
   requiresCutModel?: boolean;
   saleEnabled?: boolean;
   configuredSaleEnabled?: boolean;
@@ -32,6 +33,10 @@ export type ApiProduct = {
 export type ProductSaveInput = Omit<Product, "id" | "itemType"> & {
   id?: string;
 };
+
+export type StockLevelsUpdate = Partial<
+  Pick<Product, "minStock" | "idealStock">
+>;
 
 export type ProductImportRow = {
   row: number;
@@ -71,6 +76,7 @@ export function toProduct(product: ApiProduct): Product {
     price: amountCentsToPesos(product.priceAmountCents),
     stock: product.physicalStock,
     minStock: product.minStock,
+    idealStock: product.idealStock,
     requiresCutModel: product.requiresCutModel,
     saleEnabled: product.saleEnabled,
     configuredSaleEnabled: product.configuredSaleEnabled,
@@ -220,9 +226,12 @@ export const productsRepository = {
     );
   },
 
-  async updateMinStock(id: string, minStock: number): Promise<Product> {
+  async updateStockLevels(
+    id: string,
+    levels: StockLevelsUpdate,
+  ): Promise<Product> {
     return toProduct(
-      await apiClient.patch<ApiProduct>(`/products/${id}`, { minStock }),
+      await apiClient.patch<ApiProduct>(`/products/${id}`, levels),
     );
   },
 };

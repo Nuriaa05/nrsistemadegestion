@@ -45,6 +45,7 @@ import {
   stockRepository,
   type StockAdjustmentInput,
 } from "@/lib/repositories";
+import type { StockLevelsUpdate } from "@/lib/repositories/products-repository";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -95,6 +96,9 @@ type AdjustType = (typeof ADJUST_TYPES)[number]["value"];
 export function StockPage() {
   const queryClient = useQueryClient();
   const [q, setQ] = useState("");
+  const [categoryId, setCategoryId] = useState("all");
+  const [subcategoryId, setSubcategoryId] = useState("all");
+  const [valueAtSalePrice, setValueAtSalePrice] = useState(false);
   const [classifying, setClassifying] = useState<Product | null>(null);
   const [increase, setIncrease] = useState<{
     productId: string | null;
@@ -104,7 +108,13 @@ export function StockPage() {
     queryKey: ["stock", "summary"],
     queryFn: () => stockRepository.summary(),
   });
-  const wholesaleEnabled = summaryQuery.data?.wholesaleEnabled === true;
+  const stockSummary = summaryQuery.data;
+  const wholesaleEnabled = stockSummary?.wholesaleEnabled === true;
+  const stockValue = valueAtSalePrice
+    ? stockSummary?.retailValueCents
+    : stockSummary?.totalValueCents;
+  const wholesaleValue = stockSummary?.wholesaleValueCents;
+  const summaryPlaceholder = summaryQuery.isLoading ? "..." : "—";
   const [visibleStockCount, setVisibleStockCount] =
     useState(PAGE_LIST_INCREMENT);
   const [visibleMovementsCount, setVisibleMovementsCount] =
@@ -121,11 +131,11 @@ export function StockPage() {
   const [movs, setMovs] = useState<StockMovement[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [preselectedId, setPreselectedId] = useState<string | null>(null);
-  const [editingMin, setEditingMin] = useState<Product | null>(null);
+  const [editingLevels, setEditingLevels] = useState<Product | null>(null);
   const [reverting, setReverting] = useState<StockMovement | null>(null);
-  const updateMinStockMutation = useMutation({
-    mutationFn: ({ id, minStock }: { id: string; minStock: number }) =>
-      productsRepository.updateMinStock(id, minStock),
+  const updateStockLevelsMutation = useMutation({
+    mutationFn: ({ id, levels }: { id: string; levels: StockLevelsUpdate }) =>
+      productsRepository.updateStockLevels(id, levels),
     onSuccess: () => {
       invalidateInventoryQueries(queryClient);
     },
@@ -159,17 +169,48 @@ export function StockPage() {
 
   useEffect(() => {
     setVisibleStockCount(PAGE_LIST_INCREMENT);
-  }, [q]);
+  }, [q, categoryId, subcategoryId]);
 
-  const list = useMemo(
-    () =>
-      products.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q.trim().toLowerCase()) ||
-          p.barcode.toLowerCase().includes(q.trim().toLowerCase()),
-      ),
-    [products, q],
-  );
+  const { categories, subcategories } = useMemo(() => {
+    const categoryOptions = new Map<string, string>();
+    const subcategoryOptions = new Map<string, string>();
+
+    for (const product of products) {
+      if (!product.categoryId) continue;
+      categoryOptions.set(product.categoryId, product.category);
+      if (
+        product.subcategoryId &&
+        product.subcategory &&
+        (categoryId === "all" || product.categoryId === categoryId)
+      ) {
+        subcategoryOptions.set(
+          product.subcategoryId,
+          categoryId === "all"
+            ? `${product.category} / ${product.subcategory}`
+            : product.subcategory,
+        );
+      }
+    }
+
+    const compareLabels = ([, a]: [string, string], [, b]: [string, string]) =>
+      a.localeCompare(b, "es-AR");
+    return {
+      categories: [...categoryOptions].sort(compareLabels),
+      subcategories: [...subcategoryOptions].sort(compareLabels),
+    };
+  }, [products, categoryId]);
+
+  const list = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    return products.filter(
+      (p) =>
+        (categoryId === "all" || p.categoryId === categoryId) &&
+        (subcategoryId === "all" || p.subcategoryId === subcategoryId) &&
+        (!query ||
+          p.name.toLowerCase().includes(query) ||
+          p.barcode.toLowerCase().includes(query)),
+    );
+  }, [products, q, categoryId, subcategoryId]);
   const visibleStockProducts = useMemo(
     () => getVisibleItems(list, visibleStockCount),
     [list, visibleStockCount],
@@ -219,22 +260,20 @@ export function StockPage() {
     }
   };
 
-  const saveMinStock = async (id: string, min: number) => {
+  const saveStockLevels = async (id: string, levels: StockLevelsUpdate) => {
     try {
-      const saved = await updateMinStockMutation.mutateAsync({
-        id,
-        minStock: Math.max(0, min),
-      });
+      const { minStock, idealStock } =
+        await updateStockLevelsMutation.mutateAsync({ id, levels });
       setProducts((arr) =>
-        arr.map((p) => (p.id === id ? { ...p, ...saved } : p)),
+        arr.map((p) => (p.id === id ? { ...p, minStock, idealStock } : p)),
       );
-      setEditingMin(null);
-      toast.success("Stock mínimo actualizado.");
+      setEditingLevels(null);
+      toast.success("Niveles de stock actualizados.");
     } catch (error) {
       toast.error(
         getMutationErrorMessage(
           error,
-          "No se pudo actualizar el stock mínimo.",
+          "No se pudieron actualizar los niveles de stock.",
         ),
       );
     }
@@ -283,45 +322,57 @@ export function StockPage() {
               wholesaleEnabled ? "sm:grid-cols-3" : "sm:grid-cols-2",
             )}
           >
-            {(
-              [
-                [
-                  "Valor stock al costo",
-                  summaryQuery.data?.totalValueCents,
-                  <Boxes className="size-4 text-accent" aria-hidden="true" />,
-                ],
-                [
-                  "Valor minorista",
-                  summaryQuery.data?.retailValueCents,
-                  <Tag className="size-4 text-success" aria-hidden="true" />,
-                ],
-                ...(wholesaleEnabled
-                  ? [
-                      [
-                        "Valor mayorista",
-                        summaryQuery.data?.wholesaleValueCents,
-                        <Warehouse
-                          className="size-4 text-success"
-                          aria-hidden="true"
-                        />,
-                      ] as const,
-                    ]
-                  : []),
-              ] as const
-            ).map(([label, value, icon]) => (
+            <KpiCard
+              label="Valorización"
+              icon={<Tag className="size-4 text-success" aria-hidden="true" />}
+              value={
+                stockValue == null ? summaryPlaceholder : money(stockValue)
+              }
+              hint={
+                <Select
+                  value={valueAtSalePrice ? "sale" : "purchase"}
+                  onValueChange={(value) =>
+                    setValueAtSalePrice(value === "sale")
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Tipo de valorización"
+                    className="h-8 w-40 max-w-full"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="purchase">Costo de compra</SelectItem>
+                    <SelectItem value="sale">Precio de venta</SelectItem>
+                  </SelectContent>
+                </Select>
+              }
+            />
+            <KpiCard
+              label="Cantidad Stock"
+              icon={<Boxes className="size-4 text-accent" aria-hidden="true" />}
+              value={
+                stockSummary?.physicalStock.toLocaleString("es-AR") ??
+                summaryPlaceholder
+              }
+              hint="Unidades físicas"
+            />
+            {wholesaleEnabled && (
               <KpiCard
-                key={label}
-                icon={icon}
-                label={label}
+                label="Valor mayorista"
+                icon={
+                  <Warehouse
+                    className="size-4 text-success"
+                    aria-hidden="true"
+                  />
+                }
                 value={
-                  summaryQuery.isLoading
-                    ? "..."
-                    : value === undefined || value === null
-                      ? "—"
-                      : money(value)
+                  wholesaleValue == null
+                    ? summaryPlaceholder
+                    : money(wholesaleValue)
                 }
               />
-            ))}
+            )}
           </div>
         )}
         {(summaryQuery.data?.unclassifiedQty ?? 0) > 0 ? (
@@ -350,14 +401,60 @@ export function StockPage() {
             }
           />
           <CardToolbar className="flex flex-wrap items-center justify-between gap-3 pt-0">
-            <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Buscar producto"
-                className="pl-9"
-              />
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-2 lg:w-auto">
+              <div className="relative w-full sm:w-60">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  aria-label="Buscar por nombre o código"
+                  placeholder="Buscar por nombre o código"
+                  className="border-muted-foreground/55 pl-9"
+                />
+              </div>
+              <Select
+                value={categoryId}
+                onValueChange={(value) => {
+                  setCategoryId(value);
+                  setSubcategoryId("all");
+                }}
+                disabled={categories.length === 0}
+              >
+                <SelectTrigger
+                  aria-label="Filtrar por rubro"
+                  className="w-full gap-2 border-muted-foreground/55 sm:w-48 [&>span]:min-w-0 [&>svg]:shrink-0"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los rubros</SelectItem>
+                  {categories.map(([id, name]) => (
+                    <SelectItem key={id} value={id}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={subcategoryId}
+                onValueChange={setSubcategoryId}
+                disabled={subcategories.length === 0}
+              >
+                <SelectTrigger
+                  aria-label="Filtrar por subrubro"
+                  className="w-full gap-2 border-muted-foreground/55 sm:w-52 [&>span]:min-w-0 [&>svg]:shrink-0"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los subrubros</SelectItem>
+                  {subcategories.map(([id, name]) => (
+                    <SelectItem key={id} value={id}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => setIncrease({ productId: null })}>
@@ -373,7 +470,7 @@ export function StockPage() {
             classify={setClassifying}
             increase={(id) => setIncrease({ productId: id })}
             adjust={(id) => openAdjust(id)}
-            minimum={setEditingMin}
+            editLevels={setEditingLevels}
           />
           {(canShowMore(visibleStockCount, list.length) ||
             canShowLess(
@@ -561,12 +658,14 @@ export function StockPage() {
         saving={adjustmentMutation.isPending}
       />
 
-      <MinStockDialog
-        product={editingMin}
-        onCancel={() => setEditingMin(null)}
-        onSave={saveMinStock}
-        saving={updateMinStockMutation.isPending}
-      />
+      {editingLevels && (
+        <StockLevelsDialog
+          product={editingLevels}
+          onCancel={() => setEditingLevels(null)}
+          onSave={saveStockLevels}
+          saving={updateStockLevelsMutation.isPending}
+        />
+      )}
 
       <ReverseMovementDialog
         movement={reverting}
@@ -685,66 +784,93 @@ function StockInventoryInfo({
   );
 }
 
-function MinStockDialog({
+function StockLevelsDialog({
   product,
   onCancel,
   onSave,
   saving,
 }: {
-  product: Product | null;
+  product: Product;
   onCancel: () => void;
-  onSave: (id: string, min: number) => Promise<void>;
+  onSave: (id: string, levels: StockLevelsUpdate) => Promise<void>;
   saving: boolean;
 }) {
-  const [val, setVal] = useState(0);
-  useEffect(() => {
-    if (product) setVal(product.minStock);
-  }, [product]);
+  const minimumId = useId();
+  const idealId = useId();
+  const [minimum, setMinimum] = useState(String(product.minStock));
+  const [ideal, setIdeal] = useState(product.idealStock?.toString() ?? "");
+  const minStock = Number(minimum);
+  const idealStock = ideal === "" ? null : Number(ideal);
+  const levels = {
+    minStock: minStock === product.minStock ? undefined : minStock,
+    idealStock:
+      idealStock === (product.idealStock ?? null) ? undefined : idealStock,
+  };
+  const hasChanges =
+    levels.minStock !== undefined || levels.idealStock !== undefined;
+
   return (
     <Dialog
-      open={product !== null}
-      onOpenChange={(o) => {
-        if (!o) onCancel();
+      open
+      onOpenChange={(open) => {
+        if (!open && !saving) onCancel();
       }}
     >
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Editar stock mínimo</DialogTitle>
-          <DialogDescription className="sr-only">
-            Configurá el nivel que activa la alerta de bajo stock para este
-            producto.
-          </DialogDescription>
+          <DialogTitle>Editar niveles de stock</DialogTitle>
+          <DialogDescription>{product.name}</DialogDescription>
         </DialogHeader>
-        {product && (
-          <div className="space-y-3 py-2">
-            <p className="text-sm text-muted-foreground">{product.name}</p>
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Stock mínimo
-              </Label>
-              <Input
-                type="number"
-                min={0}
-                value={val}
-                onChange={(e) => setVal(Number(e.target.value))}
-              />
-              <p className="text-xs text-muted-foreground">
-                Al llegar a este valor, el producto aparecerá como «Bajo stock».
-              </p>
-            </div>
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!saving && hasChanges) void onSave(product.id, levels);
+          }}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor={minimumId}>Stock mínimo</Label>
+            <Input
+              id={minimumId}
+              type="number"
+              min={0}
+              max={2_147_483_647}
+              step={1}
+              disabled={saving}
+              value={minimum}
+              onChange={(event) => setMinimum(event.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Al llegar a este valor, el producto aparecerá como «Bajo stock».
+            </p>
           </div>
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            Cancelar
-          </Button>
-          <Button
-            disabled={saving}
-            onClick={() => product && void onSave(product.id, val)}
-          >
-            {saving ? "Guardando..." : "Guardar"}
-          </Button>
-        </DialogFooter>
+          <div className="space-y-1.5">
+            <Label htmlFor={idealId}>Stock ideal (opcional)</Label>
+            <Input
+              id={idealId}
+              type="number"
+              min={0}
+              max={2_147_483_647}
+              step={1}
+              disabled={saving}
+              value={ideal}
+              onChange={(event) => setIdeal(event.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={onCancel}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving || !hasChanges}>
+              {saving ? "Guardando..." : "Guardar"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

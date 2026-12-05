@@ -22,13 +22,13 @@ export function StockInventoryTable({
   classify,
   increase,
   adjust,
-  minimum,
+  editLevels,
 }: {
   products: Product[];
   classify: (product: Product) => void;
   increase: (id: string) => void;
   adjust: (id: string) => void;
-  minimum: (product: Product) => void;
+  editLevels: (product: Product) => void;
 }) {
   return (
     <div className="max-h-[640px] overflow-auto">
@@ -38,14 +38,16 @@ export function StockInventoryTable({
             <th className="app-table-heading text-left font-medium">
               Producto
             </th>
-            {["Físico", "Reservado", "Disponible", "Mínimo"].map((label) => (
-              <th
-                key={label}
-                className="app-table-heading text-right font-medium"
-              >
-                {label}
-              </th>
-            ))}
+            {["Físico", "Reservado", "Disponible", "Mínimo", "Stock ideal"].map(
+              (label) => (
+                <th
+                  key={label}
+                  className="app-table-heading whitespace-nowrap text-right font-medium"
+                >
+                  {label}
+                </th>
+              ),
+            )}
             <th className="app-table-heading text-center font-medium">
               Estado
             </th>
@@ -87,6 +89,9 @@ export function StockInventoryTable({
                 <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">
                   {product.minStock}
                 </td>
+                <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">
+                  {product.idealStock ?? "—"}
+                </td>
                 <td className="px-5 py-3 text-center">
                   <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
                 </td>
@@ -116,9 +121,9 @@ export function StockInventoryTable({
                           <Settings2 />
                           Ajustar stock
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => minimum(product)}>
+                        <DropdownMenuItem onSelect={() => editLevels(product)}>
                           <SlidersHorizontal />
-                          Editar stock mínimo
+                          Editar niveles de stock
                         </DropdownMenuItem>
                       </DropdownMenuGroup>
                     </DropdownMenuContent>
@@ -130,7 +135,7 @@ export function StockInventoryTable({
           {products.length === 0 ? (
             <tr>
               <td
-                colSpan={7}
+                colSpan={8}
                 className="px-5 py-8 text-center text-muted-foreground"
               >
                 No hay productos que coincidan con la búsqueda.

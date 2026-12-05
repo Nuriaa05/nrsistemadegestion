@@ -2,6 +2,7 @@ import { NotFoundException } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 
 import { BarcodeService } from "../src/domain/barcode.service";
+import { StockRulesService } from "../src/domain/stock-rules.service";
 import { ProductsService } from "../src/modules/products/products.service";
 import { PrismaService } from "../src/prisma/prisma.service";
 import {
@@ -12,6 +13,7 @@ import {
 describe("ProductsService", () => {
   let db: SeededTestDatabase;
   let service: ProductsService;
+  let stock: StockRulesService;
 
   beforeEach(async () => {
     db = await createSeededTestDatabase();
@@ -20,6 +22,7 @@ describe("ProductsService", () => {
       providers: [
         ProductsService,
         BarcodeService,
+        StockRulesService,
         {
           provide: PrismaService,
           useValue: db.prisma,
@@ -28,6 +31,7 @@ describe("ProductsService", () => {
     }).compile();
 
     service = moduleRef.get(ProductsService);
+    stock = moduleRef.get(StockRulesService);
   });
 
   afterEach(async () => {
@@ -83,6 +87,34 @@ describe("ProductsService", () => {
     await expect(
       db.prisma.product.findUniqueOrThrow({ where: { id: "p1" } }),
     ).resolves.toMatchObject({ archived: false });
+  });
+
+  it("stores and clears the optional ideal stock without changing physical stock", async () => {
+    const initial = await service.findById("p1");
+    expect(initial).toMatchObject({ idealStock: null });
+
+    const target = { minStock: initial.minStock, idealStock: 36 };
+    await expect(service.update("p1", target)).resolves.toMatchObject({
+      idealStock: 36,
+      physicalStock: initial.physicalStock,
+    });
+    await expect(stock.getStockForProducts(["p1"])).resolves.toEqual([
+      expect.objectContaining({ idealStock: 36, minStock: initial.minStock }),
+    ]);
+
+    const nextMinimum = initial.minStock + 1;
+    await expect(
+      service.update("p1", { minStock: nextMinimum }),
+    ).resolves.toMatchObject({ idealStock: 36 });
+    const clearTarget = { minStock: nextMinimum, idealStock: null };
+    await service.update("p1", clearTarget);
+    await expect(stock.getStockForProducts(["p1"])).resolves.toEqual([
+      expect.objectContaining({
+        idealStock: null,
+        minStock: nextMinimum,
+        physicalStock: initial.physicalStock,
+      }),
+    ]);
   });
 
   it("audits initial stock when creating a product with physical stock", async () => {

@@ -125,6 +125,12 @@ export class UpdateProductDto {
   minStock?: number;
 
   @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2_147_483_647)
+  idealStock?: number | null;
+
+  @IsOptional()
   @IsBoolean()
   requiresCutModel?: boolean;
 

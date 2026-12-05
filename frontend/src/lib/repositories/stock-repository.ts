@@ -13,6 +13,7 @@ type ApiStockRow = Partial<InventoryValuation> & {
   barcode: string | null;
   productName: string;
   category: { id: string; name: string };
+  subcategory?: { id: string; name: string } | null;
   supplier: { id: string; name: string } | null;
   costAmountCents: number;
   marginPct: number;
@@ -21,6 +22,7 @@ type ApiStockRow = Partial<InventoryValuation> & {
   reservedStock: number;
   availableStock: number;
   minStock: number;
+  idealStock?: number | null;
   isFilmPack?: boolean;
   archived: boolean;
 };
@@ -70,6 +72,10 @@ function toProduct(row: ApiStockRow): Product {
     name: row.productName,
     categoryId: row.category.id,
     category: row.category.name as Category,
+    ...(row.subcategory && {
+      subcategoryId: row.subcategory.id,
+      subcategory: row.subcategory.name,
+    }),
     supplierId: row.supplier?.id ?? "",
     cost: amountCentsToPesos(row.costAmountCents),
     marginPct: row.marginPct,
@@ -78,6 +84,7 @@ function toProduct(row: ApiStockRow): Product {
     reservedStock: row.reservedStock,
     availableStock: row.availableStock,
     minStock: row.minStock,
+    idealStock: row.idealStock,
     isFilmPack: row.isFilmPack,
     archived: row.archived,
   };

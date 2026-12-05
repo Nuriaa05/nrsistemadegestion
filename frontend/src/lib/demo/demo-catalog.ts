@@ -431,6 +431,12 @@ function saveProduct(
     marginPct: demoInteger(body.marginPct, current?.marginPct),
     physicalStock: current?.physicalStock ?? demoInteger(body.physicalStock),
     minStock: demoInteger(body.minStock, current?.minStock),
+    idealStock:
+      body.idealStock === undefined
+        ? (current?.idealStock ?? null)
+        : body.idealStock === null
+          ? null
+          : demoInteger(body.idealStock),
     requiresCutModel:
       typeof body.requiresCutModel === "boolean"
         ? body.requiresCutModel

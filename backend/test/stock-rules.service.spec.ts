@@ -54,6 +54,29 @@ describe("StockRulesService", () => {
     );
   });
 
+  it("returns the subcategory assigned to each inventory product", async () => {
+    const product = await db.prisma.product.findUniqueOrThrow({
+      where: { id: "p1" },
+    });
+    const subcategory = await db.prisma.subcategory.create({
+      data: { name: "Accesorios de prueba", categoryId: product.categoryId },
+    });
+    await db.prisma.product.update({
+      where: { id: product.id },
+      data: { subcategoryId: subcategory.id },
+    });
+
+    await expect(service.getStockForProducts(["p1", "p2"])).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          productId: "p1",
+          subcategory: { id: subcategory.id, name: subcategory.name },
+        }),
+        expect.objectContaining({ productId: "p2", subcategory: null }),
+      ]),
+    );
+  });
+
   it("calculates available stock as physical minus reserved without using StockMovement", async () => {
     await createSale("pending-1", "000905", "Pendiente", "Confirmada", [
       { productId: "p1", qty: 8 },

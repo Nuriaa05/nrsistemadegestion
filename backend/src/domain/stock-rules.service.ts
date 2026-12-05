@@ -7,6 +7,7 @@ export type StockRulesClient = PrismaService | Prisma.TransactionClient;
 
 const stockProductInclude = {
   category: true,
+  subcategory: { select: { id: true, name: true } },
   supplier: true,
 } satisfies Prisma.ProductInclude;
 
@@ -29,6 +30,7 @@ export type StockReadModel = StockValuation & {
   barcode: string | null;
   productName: string;
   category: { id: string; name: string };
+  subcategory: { id: string; name: string } | null;
   supplier: { id: string; name: string } | null;
   costAmountCents: number;
   marginPct: number;
@@ -37,6 +39,7 @@ export type StockReadModel = StockValuation & {
   reservedStock: number;
   availableStock: number;
   minStock: number;
+  idealStock: number | null;
   archived: boolean;
   isFilmPack?: boolean;
 };
@@ -190,6 +193,7 @@ export class StockRulesService {
         id: product.category.id,
         name: product.category.name,
       },
+      subcategory: product.subcategory,
       supplier: product.supplier
         ? { id: product.supplier.id, name: product.supplier.name }
         : null,
@@ -200,6 +204,7 @@ export class StockRulesService {
       reservedStock,
       availableStock: product.physicalStock - reservedStock,
       minStock: product.minStock,
+      idealStock: product.idealStock,
       archived: product.archived,
       ...(product.isFilmPack ? { isFilmPack: true } : {}),
     };
