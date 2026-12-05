@@ -34,6 +34,7 @@ import { type Product, type StockMovement } from "@/lib/contracts";
 import type { StockSummary } from "@/lib/supplier-credit";
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
 import { invalidateInventoryQueries } from "@/lib/inventory-cache";
+import { pesosToAmountCents } from "@/lib/money";
 import {
   canShowLess,
   canShowMore,
@@ -64,6 +65,7 @@ import {
   Check,
   ChevronsUpDown,
   Info,
+  PackageMinus,
   Search,
   Settings2,
   Tag,
@@ -126,6 +128,19 @@ export function StockPage() {
     queryKey: ["stock", "products"],
     queryFn: () => stockRepository.getPhysicalStock(),
   });
+  const replenishment = useMemo(() => {
+    let productCount = 0;
+    let costAmountCents = 0;
+    for (const product of productsQuery.data ?? []) {
+      const available = stockRepository.getAvailableStock(product);
+      if (!product.archived && available > 0 && available < product.minStock) {
+        productCount += 1;
+        costAmountCents +=
+          (product.minStock - available) * pesosToAmountCents(product.cost);
+      }
+    }
+    return { productCount, costAmountCents };
+  }, [productsQuery.data]);
   const movementsQuery = useQuery({
     queryKey: ["stock", "movements"],
     queryFn: () => stockRepository.findAll(),
@@ -322,8 +337,8 @@ export function StockPage() {
         ) : (
           <div
             className={cn(
-              "grid grid-cols-1 gap-4",
-              wholesaleEnabled ? "sm:grid-cols-3" : "sm:grid-cols-2",
+              "grid grid-cols-1 gap-4 sm:grid-cols-2",
+              wholesaleEnabled ? "xl:grid-cols-4" : "md:grid-cols-3",
             )}
           >
             <KpiCard
@@ -364,6 +379,17 @@ export function StockPage() {
                 summaryPlaceholder
               }
               hint="Unidades físicas"
+            />
+            <KpiCard
+              label="Bajo mínimo"
+              metricColor="amber"
+              icon={<PackageMinus className="size-4" aria-hidden="true" />}
+              value={`${replenishment.productCount.toLocaleString("es-AR")} ${replenishment.productCount === 1 ? "producto" : "productos"}`}
+              hint={
+                Number.isSafeInteger(replenishment.costAmountCents)
+                  ? `~${money(replenishment.costAmountCents)} para reponer`
+                  : "Costo estimado no disponible"
+              }
             />
             {wholesaleEnabled && (
               <KpiCard

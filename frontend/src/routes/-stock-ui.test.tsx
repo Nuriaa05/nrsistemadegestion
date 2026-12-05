@@ -96,9 +96,51 @@ it.each([true, false])(
     );
     expect(html).toContain("Cantidad Stock");
     expect(html).toContain(">1.250</div>");
+    expect(html).toContain(">0 productos</div>");
+    expect(html).toContain("$0 para reponer");
     expect(html).not.toMatch(/Valor stock al costo|Valor minorista/);
     expect(html.includes("Valor mayorista")).toBe(wholesaleEnabled);
     expect(html).not.toMatch(/Gestionar deuda|Stock propio|>Deuda</);
     client.clear();
   },
 );
+
+it("estimates the purchase cost only for active products with available units below their minimum", () => {
+  const client = new QueryClient();
+  const products = [
+    { availableStock: 2, minStock: 5, cost: 12000 },
+    { availableStock: 1, minStock: 3, cost: 1000.25 },
+    { availableStock: 0, minStock: 5, cost: 12000 },
+    { availableStock: -1, minStock: 5, cost: 12000 },
+    { availableStock: 2, minStock: 2, cost: 12000 },
+    { availableStock: 2, minStock: 0, cost: 12000 },
+    { availableStock: 1, minStock: 3, cost: 12000, archived: true },
+  ].map(
+    (product, index): Product => ({
+      ...product,
+      id: String(index),
+      itemType: "Product",
+      barcode: "",
+      name: `Producto ${index}`,
+      category: "Otros",
+      supplierId: "",
+      marginPct: 50,
+      price: product.cost * 1.5,
+      stock: product.availableStock + 10,
+      reservedStock: 10,
+    }),
+  );
+  client.setQueryData(["stock", "products"], products);
+  client.setQueryData(["stock", "movements"], []);
+  client.setQueryData(["stock", "summary"], { physicalStock: 77 });
+
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <StockPage />
+    </QueryClientProvider>,
+  );
+  expect(html).toContain("Bajo mínimo");
+  expect(html).toContain(">2 productos</div>");
+  expect(html).toContain("~$38.000,50 para reponer");
+  client.clear();
+});
