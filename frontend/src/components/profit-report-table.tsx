@@ -52,12 +52,12 @@ export function ProfitReportTable({
   return (
     <Card aria-busy={disabled}>
       <CardHeader
-        title="Detalle de ganancias"
+        title="Detalle de ganancia bruta"
         description="Ventas entregadas menos el costo histórico de sus productos. Los períodos parciales incluyen solo los días seleccionados."
       />
       <div
         role="region"
-        aria-label="Detalle de ganancias"
+        aria-label="Detalle de ganancia bruta"
         tabIndex={0}
         className={cn(
           "overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring print:max-h-none print:overflow-visible",
@@ -78,7 +78,7 @@ export function ProfitReportTable({
                 "Cantidad de ventas",
                 "Ventas",
                 "Costo",
-                "Ganancia",
+                "Ganancia bruta",
               ].map((label) => (
                 <th key={label} className="app-table-heading font-medium">
                   {label}

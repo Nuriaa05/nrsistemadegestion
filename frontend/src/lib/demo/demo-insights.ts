@@ -434,10 +434,10 @@ function demoProductSales(
     amounts.profitAmountCents =
       amounts.costAmountCents === null
         ? null
-        : amounts.netAmountCents - amounts.costAmountCents;
+        : amounts.revenueAmountCents - amounts.costAmountCents;
     amounts.marginPct =
-      amounts.profitAmountCents !== null && amounts.netAmountCents > 0
-        ? (100 * amounts.profitAmountCents) / amounts.netAmountCents
+      amounts.profitAmountCents !== null && amounts.revenueAmountCents > 0
+        ? (100 * amounts.profitAmountCents) / amounts.revenueAmountCents
         : null;
   };
   for (const row of rows.values()) {

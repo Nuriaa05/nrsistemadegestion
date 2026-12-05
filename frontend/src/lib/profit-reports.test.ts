@@ -284,7 +284,10 @@ describe("profit report navigation and exports", () => {
       "Costo de productos vendidos ARS",
       summary.cost,
     ]);
-    expect(rows).toContainEqual(["Ganancia del período ARS", summary.profit]);
+    expect(rows).toContainEqual([
+      "Ganancia bruta del período ARS",
+      summary.profit,
+    ]);
     expect(
       rows.some((row) => row[0] === "Total" || row[0] === "Total del período"),
     ).toBe(false);
@@ -350,7 +353,10 @@ describe("profit report navigation and exports", () => {
       "Costo de productos vendidos ARS",
       "No disponible",
     ]);
-    expect(rows).toContainEqual(["Ganancia del período ARS", "No disponible"]);
+    expect(rows).toContainEqual([
+      "Ganancia bruta del período ARS",
+      "No disponible",
+    ]);
     expect(rows.some((row) => row[0] === "Total")).toBe(false);
   });
 });

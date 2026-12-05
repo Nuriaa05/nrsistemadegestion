@@ -102,7 +102,7 @@ function ProfitExports({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="print:hidden">
-        <DropdownMenuLabel>Ganancias del período</DropdownMenuLabel>
+        <DropdownMenuLabel>Ganancia bruta del período</DropdownMenuLabel>
         <DropdownMenuItem
           disabled={exportsDisabled}
           onClick={() => {
@@ -164,7 +164,7 @@ export function ProfitReportPage({
   return (
     <AppShell
       title="Reportes"
-      subtitle="Ventas entregadas y ganancia de los productos vendidos"
+      subtitle="Total de ventas entregadas menos costo histórico de los productos vendidos"
       actions={
         <>
           <ReportDateRangePicker
@@ -186,14 +186,14 @@ export function ProfitReportPage({
       {navigation}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="app-card-title font-semibold">Ganancias</h2>
+          <h2 className="app-card-title font-semibold">Ganancia bruta</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {getReportRangeLabel(dates)}
           </p>
         </div>
         <div
           role="group"
-          aria-label="Período de ganancias"
+          aria-label="Período de ganancia bruta"
           className="inline-flex max-w-full flex-wrap rounded-md border border-border bg-muted/40 p-0.5 print:hidden"
         >
           {(["day", "tenDays", "month"] as const).map((group) => (
@@ -224,11 +224,13 @@ export function ProfitReportPage({
         role="status"
         className={busy ? "text-xs text-muted-foreground" : "sr-only"}
       >
-        {busy ? "Actualizando ganancias..." : "Ganancias actualizadas."}
+        {busy
+          ? "Actualizando ganancia bruta..."
+          : "Ganancia bruta actualizada."}
       </p>
       {query.isError ? (
         <Card className="app-card-body text-sm" role="alert">
-          No se pudieron cargar las ganancias.
+          No se pudo cargar la ganancia bruta.
           <p className="mt-1 text-muted-foreground">
             {query.error instanceof Error
               ? query.error.message
@@ -245,7 +247,7 @@ export function ProfitReportPage({
         </Card>
       ) : !report ? (
         <Card className="app-card-body text-sm text-muted-foreground">
-          Cargando ganancias...
+          Cargando ganancia bruta...
         </Card>
       ) : (
         <>
@@ -279,7 +281,7 @@ export function ProfitReportPage({
                   ? "[&_.app-metric-value]:text-destructive"
                   : undefined
               }
-              label="Ganancia del período"
+              label="Ganancia bruta del período"
               value={formatProfitAmount(report.summary.profit)}
               current={report.summary.profit}
               previous={report.previous?.summary.profit}

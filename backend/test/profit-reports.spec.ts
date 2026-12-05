@@ -85,6 +85,7 @@ describe("Profit reports API", () => {
     deliveredAt: string,
     input: {
       revenue?: number;
+      subtotal?: number;
       cost?: number | null;
       saleDate?: string;
       status?: string;
@@ -101,7 +102,7 @@ describe("Profit reports API", () => {
         deliveryStatus: input.deliveryStatus ?? "Entregado",
         customerName: input.customerName,
         totalAmountCents: input.revenue ?? 1001,
-        subtotalAmountCents: input.revenue ?? 1001,
+        subtotalAmountCents: input.subtotal ?? input.revenue ?? 1001,
         items: {
           create: {
             productId: "a",
@@ -109,8 +110,8 @@ describe("Profit reports API", () => {
             productName: "Product",
             barcode: "a",
             qty: 1,
-            unitPriceAmountCents: input.revenue ?? 1001,
-            lineTotalAmountCents: input.revenue ?? 1001,
+            unitPriceAmountCents: input.subtotal ?? input.revenue ?? 1001,
+            lineTotalAmountCents: input.subtotal ?? input.revenue ?? 1001,
           },
         },
       },
@@ -232,10 +233,11 @@ describe("Profit reports API", () => {
       .expect(({ body }) => expect(body.rows).toEqual([]));
   });
 
-  it("reports product codes, historical base amounts and profit per product", async () => {
+  it("uses the final sale amount and historical cost for gross profit per product", async () => {
     const saved = await sale("2026-11-02T15:00:00Z", {
-      revenue: 1500000,
-      cost: 250050,
+      revenue: 263800,
+      subtotal: 263780,
+      cost: 150000,
     });
     await db.prisma.sale.update({
       where: { id: saved.id },
@@ -245,7 +247,7 @@ describe("Profit reports API", () => {
             {
               itemType: "Product",
               itemId: "a",
-              retailBasePriceAmountCents: 1239669,
+              retailBasePriceAmountCents: 218000,
             },
           ],
         }),
@@ -254,10 +256,10 @@ describe("Profit reports API", () => {
     await sale("2026-11-03T15:00:00Z", { cost: null });
     const totals = {
       qty: 1,
-      revenueAmountCents: 1500000,
-      netAmountCents: 1239669,
-      costAmountCents: 250050,
-      profitAmountCents: 989619,
+      revenueAmountCents: 263800,
+      netAmountCents: 218017,
+      costAmountCents: 150000,
+      profitAmountCents: 113800,
     };
     await request(app.getHttpServer())
       .get("/api/reports/product-sales")
@@ -268,7 +270,12 @@ describe("Profit reports API", () => {
           summary: totals,
           rows: [{ code: "a", name: "Product", ...totals }],
         });
+        expect(body.summary.marginPct).toBeCloseTo((100 * 113800) / 263800);
+        expect(body.rows[0].marginPct).toBeCloseTo(body.summary.marginPct);
       });
+    await report("2026-11-02", "2026-11-03").expect(200).expect(({ body }) => {
+      expect(body.summary.profitAmountCents).toBe(totals.profitAmountCents);
+    });
     await request(app.getHttpServer())
       .get("/api/reports/product-sales")
       .query({ from: midnight("2026-11-03"), to: midnight("2026-11-04") })

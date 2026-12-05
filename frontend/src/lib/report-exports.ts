@@ -125,7 +125,7 @@ export function buildTopProductsExportRows(
       "Monto vendido neto ARS",
       "Costo total ARS",
       "Margen %",
-      "Ganancia ARS",
+      "Ganancia bruta ARS",
       "Participación %",
     ],
     ...report.rows.map((row) => [

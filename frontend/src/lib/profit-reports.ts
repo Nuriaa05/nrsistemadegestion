@@ -15,7 +15,7 @@ import type {
 
 export const reportViewLabels = {
   ventas: "Ventas",
-  ganancias: "Ganancias",
+  ganancias: "Ganancia bruta",
 };
 export type ReportView = keyof typeof reportViewLabels;
 export type ReportSearch = {
@@ -108,19 +108,22 @@ export const profitExportAmount = (value: number | null): CsvCell =>
 
 export function buildProfitExportRows(report: ProfitReport): CsvCell[][] {
   return [
-    ["Reporte", "Ganancias"],
+    ["Reporte", "Ganancia bruta"],
     ["Período", getReportRangeLabel(report)],
     ["Agrupación", profitGroupingLabels[report.groupBy]],
     [
       "Cálculo",
-      "Ventas entregadas menos costo histórico de los productos vendidos",
+      "Total de ventas entregadas menos costo histórico de los productos vendidos",
     ],
     ["Ventas entregadas del período ARS", report.summary.revenue],
     [
       "Costo de productos vendidos ARS",
       profitExportAmount(report.summary.cost),
     ],
-    ["Ganancia del período ARS", profitExportAmount(report.summary.profit)],
+    [
+      "Ganancia bruta del período ARS",
+      profitExportAmount(report.summary.profit),
+    ],
     [],
     [
       "Período",
@@ -128,7 +131,7 @@ export function buildProfitExportRows(report: ProfitReport): CsvCell[][] {
       "Cantidad de ventas",
       "Ventas ARS",
       "Costo ARS",
-      "Ganancia ARS",
+      "Ganancia bruta ARS",
       "Ventas sin historial de costo completo",
     ],
     ...report.buckets.map((bucket) => [
@@ -149,7 +152,7 @@ export function buildProfitSalesExportRows(
   summary: ProfitSummary,
 ): CsvCell[][] {
   return [
-    ["Reporte", "Ventas y ganancias"],
+    ["Reporte", "Ventas y ganancia bruta"],
     ["Período", getReportRangeLabel(dates)],
     ["Cantidad de ventas", summary.salesCount],
     ["Ventas sin historial de costo completo", summary.missingCostSalesCount],
@@ -161,7 +164,7 @@ export function buildProfitSalesExportRows(
       "Fecha de entrega",
       "Venta ARS",
       "Costo ARS",
-      "Ganancia ARS",
+      "Ganancia bruta ARS",
       "Historial de costo completo",
     ],
     ...sales.map((sale) => [

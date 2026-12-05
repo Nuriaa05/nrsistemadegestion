@@ -87,8 +87,8 @@ describe("report exports", () => {
       revenueAmountCents: 1500000,
       netAmountCents: 1239669,
       costAmountCents: 250050,
-      profitAmountCents: 989619,
-      marginPct: 79.83,
+      profitAmountCents: 1249950,
+      marginPct: 83.33,
     };
     const products = Array.from({ length: 12 }, (_, index) => ({
       ...metrics,
@@ -114,6 +114,7 @@ describe("report exports", () => {
     });
 
     expect(rows).toHaveLength(15);
+    expect(rows[0]).toContain("Ganancia bruta ARS");
     expect(rows[12]).toEqual([
       "Producto 12",
       "00012",
@@ -121,8 +122,8 @@ describe("report exports", () => {
       15000,
       12396.69,
       2500.5,
-      79.83,
-      9896.19,
+      83.33,
+      12499.5,
       100 / 12,
     ]);
     expect(rows.at(-1)).toEqual([

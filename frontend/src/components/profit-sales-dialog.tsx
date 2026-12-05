@@ -90,7 +90,7 @@ export function ProfitSalesDialog({
     >
       <DialogContent className="max-w-5xl">
         <DialogHeader>
-          <DialogTitle>Ventas y ganancias</DialogTitle>
+          <DialogTitle>Ventas y ganancia bruta</DialogTitle>
           <DialogDescription>
             {getReportRangeLabel(dates)} · Ventas entregadas, con sus importes y
             costos originales.
@@ -129,7 +129,7 @@ export function ProfitSalesDialog({
               {data.total} ventas · Ventas:{" "}
               <strong>{formatARS(data.summary.revenue)}</strong> · Costo:{" "}
               <strong>{formatProfitAmount(data.summary.cost)}</strong> ·
-              Ganancia:{" "}
+              Ganancia bruta{" "}
               <strong>{formatProfitAmount(data.summary.profit)}</strong>
             </p>
             <p role="status" className="text-xs text-muted-foreground">
@@ -150,7 +150,7 @@ export function ProfitSalesDialog({
                       "Entrega",
                       "Venta",
                       "Costo",
-                      "Ganancia",
+                      "Ganancia bruta",
                     ].map((label) => (
                       <th key={label} className="app-table-heading font-medium">
                         {label}

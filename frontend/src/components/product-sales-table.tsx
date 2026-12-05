@@ -18,7 +18,7 @@ const columns = [
   "Monto vendido neto",
   "Costo total",
   "Margen",
-  "Ganancia",
+  "Ganancia bruta",
   "Participación",
 ];
 
@@ -128,8 +128,8 @@ export function ProductSalesTable({ rows, summary }: ProductSalesReport) {
       </div>
       {summary.costAmountCents === null && (
         <p className="px-5 py-3 text-xs text-muted-foreground">
-          El costo y la ganancia figuran como «No disponible» si falta el costo
-          histórico.
+          El costo y la ganancia bruta figuran como «No disponible» si falta el
+          costo histórico.
         </p>
       )}
     </>

@@ -92,7 +92,7 @@ export function Dashboard() {
           <KpiCard
             metricColor="green"
             icon={<ChartNoAxesCombined className="size-4" aria-hidden="true" />}
-            label="Ganancia de hoy"
+            label="Ganancia bruta de hoy"
             value={
               summary.todayProfit?.profit != null
                 ? formatARS(summary.todayProfit.profit)
@@ -103,7 +103,7 @@ export function Dashboard() {
                 <p>
                   {summary.todayProfit?.missingCostSalesCount
                     ? `${summary.todayProfit.missingCostSalesCount} ${summary.todayProfit.missingCostSalesCount === 1 ? "venta sin costo histórico completo" : "ventas sin costo histórico completo"}`
-                    : "Ventas entregadas menos costo"}
+                    : "Total vendido menos costo histórico"}
                 </p>
                 <Link
                   to="/reportes"

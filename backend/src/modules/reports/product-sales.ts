@@ -49,13 +49,13 @@ function withProfit<T extends Amounts>(row: T) {
   const profitAmountCents =
     row.costAmountCents === null
       ? null
-      : safeAmount(row.netAmountCents - row.costAmountCents);
+      : safeAmount(row.revenueAmountCents - row.costAmountCents);
   return {
     ...row,
     profitAmountCents,
     marginPct:
-      profitAmountCents !== null && row.netAmountCents > 0
-        ? (100 * profitAmountCents) / row.netAmountCents
+      profitAmountCents !== null && row.revenueAmountCents > 0
+        ? (100 * profitAmountCents) / row.revenueAmountCents
         : null,
   };
 }
