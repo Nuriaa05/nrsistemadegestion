@@ -240,11 +240,11 @@ export function AppShell({
     <>
       <div className="flex flex-col items-center gap-2 border-b border-sidebar-border px-2 pb-5 pt-1">
         <img
-          src="/brand/nr-logo.png"
+          src="/brand/nr-logo.png?v=2"
           alt="NR Sistema de Gestión"
-          width={150}
-          height={126}
-          className="h-auto w-[150px]"
+          width={128}
+          height={128}
+          className="size-32 object-contain"
         />
         <span className="text-xs text-sidebar-muted">Gestión comercial</span>
       </div>
@@ -288,9 +288,13 @@ export function AppShell({
         })}
       </nav>
       <div className="mt-auto flex items-center gap-2.5 rounded-lg border border-sidebar-border bg-card p-2.5">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white">
-          NR
-        </span>
+        <img
+          src="/brand/nr-logo.png?v=2"
+          alt=""
+          width={32}
+          height={32}
+          className="size-8 shrink-0 object-contain"
+        />
         <div className="min-w-0 leading-tight">
           <div className="text-sm font-semibold text-sidebar-foreground">
             NR Sistema de Gestión

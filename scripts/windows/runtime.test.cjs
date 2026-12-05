@@ -46,7 +46,8 @@ test('keeps the logo colors and transparency in Windows icon sizes', { skip: pro
       $bitmap = $icon.ToBitmap()
       try {
         $colors = @{}
-        $bluePixels = 0
+        $warmPixels = 0
+        $coolPixels = 0
         $whitePixels = 0
         $transparentPixels = 0
         for ($x = 0; $x -lt $bitmap.Width; $x++) {
@@ -55,16 +56,18 @@ test('keeps the logo colors and transparency in Windows icon sizes', { skip: pro
             if ($color.A -eq 0) { $transparentPixels++ }
             else {
               $colors[$color.ToArgb()] = $true
-              if ($color.A -gt 200 -and $color.R -lt 40 -and $color.G -lt 50 -and $color.B -ge 50 -and $color.B -le 72) { $bluePixels++ }
+              if ($color.A -gt 200 -and $color.R -gt 170 -and $color.R -gt ($color.B + 50) -and $color.R -gt ($color.G + 35)) { $warmPixels++ }
+              if ($color.A -gt 200 -and $color.B -gt 135 -and $color.B -gt ($color.R + 40)) { $coolPixels++ }
               if ($color.A -gt 200 -and $color.R -gt 225 -and $color.G -gt 225 -and $color.B -gt 225) { $whitePixels++ }
             }
           }
         }
-        @{ colors = $colors.Count; bluePixels = $bluePixels; whitePixels = $whitePixels; transparentPixels = $transparentPixels } | ConvertTo-Json -Compress
+        @{ colors = $colors.Count; warmPixels = $warmPixels; coolPixels = $coolPixels; whitePixels = $whitePixels; transparentPixels = $transparentPixels } | ConvertTo-Json -Compress
       } finally { $bitmap.Dispose(); $icon.Dispose() }
     `], { windowsHide: true, encoding: 'utf8', env: { ...process.env, NR_BUILD_ICON_PATH: iconPath } }));
     assert.ok(rendered.colors > 8, 'Windows must render the antialiased logo');
-    assert.ok(rendered.bluePixels > 100, 'the blue background must remain visible at shortcut size');
+    assert.ok(rendered.warmPixels > 30, 'the warm logo colors must remain visible at shortcut size');
+    assert.ok(rendered.coolPixels > 30, 'the cool logo colors must remain visible at shortcut size');
     assert.ok(rendered.whitePixels > 12, 'the white lettering must remain visible at shortcut size');
     assert.ok(rendered.transparentPixels > 100, 'the icon background must remain transparent');
   });

@@ -56,9 +56,22 @@ function LoginForm({ onLogin }: { onLogin: (session: OnlineSession) => void }) {
   return (
     <main className="grid min-h-dvh place-items-center bg-background p-4">
       <section className="w-full max-w-sm space-y-6 rounded-xl border border-border bg-card p-6 text-card-foreground sm:p-8">
-        <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">NR Sistema de Gestión</p>
-          <h1 className="text-xl font-semibold">Iniciar sesión</h1>
+        <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <img
+              src="/brand/nr-logo.png?v=2"
+              alt=""
+              width={56}
+              height={56}
+              className="size-14 shrink-0 object-contain"
+            />
+            <div className="space-y-1">
+              <p className="text-sm text-muted-foreground">
+                NR Sistema de Gestión
+              </p>
+              <h1 className="text-xl font-semibold">Iniciar sesión</h1>
+            </div>
+          </div>
           {import.meta.env.MODE === "demo" && (
             <p className="text-sm text-muted-foreground">
               Usuario <strong>demo</strong> · Contraseña{" "}
