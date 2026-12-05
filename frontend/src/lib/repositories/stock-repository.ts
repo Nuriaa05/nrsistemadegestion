@@ -25,6 +25,8 @@ type ApiStockRow = Partial<InventoryValuation> & {
   minStock: number;
   idealStock?: number | null;
   isFilmPack?: boolean;
+  saleEnabled?: boolean;
+  requiresCutModel?: boolean;
   archived: boolean;
 };
 
@@ -88,6 +90,8 @@ function toProduct(row: ApiStockRow): Product {
     minStock: row.minStock,
     idealStock: row.idealStock,
     isFilmPack: row.isFilmPack,
+    saleEnabled: row.saleEnabled,
+    requiresCutModel: row.requiresCutModel,
     archived: row.archived,
   };
 }

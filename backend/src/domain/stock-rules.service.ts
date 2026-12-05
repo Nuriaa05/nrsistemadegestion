@@ -44,6 +44,8 @@ export type StockReadModel = StockValuation & {
   idealStock: number | null;
   archived: boolean;
   isFilmPack?: boolean;
+  saleEnabled: boolean;
+  requiresCutModel: boolean;
 };
 
 @Injectable()
@@ -247,6 +249,8 @@ export class StockRulesService {
       minStock: product.minStock,
       idealStock: product.idealStock,
       archived: product.archived,
+      saleEnabled: product.saleEnabled,
+      requiresCutModel: product.requiresCutModel,
       ...(product.isFilmPack ? { isFilmPack: true } : {}),
     };
   }

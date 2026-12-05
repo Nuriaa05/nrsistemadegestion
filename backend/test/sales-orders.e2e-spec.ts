@@ -66,6 +66,33 @@ describe("Pedidos con seña", () => {
     );
   }
 
+  it("rechaza cotizar o guardar un producto deshabilitado aunque quede stock", async () => {
+    const cart = { customerId, items: [{ productId: "p1", qty: 1 }] };
+    const quote = () => http().post("/api/sales-orders/quote").send(cart);
+    const { body: reviewed } = await quote().expect(200);
+    await db.prisma.product.update({
+      where: { id: "p1" },
+      data: { saleEnabled: false },
+    });
+    try {
+      expect(await stock()).toMatchObject({ availableStock: 24, saleEnabled: false });
+      await quote().expect(400);
+      await http().post("/api/sales-orders").send({
+        ...cart,
+        operationId: "pedido-producto-deshabilitado",
+        depositAmountCents: 10000,
+        paymentMethodId: "pm2",
+        expectedPricingFingerprint: reviewed.fingerprint,
+      }).expect(400);
+      expect(await stock()).toMatchObject({ reservedStock: 0 });
+    } finally {
+      await db.prisma.product.update({
+        where: { id: "p1" },
+        data: { saleEnabled: true },
+      });
+    }
+  });
+
   it("conserva el precio acordado, reserva existencias y cobra cada importe en su propia caja", async () => {
     await order("pedido-sin-caja", 1).expect(409);
     const { body: first } = await http()

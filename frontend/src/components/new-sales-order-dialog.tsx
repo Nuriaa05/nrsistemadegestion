@@ -48,10 +48,12 @@ export function NewSalesOrderDialog({
       ?.filter(
         (product) =>
           !product.archived &&
+          product.saleEnabled !== false &&
           !product.isFilmPack &&
+          !product.requiresCutModel &&
           (product.availableStock ?? 0) > 0 &&
           (product.name.toLocaleLowerCase("es-AR").includes(searchTerm) ||
-            product.barcode.includes(searchTerm)),
+            product.barcode.toLocaleLowerCase("es-AR").includes(searchTerm)),
       )
       .slice(0, 8) ?? [];
   const cart = {
