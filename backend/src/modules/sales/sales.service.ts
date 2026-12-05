@@ -32,6 +32,7 @@ import {
 } from "../price-lists/pricing-resolver";
 import { canonicalPayload, money } from "../collections/finance-rules";
 import { catalogSaleEnabled, filmPricingSelect } from "../products/film-pricing";
+import { resolveProfitRange } from "../reports/profit-report";
 import {
   persistSaleFinance,
   prepareSaleFinance,
@@ -267,9 +268,19 @@ export class SalesService {
     return sales.map((sale) => this.serializeSale(sale));
   }
 
-  async findCuts() {
+  async findCuts(from?: string, to?: string) {
+    const range =
+      from !== undefined || to !== undefined
+        ? resolveProfitRange(from, to)
+        : undefined;
     const items = await this.prisma.saleItem.findMany({
-      where: { cutModels: { not: null }, sale: { deliveryStatus: "Entregado" } },
+      where: {
+        cutModels: { not: null },
+        sale: {
+          deliveryStatus: "Entregado",
+          date: range ? { gte: range.start, lt: range.end } : undefined,
+        },
+      },
       select: {
         productId: true,
         stockProductId: true,

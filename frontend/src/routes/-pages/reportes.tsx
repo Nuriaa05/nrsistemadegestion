@@ -4,11 +4,6 @@ import { ReportBarChart } from "@/components/report-bar-chart";
 import { RankingSortControl } from "@/components/ranking-sort-control";
 import { ProductSalesTable } from "@/components/product-sales-table";
 import { SaleCutReport } from "@/components/sale-cut-report";
-import { SalesClassificationReport } from "@/components/sales-classification-report";
-import {
-  CustomerPurchasesReport,
-  PhoneModelSalesReport,
-} from "@/components/report-purchase-rankings";
 import {
   dateRangeToReportSearch,
   getProfitDaySearch,
@@ -18,12 +13,21 @@ import {
   type ReportView,
 } from "@/lib/profit-reports";
 import { buildReportDateRange } from "@/lib/report-exports";
-import { Card, CardToolbar, KpiCard, CardFooter } from "@/components/ui/card";
+import { Card, CardToolbar, CardFooter } from "@/components/ui/card";
+import { ReportKpiCard } from "@/components/report-kpi-card";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import type { SalesClassificationFilters } from "@/lib/repositories/reports-repository";
+import { settingsRepository } from "@/lib/repositories/settings-repository";
 import { ReportDateRangePicker } from "@/components/report-date-range-picker";
-import { getReportShortcut } from "@/lib/report-date-range";
 import { downloadCSV, type CsvCell } from "@/lib/csv";
 import { buildSalesExportRows } from "@/lib/data-export";
 import {
@@ -36,7 +40,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatARS } from "@/lib/formatters";
 import {
-  buildConsumptionExportRows,
+  buildFilmPackConsumptionExportRows,
   buildTopProductsExportRows,
   getReportRangeLabel,
   getTopProductsSortLabel,
@@ -59,6 +63,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Package,
   ReceiptText,
   ShoppingCart,
   TrendingUp,
@@ -91,13 +96,7 @@ export function ReportesPage() {
   const profitDates = getProfitReportDates(
     view === "ganancias" ? selectedDates : rememberedDates.ganancias,
   );
-  const activeDates =
-    view === "ganancias"
-      ? profitDates
-      : view === "clientes"
-        ? (selectedDates ?? getReportShortcut("thisMonth"))
-        : selectedDates;
-  const salesDates = view === "ventas" ? selectedDates : rememberedDates.ventas;
+  const activeDates = view === "ganancias" ? profitDates : selectedDates;
 
   const changeDates = (range: ReportDateRange | undefined) => {
     void navigate({
@@ -174,35 +173,9 @@ export function ReportesPage() {
       />
     );
   }
-  if (view === "clientes" || view === "modelos") {
-    return (
-      <AppShell
-        title="Reportes"
-        subtitle="Análisis comercial e indicadores"
-        actions={
-          <ReportDateRangePicker
-            value={activeDates}
-            onChange={changeDates}
-            resetLabel={
-              view === "clientes" ? "Volver al mes actual" : undefined
-            }
-          />
-        }
-      >
-        {navigation}
-        <div className="mt-5">
-          {view === "clientes" ? (
-            <CustomerPurchasesReport dates={activeDates} />
-          ) : (
-            <PhoneModelSalesReport dates={activeDates} />
-          )}
-        </div>
-      </AppShell>
-    );
-  }
   return (
     <ReportsContent
-      dateRange={salesDates}
+      dateRange={selectedDates}
       onDateRangeChange={changeDates}
       navigation={navigation}
       period={search.periodo ?? "hour"}
@@ -249,6 +222,9 @@ function ReportsContent({
     };
   }, []);
   const [rankingSort, setRankingSort] = useState<TopProductsSort>("quantity");
+  const [productFilters, setProductFilters] =
+    useState<SalesClassificationFilters>({});
+  const { categoryId, subcategoryId } = productFilters;
   const [detailScope, setDetailScope] = useState<"bucket" | "all">("bucket");
   const [isExportingSales, setIsExportingSales] = useState(false);
   const [visibleBestSellingCount, setVisibleBestSellingCount] = useState(
@@ -269,14 +245,39 @@ function ReportsContent({
     placeholderData: keepPreviousData,
   });
   const bestSellingQuery = useQuery({
-    queryKey: ["reports", "product-sales", reportFilter, rankingSort],
+    queryKey: [
+      "reports",
+      "product-sales",
+      reportFilter,
+      rankingSort,
+      productFilters,
+    ],
     queryFn: () =>
-      reportsRepository.getProductSalesReport(reportFilter, rankingSort),
-    placeholderData: keepPreviousData,
+      reportsRepository.getProductSalesReport(
+        reportFilter,
+        rankingSort,
+        productFilters,
+      ),
   });
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: settingsRepository.getSettings,
+  });
+  const categories = settingsQuery.data?.categories ?? [];
+  const subcategories = categories
+    .filter(({ id }) => !categoryId || id === categoryId)
+    .flatMap((category) =>
+      (category.subcategories ?? []).map(({ id, name }) => ({
+        id,
+        label: categoryId ? name : `${category.name} / ${name}`,
+      })),
+    );
   const productConsumptionQuery = useQuery({
-    queryKey: ["reports", "product-consumption", reportFilter],
-    queryFn: () => reportsRepository.getProductConsumption(reportFilter),
+    queryKey: ["reports", "film-pack-consumption", reportFilter],
+    queryFn: () =>
+      reportsRepository.getProductConsumption(reportFilter, {
+        filmPacksOnly: true,
+      }),
     placeholderData: keepPreviousData,
   });
   const paymentBreakdownQuery = useQuery({
@@ -348,7 +349,7 @@ function ReportsContent({
   );
   const soldItemQty = bestSellingQuery.data?.summary.qty ?? 0;
   const consumedProductQty = productConsumption.reduce(
-    (sum, item) => sum + item.totalQty,
+    (sum, item) => sum + item.deliveredQty,
     0,
   );
   const byPayment = paymentBreakdownQuery.data ?? [];
@@ -356,13 +357,11 @@ function ReportsContent({
   const isLoading =
     commercialSummaryQuery.isLoading ||
     salesDatasetQuery.isLoading ||
-    bestSellingQuery.isLoading ||
     productConsumptionQuery.isLoading ||
     paymentBreakdownQuery.isLoading;
   const hasError =
     commercialSummaryQuery.error ||
     salesDatasetQuery.error ||
-    bestSellingQuery.error ||
     productConsumptionQuery.error ||
     paymentBreakdownQuery.error;
   const isRefreshing =
@@ -394,7 +393,7 @@ function ReportsContent({
 
   useEffect(() => {
     setVisibleBestSellingCount(REPORT_PREVIEW_INCREMENT);
-  }, [reportFilter, rankingSort]);
+  }, [reportFilter, rankingSort, productFilters]);
 
   useEffect(() => {
     setVisibleConsumptionCount(REPORT_PREVIEW_INCREMENT);
@@ -434,6 +433,14 @@ function ReportsContent({
     const rows = [
       ["Rango", reportLabel],
       ["Criterio", getTopProductsSortLabel(rankingSort)],
+      [
+        "Rubro",
+        categories.find(({ id }) => id === categoryId)?.name ?? "Todos",
+      ],
+      [
+        "Subrubro",
+        subcategories.find(({ id }) => id === subcategoryId)?.label ?? "Todos",
+      ],
       [],
       ...buildTopProductsExportRows(bestSellingQuery.data),
     ];
@@ -444,9 +451,9 @@ function ReportsContent({
     const rows = [
       ["Rango", reportLabel],
       [],
-      ...buildConsumptionExportRows(productConsumption),
+      ...buildFilmPackConsumptionExportRows(productConsumption),
     ];
-    downloadCSV(`consumo-productos-${exportRange}.csv`, rows);
+    downloadCSV(`consumo-packs-laminas-${exportRange}.csv`, rows);
   };
 
   const exportSalesCSV = async () => {
@@ -505,7 +512,6 @@ function ReportsContent({
             onClick={() => {
               void commercialSummaryQuery.refetch();
               void salesDatasetQuery.refetch();
-              void bestSellingQuery.refetch();
               void productConsumptionQuery.refetch();
               void paymentBreakdownQuery.refetch();
             }}
@@ -516,6 +522,13 @@ function ReportsContent({
       </AppShell>
     );
   }
+
+  const { day: previousDay, period: previousPeriod } =
+    commercialSummary.comparison ?? {};
+  const salesCount =
+    commercialSummary.deliveredSalesCount + commercialSummary.pendingSalesCount;
+  const comparisonHint = dateRange ? reportLabel : "Mes actual hasta hoy";
+  const comparingPeriod = commercialSummaryQuery.isPlaceholderData;
 
   return (
     <AppShell
@@ -539,7 +552,7 @@ function ReportsContent({
                 <FileSpreadsheet /> Período actual ({meta.title})
               </DropdownMenuItem>
               <DropdownMenuItem
-                disabled={bestSellingQuery.isFetching}
+                disabled={bestSellingQuery.isFetching || !bestSellingQuery.data}
                 onClick={exportTopProductsCSV}
               >
                 <FileSpreadsheet /> Productos vendidos ({reportLabel})
@@ -548,7 +561,7 @@ function ReportsContent({
                 disabled={productConsumptionQuery.isFetching}
                 onClick={exportConsumptionCSV}
               >
-                <FileSpreadsheet /> Consumo por producto
+                <FileSpreadsheet /> Consumo de packs de láminas
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={isExportingSales || isRefreshing}
@@ -575,8 +588,8 @@ function ReportsContent({
           : "Vista sin filtro de fechas"}
       </p>
       {navigation}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-        <KpiCard
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <ReportKpiCard
           icon={
             <ReceiptText className="size-4 text-accent" aria-hidden="true" />
           }
@@ -584,28 +597,60 @@ function ReportsContent({
           hint={dateRange ? reportLabel : undefined}
           value={
             dateRange
-              ? String(
-                  commercialSummary.deliveredSalesCount +
-                    commercialSummary.pendingSalesCount,
-                )
+              ? String(salesCount)
               : formatARS(commercialSummary.dailyTotal)
           }
+          current={dateRange ? salesCount : commercialSummary.dailyTotal}
+          previous={
+            dateRange
+              ? previousPeriod?.salesCount
+              : previousDay
+                ? previousDay.totalAmountCents / 100
+                : undefined
+          }
+          previousDates={dateRange ? previousPeriod : previousDay}
+          isRefreshing={comparingPeriod}
         />
-        <KpiCard
+        <ReportKpiCard
           icon={
             <TrendingUp className="size-4 text-success" aria-hidden="true" />
           }
           label={dateRange ? "Ventas del período" : "Ventas del mes"}
-          hint={dateRange ? reportLabel : undefined}
+          hint={comparisonHint}
           value={formatARS(commercialSummary.monthlyTotal)}
+          current={commercialSummary.monthlyTotal}
+          previous={
+            previousPeriod ? previousPeriod.totalAmountCents / 100 : undefined
+          }
+          previousDates={previousPeriod}
+          isRefreshing={comparingPeriod}
         />
-        <KpiCard
+        <ReportKpiCard
+          icon={<Package className="size-4 text-accent" aria-hidden="true" />}
+          label="Unidades vendidas"
+          hint={comparisonHint}
+          value={commercialSummary.unitsSold.toLocaleString("es-AR")}
+          current={commercialSummary.unitsSold}
+          previous={previousPeriod?.unitsSold}
+          previousDates={previousPeriod}
+          isRefreshing={comparingPeriod}
+        />
+        <ReportKpiCard
           icon={
             <ShoppingCart className="size-4 text-accent" aria-hidden="true" />
           }
           label={dateRange ? "Compras del período" : "Compras del mes"}
-          hint={dateRange ? reportLabel : undefined}
+          hint={comparisonHint}
           value={formatARS(commercialSummary.monthlyPurchases)}
+          current={commercialSummary.monthlyPurchases}
+          previous={
+            previousPeriod
+              ? previousPeriod.purchasesAmountCents / 100
+              : undefined
+          }
+          previousDates={previousPeriod}
+          isRefreshing={comparingPeriod}
+          neutral
         />
       </div>
 
@@ -828,7 +873,7 @@ function ReportsContent({
         <CardToolbar className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-semibold app-card-title">
-              Productos y combos vendidos
+              Ventas por producto
             </h2>
             <div className="text-xs text-muted-foreground mt-0.5">
               {reportLabel} · {getTopProductsSortLabel(rankingSort)} ·{" "}
@@ -864,13 +909,82 @@ function ReportsContent({
             <Button
               variant="outline"
               size="sm"
-              disabled={bestSellingQuery.isFetching}
+              disabled={bestSellingQuery.isFetching || !bestSellingQuery.data}
               onClick={exportTopProductsCSV}
             >
               <Download /> Exportar
             </Button>
           </div>
         </CardToolbar>
+        <CardToolbar className="justify-start pt-0 print:hidden">
+          <Select
+            value={categoryId ?? "all"}
+            onValueChange={(value) =>
+              setProductFilters(value === "all" ? {} : { categoryId: value })
+            }
+            disabled={!categories.length}
+          >
+            <SelectTrigger
+              aria-label="Filtrar por rubro"
+              className="w-56 max-w-full gap-2 [&>span]:min-w-0 [&>svg]:shrink-0"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos los rubros</SelectItem>
+              {categories.map(({ id, name }) => (
+                <SelectItem key={id} value={id}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={subcategoryId ?? "all"}
+            onValueChange={(value) =>
+              setProductFilters((current) => ({
+                ...current,
+                subcategoryId: value === "all" ? undefined : value,
+              }))
+            }
+            disabled={!subcategories.length}
+          >
+            <SelectTrigger
+              aria-label="Filtrar por subrubro"
+              className="w-64 max-w-full gap-2 [&>span]:min-w-0 [&>svg]:shrink-0"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos los subrubros</SelectItem>
+              {subcategories.map(({ id, label }) => (
+                <SelectItem key={id} value={id}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </CardToolbar>
+        {settingsQuery.isError && (
+          <p className="px-5 py-3 text-sm text-destructive" role="alert">
+            No se pudieron cargar los rubros y subrubros.
+          </p>
+        )}
+        {bestSellingQuery.isError && (
+          <div
+            className="flex items-center gap-3 px-5 py-3 text-sm"
+            role="alert"
+          >
+            <p className="text-destructive">No se pudo cargar el informe.</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void bestSellingQuery.refetch()}
+            >
+              Reintentar
+            </Button>
+          </div>
+        )}
         {bestSellingQuery.data && (
           <ProductSalesTable
             rows={visibleBestSelling}
@@ -893,22 +1007,20 @@ function ReportsContent({
         />
       </Card>
 
-      <SalesClassificationReport dates={getProfitReportDates(dateRange)} />
-
-      <SaleCutReport />
+      <SaleCutReport dates={dateRange} />
 
       <Card aria-busy={productConsumptionQuery.isFetching}>
         <CardToolbar className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-semibold app-card-title">
-              Consumo por producto
+              Consumo de packs de láminas
             </h2>
             <div className="text-xs text-muted-foreground mt-0.5">
               {reportLabel} ·{" "}
               {productConsumptionQuery.isFetching ? (
                 <span role="status">Actualizando datos...</span>
               ) : (
-                `${consumedProductQty} unidades comprometidas`
+                `${consumedProductQty} unidades usadas`
               )}
             </div>
           </div>
@@ -923,24 +1035,17 @@ function ReportsContent({
           </Button>
         </CardToolbar>
         <div className="max-h-[640px] overflow-auto overscroll-x-contain print:max-h-none print:overflow-visible">
-          <table className="w-full min-w-[720px] text-sm">
+          <table
+            className="w-full text-sm"
+            aria-label="Consumo de packs de láminas"
+          >
             <thead className="sticky top-0 z-10 text-left text-sm text-foreground border-b border-border bg-card print:static">
               <tr>
-                <th className="app-table-heading font-medium">Producto</th>
-                <th className="app-table-heading font-medium text-right">
-                  Directa
+                <th className="app-table-heading font-medium">
+                  Pack de láminas
                 </th>
                 <th className="app-table-heading font-medium text-right">
-                  En combos
-                </th>
-                <th className="app-table-heading font-medium text-right">
-                  Entregado
-                </th>
-                <th className="app-table-heading font-medium text-right">
-                  Reservado
-                </th>
-                <th className="app-table-heading font-medium text-right">
-                  Total
+                  Unidades usadas
                 </th>
               </tr>
             </thead>
@@ -951,30 +1056,18 @@ function ReportsContent({
                   className="border-b border-border/60 last:border-0"
                 >
                   <td className="px-5 py-3 font-medium">{item.name}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">
-                    {item.directQty}
-                  </td>
-                  <td className="px-5 py-3 text-right tabular-nums">
-                    {item.comboQty}
-                  </td>
-                  <td className="px-5 py-3 text-right tabular-nums">
-                    {item.deliveredQty}
-                  </td>
-                  <td className="px-5 py-3 text-right tabular-nums">
-                    {item.reservedQty}
-                  </td>
                   <td className="px-5 py-3 text-right tabular-nums font-semibold">
-                    {item.totalQty}
+                    {item.deliveredQty}
                   </td>
                 </tr>
               ))}
               {visibleConsumption.length === 0 && (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={2}
                     className="px-5 py-8 text-center text-muted-foreground"
                   >
-                    No hay consumo registrado en este rango.
+                    No se usaron láminas de ningún pack en este período.
                   </td>
                 </tr>
               )}

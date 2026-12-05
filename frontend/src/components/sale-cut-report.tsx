@@ -4,15 +4,19 @@ import { RankingSortControl } from "@/components/ranking-sort-control";
 import { Card, CardToolbar } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { formatAmountCentsAsARS } from "@/lib/money";
-import type { TopProductsSort } from "@/lib/repositories/reports-repository";
+import { getReportRangeLabel } from "@/lib/report-exports";
+import type {
+  ReportDateRange,
+  TopProductsSort,
+} from "@/lib/repositories/reports-repository";
 import { salesRepository } from "@/lib/repositories/sales-repository";
 
-export function SaleCutReport() {
+export function SaleCutReport({ dates }: { dates?: ReportDateRange }) {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<TopProductsSort>("quantity");
   const cuts = useQuery({
-    queryKey: ["reports", "sale-cuts"],
-    queryFn: salesRepository.findCuts,
+    queryKey: ["reports", "sale-cuts", dates ?? "all"],
+    queryFn: () => salesRepository.findCuts(dates),
   });
   const query = search.trim().toLocaleLowerCase("es-AR");
   const rows = cuts.data
@@ -32,7 +36,9 @@ export function SaleCutReport() {
           <h2 className="font-semibold app-card-title">
             Cortes por lámina y modelo
           </h2>
-          <p className="text-xs text-muted-foreground">Todo el tiempo</p>
+          <p className="text-xs text-muted-foreground">
+            {getReportRangeLabel(dates ?? "all")}
+          </p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <Input
@@ -103,7 +109,9 @@ export function SaleCutReport() {
               ? "Cargando cortes..."
               : query
                 ? "No hay cortes que coincidan con la búsqueda."
-                : "Todavía no hay cortes registrados."}
+                : dates
+                  ? "No hay cortes registrados en este período."
+                  : "Todavía no hay cortes registrados."}
         </p>
       )}
     </Card>

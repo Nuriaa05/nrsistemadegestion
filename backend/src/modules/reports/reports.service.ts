@@ -21,6 +21,7 @@ import {
 import {
   createProfitBuckets,
   fillProfitBuckets,
+  previousReportRange,
   resolveProfitGrouping,
   resolveProfitPagination,
   resolveProfitRange,
@@ -159,12 +160,24 @@ export class ReportsService {
     const { start, end } = resolveProfitRange(from, to);
     const grouping = resolveProfitGrouping(groupBy);
     const buckets = createProfitBuckets(start, end, grouping);
-    const sales = await getCostedSales(this.prisma, start, end);
+    const previous = previousReportRange(start, end);
+    const [sales, previousSummary] = await Promise.all([
+      getCostedSales(this.prisma, start, end),
+      previous && getSalesProfit(this.prisma, previous.start, previous.end),
+    ]);
     return {
       from: start.toISOString(),
       to: end.toISOString(),
       groupBy: grouping,
       summary: summarizeCostedSales(sales),
+      previous:
+        previous && previousSummary
+          ? {
+              from: previous.start.toISOString(),
+              to: previous.end.toISOString(),
+              summary: previousSummary,
+            }
+          : null,
       buckets: fillProfitBuckets(buckets, sales),
     };
   }
@@ -276,30 +289,35 @@ export class ReportsService {
     const monthStart = hasDates
       ? new Date(fromInput!)
       : startOfArgentinaMonth(now);
-    const nextMonthStart = hasDates
-      ? new Date(toInput!)
-      : addMonths(monthStart, 1);
+    const periodEnd = hasDates ? new Date(toInput!) : tomorrowStart;
+    const dayComparison = hasDates ? null : previousReportRange(todayStart, tomorrowStart);
+    const monthComparison = previousReportRange(monthStart, periodEnd);
 
-    const [dailySales, monthlySales, registeredPurchases, productCount] =
+    const [dailySales, monthlySales, registeredPurchases, productCount, previousDay, previousPeriod] =
       await Promise.all([
         this.findConfirmedSalesBetween(
           hasDates && monthStart > todayStart ? monthStart : todayStart,
-          hasDates && nextMonthStart < tomorrowStart
-            ? nextMonthStart
+          hasDates && periodEnd < tomorrowStart
+            ? periodEnd
             : tomorrowStart,
         ),
-        this.findConfirmedSalesBetween(monthStart, nextMonthStart),
+        this.findConfirmedSalesBetween(monthStart, periodEnd),
         this.prisma.purchase.findMany({
           where: {
             status: "Registrada",
             date: {
               gte: monthStart,
-              lt: nextMonthStart,
+              lt: periodEnd,
             },
           },
           select: { totalAmountCents: true },
         }),
         this.prisma.product.count({ where: { archived: false } }),
+        dayComparison && this.prisma.sale.aggregate({
+          where: { status: "Confirmada", date: { gte: dayComparison.start, lt: dayComparison.end } },
+          _sum: { totalAmountCents: true },
+        }),
+        monthComparison && this.getCommercialComparison(monthComparison),
       ]);
 
     const monthlyTotalAmountCents = sumSales(monthlySales);
@@ -316,6 +334,20 @@ export class ReportsService {
       dailyTotalAmountCents: sumSales(dailySales),
       monthlyTotalAmountCents,
       monthlyPurchasesAmountCents,
+      unitsSold: monthlySales.reduce(
+        (units, sale) => sale.items.reduce((total, item) => total + item.qty, units),
+        0,
+      ),
+      comparison: {
+        day: dayComparison && previousDay
+          ? {
+              from: dayComparison.start.toISOString(),
+              to: dayComparison.end.toISOString(),
+              totalAmountCents: previousDay._sum.totalAmountCents ?? 0,
+            }
+          : null,
+        period: previousPeriod,
+      },
       salesPurchasesDifferenceAmountCents:
         monthlyTotalAmountCents - monthlyPurchasesAmountCents,
       deliveredSalesCount: monthlySales.filter(
@@ -324,6 +356,34 @@ export class ReportsService {
       pendingSalesCount: pendingSales.length,
       pendingSalesTotalAmountCents: sumSales(pendingSales),
       productCount,
+    };
+  }
+
+  private async getCommercialComparison(period: { start: Date; end: Date }) {
+    const date = { gte: period.start, lt: period.end };
+    const sale = { status: "Confirmada", date };
+    const [sales, items, purchases] = await Promise.all([
+      this.prisma.sale.aggregate({
+        where: sale,
+        _sum: { totalAmountCents: true },
+        _count: { _all: true },
+      }),
+      this.prisma.saleItem.aggregate({
+        where: { sale },
+        _sum: { qty: true },
+      }),
+      this.prisma.purchase.aggregate({
+        where: { status: "Registrada", date },
+        _sum: { totalAmountCents: true },
+      }),
+    ]);
+    return {
+      from: period.start.toISOString(),
+      to: period.end.toISOString(),
+      salesCount: sales._count._all,
+      unitsSold: items._sum.qty ?? 0,
+      totalAmountCents: sales._sum.totalAmountCents ?? 0,
+      purchasesAmountCents: purchases._sum.totalAmountCents ?? 0,
     };
   }
 
@@ -439,11 +499,13 @@ export class ReportsService {
     from?: string,
     to?: string,
     sort = "quantity",
+    filters: SalesClassificationFilters = {},
   ) {
     return getProductSales(
       this.prisma,
       this.getReportSalesWhere(range, from, to),
       this.parseTopProductsSort(sort),
+      filters,
     );
   }
 
@@ -618,15 +680,27 @@ export class ReportsService {
     rangeInput?: string,
     fromInput?: string,
     toInput?: string,
+    filmPacksOnly = false,
   ) {
-    const items = await this.prisma.saleItem.findMany({
-      where: { sale: this.getReportSalesWhere(rangeInput, fromInput, toInput) },
-      include: {
-        sale: { select: { deliveryStatus: true } },
-        components: true,
-        stockProduct: { select: { name: true } },
-      },
-    });
+    const sale = this.getReportSalesWhere(rangeInput, fromInput, toInput);
+    if (filmPacksOnly) sale.deliveryStatus = "Entregado";
+    const [items, packs] = await Promise.all([
+      this.prisma.saleItem.findMany({
+        where: { sale },
+        include: {
+          sale: { select: { deliveryStatus: true } },
+          components: true,
+          stockProduct: { select: { name: true } },
+        },
+      }),
+      filmPacksOnly
+        ? this.prisma.product.findMany({
+            where: { isFilmPack: true },
+            select: { id: true, name: true },
+          })
+        : [],
+    ]);
+    const packNames = new Map(packs.map(({ id, name }) => [id, name]));
     const byProduct = new Map<
       string,
       {
@@ -647,9 +721,11 @@ export class ReportsService {
       source: "direct" | "combo",
       deliveryStatus: string,
     ) => {
+      const packName = packNames.get(productId);
+      if (filmPacksOnly && packName === undefined) return;
       const current = byProduct.get(productId) ?? {
         productId,
-        name,
+        name: packName ?? name,
         directQty: 0,
         comboQty: 0,
         deliveredQty: 0,

@@ -1090,9 +1090,22 @@ export function demoCommerceRequest(
   if (path === "/sales/quote" && method === "POST")
     return prepareSale(catalog, body).quote;
   if (path === "/sales/cuts" && method === "GET") {
+    const from = query.get("from");
+    const to = query.get("to");
+    const start = from === null ? -Infinity : Date.parse(from);
+    const end = to === null ? Infinity : Date.parse(to);
+    if (
+      (from === null) !== (to === null) ||
+      Number.isNaN(start) ||
+      Number.isNaN(end) ||
+      start >= end
+    )
+      throw new DemoError(400, "El intervalo de fechas no es válido.");
     const counts = new Map<string, SaleCutCount>();
     for (const sale of state.sales) {
-      if (sale.deliveryStatus !== "Entregado") continue;
+      const date = Date.parse(sale.date);
+      if (sale.deliveryStatus !== "Entregado" || date < start || date >= end)
+        continue;
       for (const item of sale.items) {
         const productName =
           catalog.products.find(({ id }) => id === item.productId)?.name ??

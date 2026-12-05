@@ -139,25 +139,11 @@ export function buildTopProductsExportRows(
   ];
 }
 
-export function buildConsumptionExportRows(
+export function buildFilmPackConsumptionExportRows(
   products: ReportProductConsumptionItem[],
 ): CsvCell[][] {
   return [
-    [
-      "Producto",
-      "Venta directa",
-      "En combos",
-      "Entregado",
-      "Reservado",
-      "Total comprometido",
-    ],
-    ...products.map((product) => [
-      product.name,
-      product.directQty,
-      product.comboQty,
-      product.deliveredQty,
-      product.reservedQty,
-      product.totalQty,
-    ]),
+    ["Pack de láminas", "Unidades usadas"],
+    ...products.map((pack) => [pack.name, pack.deliveredQty]),
   ];
 }

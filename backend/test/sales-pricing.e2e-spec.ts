@@ -269,6 +269,22 @@ describe("Authoritative sale pricing endpoints", () => {
       expect.objectContaining({ productId: sheet.id, qty: 2, cutModels: cuts }),
     );
     const { body: report } = await http.get("/api/sales/cuts").expect(200);
+    const saleDate = Date.parse(sale.date);
+    const from = new Date(saleDate).toISOString();
+    const to = new Date(saleDate + 1).toISOString();
+    const { body: inRange } = await http
+      .get("/api/sales/cuts")
+      .query({ from, to })
+      .expect(200);
+    expect(inRange).toContainEqual(
+      expect.objectContaining({ productId: sheet.id, model: "iPhone 13", sold: 1 }),
+    );
+    const { body: beforeSale } = await http
+      .get("/api/sales/cuts")
+      .query({ from: new Date(saleDate - 1).toISOString(), to: from })
+      .expect(200);
+    expect(beforeSale).toEqual([]);
+    await http.get("/api/sales/cuts").query({ from }).expect(400);
     expect(
       report.filter((entry: { model: string }) => entry.model === "iPhone 13"),
     ).toEqual(
@@ -323,6 +339,13 @@ describe("Authoritative sale pricing endpoints", () => {
       }),
     ]);
     const { body: afterCancel } = await http.get("/api/sales/cuts").expect(200);
+    const { body: discardedInRange } = await http
+      .get("/api/sales/cuts")
+      .query({ from, to })
+      .expect(200);
+    expect(discardedInRange).toContainEqual(
+      expect.objectContaining({ productId: uv.id, sold: 0, discarded: 1 }),
+    );
     expect(afterCancel).toContainEqual(
       expect.objectContaining({
         model: "Moto G54",
@@ -476,6 +499,22 @@ describe("Authoritative sale pricing endpoints", () => {
     expect(consumption).toContainEqual(
       expect.objectContaining({ productId: pack.id, directQty: 2 }),
     );
+    await http.post("/api/sales").send({
+      items: [{ productId: "p3", qty: 1 }],
+      deliveryStatus: "Entregado",
+      paymentMethodId: "pm2",
+    }).expect(201);
+    const { body: packs } = await http
+      .get("/api/reports/product-consumption?range=all&filmPacksOnly=true")
+      .expect(200);
+    expect(packs).toEqual([
+      expect.objectContaining({
+        productId: pack.id,
+        name: "Pack mate de prueba",
+        deliveredQty: 2,
+        totalQty: 2,
+      }),
+    ]);
     await http.post(`/api/sales/${sale.id}/cancel`).send({}).expect(200);
     await expect(currentPack()).resolves.toMatchObject({ physicalStock: 1 });
     expect(await db.prisma.stockMovement.findMany({

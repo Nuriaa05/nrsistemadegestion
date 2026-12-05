@@ -136,11 +136,22 @@ describe("ReportsService", () => {
     const summary = await service.getCommercialSummary(from, to);
     expect(summary).toMatchObject({
       monthlyTotalAmountCents: 20000,
+      unitsSold: 2,
       monthlyPurchasesAmountCents: 7000,
       salesPurchasesDifferenceAmountCents: 13000,
       deliveredSalesCount: 1,
       pendingSalesCount: 1,
       pendingSalesTotalAmountCents: 10000,
+      comparison: {
+        period: {
+          from: "2026-09-28T03:00:00.000Z",
+          to: from,
+          salesCount: 1,
+          unitsSold: 1,
+          totalAmountCents: 10000,
+          purchasesAmountCents: 0,
+        },
+      },
     });
     expect(
       summary.sales.map((sale: { number: string }) => sale.number).sort(),

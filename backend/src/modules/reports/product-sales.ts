@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import type { PrismaService } from "../../prisma/prisma.service";
 import type { PricingSnapshot } from "../price-lists/pricing-resolver";
 import { allocateSaleLines } from "./sale-line-amounts";
+import type { SalesClassificationFilters } from "./sales-by-classification";
 import {
   getOriginalMovementsBySale,
   originalStockCosts,
@@ -79,12 +80,28 @@ export async function getProductSales(
   prisma: PrismaService,
   where: Prisma.SaleWhereInput,
   sort: "quantity" | "revenue",
+  { categoryId, subcategoryId }: SalesClassificationFilters,
 ) {
-  const sales = await prisma.sale.findMany({
-    where,
-    include: profitSaleInclude,
-    orderBy: [{ date: "desc" }, { id: "desc" }],
-  });
+  const classification =
+    categoryId || subcategoryId ? { categoryId, subcategoryId } : undefined;
+  const [sales, matchingProducts] = await Promise.all([
+    prisma.sale.findMany({
+      where: classification
+        ? {
+            ...where,
+            items: { some: { itemType: "Product", product: classification } },
+          }
+        : where,
+      include: profitSaleInclude,
+      orderBy: [{ date: "desc" }, { id: "desc" }],
+    }),
+    classification
+      ? prisma.product.findMany({ where: classification, select: { id: true } })
+      : undefined,
+  ]);
+  const matchingIds = matchingProducts
+    ? new Set(matchingProducts.map(({ id }) => id))
+    : undefined;
   const movements = await getOriginalMovementsBySale(
     prisma,
     sales
@@ -98,6 +115,13 @@ export async function getProductSales(
     const basePrices = recordedBasePrices(sale.pricingSnapshot);
     for (const { item, revenue, cost } of allocateSaleLines(sale, costs)) {
       if (!item) continue;
+      if (
+        matchingIds &&
+        (item.itemType !== "Product" ||
+          !item.productId ||
+          !matchingIds.has(item.productId))
+      )
+        continue;
       const id = item.itemType === "Combo" ? item.comboId : item.productId;
       const key = id
         ? `${item.itemType}:${id}`

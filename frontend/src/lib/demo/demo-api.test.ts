@@ -101,6 +101,14 @@ it("returns the product sales detail and totals from demo sales", async () => {
     participationPct: expect.any(Number),
   });
   expect(report.summary.qty).toBeGreaterThan(0);
+  const filtered = request(
+    "/reports/product-sales?range=all&categoryId=no-matching-demo-rubro",
+  );
+  expect(filtered.ok).toBe(true);
+  expect(await filtered.json()).toMatchObject({
+    summary: { qty: 0, revenueAmountCents: 0, profitAmountCents: 0 },
+    rows: [],
+  });
 });
 
 it("uses the current stored data before saving a change in an already open tab", async () => {

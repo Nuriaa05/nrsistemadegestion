@@ -128,6 +128,19 @@ export function resolveProfitGrouping(value: string = "day"): ProfitGrouping {
   return value;
 }
 
+export function previousReportRange(start: Date, end: Date) {
+  const startDay = localDay(start);
+  const endDay = localDay(end);
+  const wholeDays =
+    argentinaMidnight(startDay).getTime() === start.getTime() &&
+    argentinaMidnight(endDay).getTime() === end.getTime();
+  const previousStart = wholeDays
+    ? argentinaMidnight(new Date(2 * startDay.getTime() - endDay.getTime()))
+    : new Date(2 * start.getTime() - end.getTime());
+  if (previousStart.getUTCFullYear() < 1) return null;
+  return { start: previousStart, end: start };
+}
+
 export function resolveProfitPagination(
   page: string = "1",
   pageSize: string = "10",

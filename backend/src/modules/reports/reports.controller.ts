@@ -69,8 +69,13 @@ export class ReportsController {
     @Query("from") from?: string,
     @Query("to") to?: string,
     @Query("sort") sort?: string,
+    @Query("categoryId") categoryId?: string,
+    @Query("subcategoryId") subcategoryId?: string,
   ) {
-    return this.reportsService.getProductSalesReport(range, from, to, sort);
+    return this.reportsService.getProductSalesReport(range, from, to, sort, {
+      categoryId,
+      subcategoryId,
+    });
   }
 
   @Get("top-products")
@@ -105,8 +110,14 @@ export class ReportsController {
     @Query("range") range?: string,
     @Query("from") from?: string,
     @Query("to") to?: string,
+    @Query("filmPacksOnly") filmPacksOnly?: string,
   ) {
-    return this.reportsService.getProductConsumption(range, from, to);
+    return this.reportsService.getProductConsumption(
+      range,
+      from,
+      to,
+      filmPacksOnly === "true",
+    );
   }
 
   @Get("sales")

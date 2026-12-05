@@ -106,7 +106,7 @@ export function ProductSalesTable({ rows, summary }: ProductSalesReport) {
                   colSpan={9}
                   className="px-5 py-8 text-center text-muted-foreground"
                 >
-                  No hay ventas confirmadas en este rango.
+                  No hay ventas confirmadas para los filtros aplicados.
                 </td>
               </tr>
             )}

@@ -148,6 +148,90 @@ describe("Profit reports API", () => {
       .get("/api/reports/profit")
       .query({ from: midnight(from), to: midnight(to), groupBy });
 
+  it("compares gains with the immediately preceding interval of equal length", async () => {
+    await sale("2026-11-01T02:59:59.999Z", { revenue: 9999 });
+    await sale("2026-11-01T03:00:00.000Z", { revenue: 500, cost: 100 });
+    await sale("2026-11-02T16:00:00.000Z", { revenue: 300, cost: 150 });
+    await sale("2026-11-03T03:00:00.000Z", { revenue: 2000, cost: 500 });
+    const response = await report("2026-11-03", "2026-11-05").expect(200);
+    expect(response.body).toMatchObject({
+      summary: { profitAmountCents: 1500 },
+      previous: {
+        from: iso("2026-11-01"),
+        to: iso("2026-11-03"),
+        summary: { salesCount: 2, revenueAmountCents: 800, costAmountCents: 250, profitAmountCents: 550 },
+      },
+    });
+  });
+
+  it("filters product totals by rubro and subrubro without assigning the full mixed sale to either", async () => {
+    const subcategory = await db.prisma.subcategory.create({
+      data: { categoryId: "category", name: "Fundas de prueba" },
+    });
+    await db.prisma.product.create({
+      data: {
+        id: "classified",
+        name: "Funda de prueba",
+        categoryId: "category",
+        subcategoryId: subcategory.id,
+        costAmountCents: 100,
+        marginPct: 0,
+        priceAmountCents: 1000,
+      },
+    });
+    await db.prisma.category.create({ data: { id: "other", name: "Otro rubro" } });
+    await db.prisma.product.create({
+      data: {
+        id: "b",
+        name: "Otro producto",
+        categoryId: "other",
+        costAmountCents: 100,
+        marginPct: 0,
+        priceAmountCents: 1000,
+      },
+    });
+    await db.prisma.sale.create({
+      data: {
+        number: "profit-report-filtered",
+        date: new Date("2026-11-02T15:00:00Z"),
+        status: "Confirmada",
+        deliveryStatus: "Entregado",
+        subtotalAmountCents: 2000,
+        discountAmountCents: 200,
+        totalAmountCents: 1800,
+        items: {
+          create: ["classified", "b"].map((productId) => ({
+            productId,
+            productName: productId,
+            barcode: productId,
+            qty: 1,
+            unitPriceAmountCents: 1000,
+            lineTotalAmountCents: 1000,
+          })),
+        },
+      },
+    });
+    const http = request(app.getHttpServer());
+    for (const query of [
+      { categoryId: "category" },
+      { subcategoryId: subcategory.id },
+      { categoryId: "category", subcategoryId: subcategory.id },
+    ]) {
+      await http.get("/api/reports/product-sales").query(query).expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            summary: { qty: 1, revenueAmountCents: 900 },
+            rows: [{ code: "classified", revenueAmountCents: 900, participationPct: 100 }],
+          });
+        });
+    }
+    await http
+      .get("/api/reports/product-sales")
+      .query({ categoryId: "other", subcategoryId: subcategory.id })
+      .expect(200)
+      .expect(({ body }) => expect(body.rows).toEqual([]));
+  });
+
   it("reports product codes, historical base amounts and profit per product", async () => {
     const saved = await sale("2026-11-02T15:00:00Z", {
       revenue: 1500000,

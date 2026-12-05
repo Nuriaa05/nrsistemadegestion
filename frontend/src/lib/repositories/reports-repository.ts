@@ -160,6 +160,18 @@ type ApiCommercialSummary = {
   pendingSalesCount: number;
   pendingSalesTotalAmountCents: number;
   productCount: number;
+  unitsSold: number;
+  comparison?: {
+    day: (ReportDateRange & { totalAmountCents: number }) | null;
+    period:
+      | (ReportDateRange & {
+          salesCount: number;
+          unitsSold: number;
+          totalAmountCents: number;
+          purchasesAmountCents: number;
+        })
+      | null;
+  };
 };
 
 type ApiSeries = {
@@ -246,10 +258,12 @@ export const reportsRepository = {
   getProductSalesReport(
     filter: ReportFilter,
     sort: TopProductsSort,
+    filters: SalesClassificationFilters = {},
   ): Promise<ProductSalesReport> {
     return apiClient.get("/reports/product-sales", {
       ...(typeof filter === "string" ? { range: filter } : filter),
       sort,
+      ...filters,
     });
   },
 
@@ -310,6 +324,8 @@ export const reportsRepository = {
       dailyTotal: amountCentsToPesos(summary.dailyTotalAmountCents),
       monthlyTotal: amountCentsToPesos(summary.monthlyTotalAmountCents),
       monthlyPurchases: amountCentsToPesos(summary.monthlyPurchasesAmountCents),
+      unitsSold: summary.unitsSold ?? 0,
+      comparison: summary.comparison,
       salesPurchasesDifference: amountCentsToPesos(
         summary.salesPurchasesDifferenceAmountCents,
       ),
@@ -390,10 +406,14 @@ export const reportsRepository = {
 
   async getProductConsumption(
     filter: ReportFilter = "all",
+    options?: { filmPacksOnly: boolean },
   ): Promise<ReportProductConsumptionItem[]> {
     return apiClient.get<ApiProductConsumption[]>(
       "/reports/product-consumption",
-      typeof filter === "string" ? { range: filter } : filter,
+      {
+        ...(typeof filter === "string" ? { range: filter } : filter),
+        filmPacksOnly: options?.filmPacksOnly,
+      },
     );
   },
 

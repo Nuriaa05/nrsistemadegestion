@@ -18,6 +18,7 @@ import type {
 } from "@/lib/contracts";
 import { formatDateInputAR } from "@/lib/formatters";
 import { amountCentsToPesos } from "@/lib/money";
+import type { ReportDateRange } from "./reports-repository";
 
 export type DeliveryFilter = "all" | "Pendiente" | "Entregado" | "Anulada";
 
@@ -238,8 +239,8 @@ function toApiSaleInput(input: CreateSaleInput) {
 }
 
 export const salesRepository = {
-  findCuts(): Promise<SaleCutCount[]> {
-    return apiClient.get("/sales/cuts");
+  findCuts(dates?: ReportDateRange): Promise<SaleCutCount[]> {
+    return apiClient.get("/sales/cuts", dates);
   },
 
   async quote(input: QuoteSaleInput): Promise<SaleQuote> {

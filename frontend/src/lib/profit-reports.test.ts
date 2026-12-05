@@ -22,6 +22,17 @@ const summary = {
 };
 
 describe("profit report navigation and exports", () => {
+  it.each(["clientes", "modelos"])(
+    "opens the default sales report for old %s links and preserves the dates",
+    (vista) => {
+      const dates = { desde: "2026-12-01", hasta: "2026-12-04" };
+      expect(parseReportSearch({ vista, ...dates })).toEqual({
+        vista: "ventas",
+        ...dates,
+      });
+    },
+  );
+
   it("opens previous classification links under Sales with their original dates", () => {
     const dates = { desde: "2026-12-01", hasta: "2026-12-04" };
     expect(parseReportSearch({ vista: "rubros", ...dates })).toEqual({

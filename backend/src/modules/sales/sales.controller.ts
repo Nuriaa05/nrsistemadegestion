@@ -35,8 +35,8 @@ export class SalesController {
   }
 
   @Get("cuts")
-  findCuts() {
-    return this.salesService.findCuts();
+  findCuts(@Query("from") from?: string, @Query("to") to?: string) {
+    return this.salesService.findCuts(from, to);
   }
 
   @Get(":id/receipt")

@@ -16,8 +16,6 @@ import type {
 export const reportViewLabels = {
   ventas: "Ventas",
   ganancias: "Ganancias",
-  clientes: "Clientes",
-  modelos: "Modelos",
 };
 export type ReportView = keyof typeof reportViewLabels;
 export type ReportSearch = {
@@ -47,13 +45,12 @@ export function parseReportSearch(
   value: Record<string, unknown>,
 ): ReportSearch {
   const search: ReportSearch = {};
-  if (value.vista === "rubros") {
+  const view = value.vista;
+  if (view === "rubros" || view === "clientes" || view === "modelos") {
     search.vista = "ventas";
-  } else if (
-    typeof value.vista === "string" &&
-    Object.hasOwn(reportViewLabels, value.vista)
-  )
-    search.vista = value.vista as ReportView;
+  } else if (view === "ventas" || view === "ganancias") {
+    search.vista = view;
+  }
   if (
     value.periodo === "hour" ||
     value.periodo === "month" ||

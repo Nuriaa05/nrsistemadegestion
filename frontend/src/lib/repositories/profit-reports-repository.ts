@@ -22,6 +22,7 @@ export type ProfitBucket = ProfitSummary & BucketPeriod;
 export type ProfitReport = ReportDateRange & {
   groupBy: ProfitGrouping;
   summary: ProfitSummary;
+  previous?: (ReportDateRange & { summary: ProfitSummary }) | null;
   buckets: ProfitBucket[];
 };
 type SaleIdentity = {
@@ -117,6 +118,7 @@ export const profitReportsRepository = {
       ReportDateRange & {
         groupBy: ProfitGrouping;
         summary: ApiProfitSummary;
+        previous?: (ReportDateRange & { summary: ApiProfitSummary }) | null;
         buckets: Array<ApiProfitSummary & BucketPeriod>;
       }
     >("/reports/profit", { from: dates.from, to: dates.to, groupBy });
@@ -125,6 +127,9 @@ export const profitReportsRepository = {
       to: response.to,
       groupBy: response.groupBy,
       summary: summary(response.summary),
+      previous: response.previous
+        ? { ...response.previous, summary: summary(response.previous.summary) }
+        : response.previous,
       buckets: response.buckets.map((bucket) => ({
         from: bucket.from,
         to: bucket.to,

@@ -12,7 +12,9 @@ describe("reports and history UI contracts", () => {
   it("exports complete report datasets and exposes product consumption", () => {
     const source = readPage("reportes.tsx");
 
-    expect(source).toContain("getProductConsumption(reportFilter)");
+    expect(source).toMatch(
+      /getProductConsumption\(reportFilter,\s*\{\s*filmPacksOnly: true/,
+    );
     expect(source).toContain("getSalesExport(reportFilter)");
     expect(source).toContain(
       "buildTopProductsExportRows(bestSellingQuery.data)",

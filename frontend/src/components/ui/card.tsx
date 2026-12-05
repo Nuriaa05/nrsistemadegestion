@@ -74,6 +74,7 @@ export function CardFooter({ className, ...props }: ComponentProps<"div">) {
 
 export function KpiCard({
   icon,
+  badge,
   label,
   value,
   hint,
@@ -82,6 +83,7 @@ export function KpiCard({
   className,
 }: {
   icon?: ReactNode;
+  badge?: ReactNode;
   label: string;
   value: string;
   hint?: ReactNode;
@@ -93,16 +95,21 @@ export function KpiCard({
     <Card className={cn("app-metric", className)}>
       <div className="flex items-center justify-between gap-2 text-foreground">
         <span className="app-metric-label font-medium">{label}</span>
-        {icon && (
-          <span
-            className={
-              tone === "warning"
-                ? "text-warning-foreground"
-                : "text-muted-foreground"
-            }
-          >
-            {icon}
-          </span>
+        {(icon || badge) && (
+          <div className="flex shrink-0 items-center gap-2">
+            {badge}
+            {icon && (
+              <span
+                className={
+                  tone === "warning"
+                    ? "text-warning-foreground"
+                    : "text-muted-foreground"
+                }
+              >
+                {icon}
+              </span>
+            )}
+          </div>
         )}
       </div>
       <div

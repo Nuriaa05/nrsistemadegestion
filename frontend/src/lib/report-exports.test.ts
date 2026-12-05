@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  buildConsumptionExportRows,
+  buildFilmPackConsumptionExportRows,
   buildTopProductsExportRows,
   buildReportDateRange,
   getReportRangeLabel,
@@ -137,11 +137,11 @@ describe("report exports", () => {
     ]);
   });
 
-  it("exports complete direct, combo, delivered and reserved consumption", () => {
-    const rows = buildConsumptionExportRows([
+  it("exports the pack name and the number of sheets used", () => {
+    const rows = buildFilmPackConsumptionExportRows([
       {
         productId: "p1",
-        name: "Milanesas",
+        name: "Pack Matte",
         directQty: 3,
         comboQty: 2,
         deliveredQty: 4,
@@ -151,15 +151,8 @@ describe("report exports", () => {
     ]);
 
     expect(rows).toEqual([
-      [
-        "Producto",
-        "Venta directa",
-        "En combos",
-        "Entregado",
-        "Reservado",
-        "Total comprometido",
-      ],
-      ["Milanesas", 3, 2, 4, 1, 5],
+      ["Pack de láminas", "Unidades usadas"],
+      ["Pack Matte", 4],
     ]);
   });
 

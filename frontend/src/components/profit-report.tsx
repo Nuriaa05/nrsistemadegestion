@@ -11,7 +11,8 @@ import {
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
-import { Card, KpiCard } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { ReportKpiCard } from "@/components/report-kpi-card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -252,16 +253,25 @@ export function ProfitReportPage({
             className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
             aria-busy={busy}
           >
-            <KpiCard
+            <ReportKpiCard
               label="Ventas entregadas del período"
               value={formatARS(report.summary.revenue)}
+              current={report.summary.revenue}
+              previous={report.previous?.summary.revenue}
+              previousDates={report.previous}
+              isRefreshing={query.isPlaceholderData}
               icon={
                 <Wallet className="size-4 text-accent" aria-hidden="true" />
               }
             />
-            <KpiCard
+            <ReportKpiCard
               label="Costo de productos vendidos"
               value={formatProfitAmount(report.summary.cost)}
+              current={report.summary.cost}
+              previous={report.previous?.summary.cost}
+              previousDates={report.previous}
+              isRefreshing={query.isPlaceholderData}
+              neutral
               icon={
                 <Coins
                   className="size-4 text-warning-foreground"
@@ -269,7 +279,7 @@ export function ProfitReportPage({
                 />
               }
             />
-            <KpiCard
+            <ReportKpiCard
               className={
                 report.summary.profit !== null && report.summary.profit < 0
                   ? "[&_.app-metric-value]:text-destructive"
@@ -277,6 +287,10 @@ export function ProfitReportPage({
               }
               label="Ganancia del período"
               value={formatProfitAmount(report.summary.profit)}
+              current={report.summary.profit}
+              previous={report.previous?.summary.profit}
+              previousDates={report.previous}
+              isRefreshing={query.isPlaceholderData}
               icon={
                 <ChartNoAxesCombined
                   className="size-4 text-success"

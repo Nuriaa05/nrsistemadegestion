@@ -6,6 +6,8 @@ import type {
   ProductSalesReport,
   ProductSalesRow,
   ProductSalesTotals,
+  ReportDateRange,
+  ReportProductConsumptionItem,
   SalesClassificationFilters,
   SalesClassificationGrouping,
   SalesClassificationReport,
@@ -31,6 +33,15 @@ type AdminEntry = {
   dailySessionId: string | null;
 };
 type DemoSales = { sales: ApiSale[]; orders: SalesOrder[] };
+
+function previousDemoRange(dates: ReportDateRange): ReportDateRange {
+  return {
+    from: new Date(
+      2 * Date.parse(dates.from) - Date.parse(dates.to),
+    ).toISOString(),
+    to: dates.from,
+  };
+}
 
 function modelUnits(items: Array<{ model: string; qty: number }>) {
   const counts = new Map<string, { model: string; qty: number }>();
@@ -322,6 +333,7 @@ function demoProductSales(
   catalog: DemoCatalog,
   sales: ApiSale[],
   sort: string | null,
+  { categoryId, subcategoryId }: SalesClassificationFilters,
 ): ProductSalesReport {
   const products = new Map(
     catalog.products.map((product) => [product.id, product]),
@@ -335,7 +347,23 @@ function demoProductSales(
     let cumulativeWeight = 0;
     let previousRevenue = 0;
     for (const [index, item] of sale.items.entries()) {
+      cumulativeWeight += subtotal ? weights[index] : 1;
+      const cumulativeRevenue = Math.trunc(
+        (sale.totalAmountCents * cumulativeWeight) /
+          (subtotal || sale.items.length),
+      );
+      const revenue = cumulativeRevenue - previousRevenue;
+      previousRevenue = cumulativeRevenue;
       const itemType = item.itemType ?? "Product";
+      const product =
+        itemType === "Product" && item.productId
+          ? products.get(item.productId)
+          : undefined;
+      if (
+        (categoryId && product?.category.id !== categoryId) ||
+        (subcategoryId && product?.subcategory?.id !== subcategoryId)
+      )
+        continue;
       const id = item.productId ?? item.comboId;
       const key = `${itemType}:${id ?? item.barcode ?? item.name}`;
       const row = rows.get(key) ?? {
@@ -352,17 +380,9 @@ function demoProductSales(
         marginPct: null,
         participationPct: 0,
       };
-      cumulativeWeight += subtotal ? weights[index] : 1;
-      const cumulativeRevenue = Math.trunc(
-        (sale.totalAmountCents * cumulativeWeight) /
-          (subtotal || sale.items.length),
-      );
-      const revenue = cumulativeRevenue - previousRevenue;
-      previousRevenue = cumulativeRevenue;
       const base = sale.pricingSnapshot?.lines.find(
         (line) => line.itemType === itemType && line.itemId === id,
       )?.retailBasePriceAmountCents;
-      const product = item.productId ? products.get(item.productId) : undefined;
       const stock = product?.filmPackId
         ? products.get(product.filmPackId)
         : product;
@@ -572,11 +592,13 @@ export function demoReportsRequest(
   );
   const total = (rows: ApiSale[]) =>
     rows.reduce((sum, sale) => sum + sale.totalAmountCents, 0);
+  const salesInRange = (dates: ReportDateRange) =>
+    sales.filter((sale) => {
+      const date = Date.parse(sale.date);
+      return date >= Date.parse(dates.from) && date < Date.parse(dates.to);
+    });
   const pending = sales.filter((sale) => sale.deliveryStatus === "Pendiente");
   const products = catalog.products.filter((product) => !product.archived);
-  const purchaseTotal = catalog.purchases
-    .filter((purchase) => purchase.status === "Registrada")
-    .reduce((sum, purchase) => sum + purchase.totalAmountCents, 0);
   const profit = (rows: ApiSale[]) => {
     const delivered = rows.filter(
       (sale) => sale.deliveryStatus === "Entregado",
@@ -604,7 +626,9 @@ export function demoReportsRequest(
     };
   };
   const endpoint = path.split("/")[2];
-  if (endpoint === "product-sales") {
+  const filmPacksOnly =
+    endpoint === "product-consumption" && query.get("filmPacksOnly") === "true";
+  if (endpoint === "product-sales" || filmPacksOnly) {
     const range = query.get("range");
     const recentDays =
       range === "30d"
@@ -625,13 +649,45 @@ export function demoReportsRequest(
       : recentDays
         ? new Date(getReportShortcut("today").to).getTime()
         : Infinity;
-    return demoProductSales(
-      catalog,
-      sales.filter(
-        (sale) => Date.parse(sale.date) >= start && Date.parse(sale.date) < end,
-      ),
-      query.get("sort"),
+    const selected = sales.filter(
+      (sale) => Date.parse(sale.date) >= start && Date.parse(sale.date) < end,
     );
+    if (filmPacksOnly) {
+      const byId = new Map(
+        catalog.products.map((product) => [product.id, product]),
+      );
+      const usage = new Map<string, ReportProductConsumptionItem>();
+      for (const sale of selected) {
+        if (sale.deliveryStatus !== "Entregado") continue;
+        for (const item of sale.items) {
+          if (!item.productId || item.itemType === "Combo") continue;
+          const product = byId.get(item.productId);
+          const pack = byId.get(product?.filmPackId ?? item.productId);
+          if (!pack?.isFilmPack) continue;
+          const row = usage.get(pack.id) ?? {
+            productId: pack.id,
+            name: pack.name,
+            directQty: 0,
+            comboQty: 0,
+            deliveredQty: 0,
+            reservedQty: 0,
+            totalQty: 0,
+          };
+          row.directQty += item.qty;
+          row.deliveredQty += item.qty;
+          row.totalQty += item.qty;
+          usage.set(pack.id, row);
+        }
+      }
+      return [...usage.values()].sort(
+        (a, b) =>
+          b.deliveredQty - a.deliveredQty || a.name.localeCompare(b.name),
+      );
+    }
+    return demoProductSales(catalog, selected, query.get("sort"), {
+      categoryId: query.get("categoryId") ?? undefined,
+      subcategoryId: query.get("subcategoryId") ?? undefined,
+    });
   }
   if (endpoint === "sales-by-classification") {
     const groupBy = query.get("groupBy") ?? "category";
@@ -761,18 +817,59 @@ export function demoReportsRequest(
         )
         .map(demoStockRow),
     };
-  if (endpoint === "commercial")
-    return {
-      sales: rangeSales,
-      dailyTotalAmountCents: total(todaySales),
-      monthlyTotalAmountCents: total(sales),
-      monthlyPurchasesAmountCents: purchaseTotal,
-      salesPurchasesDifferenceAmountCents: total(sales) - purchaseTotal,
-      deliveredSalesCount: sales.length - pending.length,
-      pendingSalesCount: pending.length,
-      pendingSalesTotalAmountCents: total(pending),
-      productCount: products.length,
+  if (endpoint === "commercial") {
+    const todayDates = getReportShortcut("today");
+    const exactDates = query.has("from") && query.has("to");
+    const dates = exactDates ? { from, to } : getReportShortcut("thisMonth");
+    const previousDay = previousDemoRange(todayDates);
+    const previousPeriod = previousDemoRange(dates);
+    const current = salesInRange(dates);
+    const previous = salesInRange(previousPeriod);
+    const open = current.filter((sale) => sale.deliveryStatus === "Pendiente");
+    const purchaseAmounts = (range: ReportDateRange) => {
+      const first = formatDateInputAR(range.from);
+      const last = formatDateInputAR(new Date(Date.parse(range.to) - 1));
+      return catalog.purchases
+        .filter(
+          ({ date, status }) =>
+            status === "Registrada" && date >= first && date <= last,
+        )
+        .reduce((sum, purchase) => sum + purchase.totalAmountCents, 0);
     };
+    const units = (rows: ApiSale[]) =>
+      rows.reduce(
+        (sum, sale) => sale.items.reduce((qty, item) => qty + item.qty, sum),
+        0,
+      );
+    const currentPurchases = purchaseAmounts(dates);
+    return {
+      sales: current,
+      dailyTotalAmountCents: total(todaySales),
+      monthlyTotalAmountCents: total(current),
+      monthlyPurchasesAmountCents: currentPurchases,
+      salesPurchasesDifferenceAmountCents: total(current) - currentPurchases,
+      unitsSold: units(current),
+      deliveredSalesCount: current.length - open.length,
+      pendingSalesCount: open.length,
+      pendingSalesTotalAmountCents: total(open),
+      productCount: products.length,
+      comparison: {
+        day: exactDates
+          ? null
+          : {
+              ...previousDay,
+              totalAmountCents: total(salesInRange(previousDay)),
+            },
+        period: {
+          ...previousPeriod,
+          salesCount: previous.length,
+          unitsSold: units(previous),
+          totalAmountCents: total(previous),
+          purchasesAmountCents: purchaseAmounts(previousPeriod),
+        },
+      },
+    };
+  }
   if (endpoint === "sales") return rangeSales;
   if (endpoint === "sales-series" || endpoint === "units-series") {
     const dates = [
@@ -845,9 +942,14 @@ export function demoReportsRequest(
         : [];
     });
   if (endpoint === "profit") {
-    const summary = profit(rangeSales);
+    const dates =
+      query.has("from") && query.has("to")
+        ? { from, to }
+        : getReportShortcut("thisMonth");
+    const periodSales = salesInRange(dates);
+    const summary = profit(periodSales);
     if (path === "/reports/profit/sales") {
-      const rows = rangeSales
+      const rows = periodSales
         .filter((sale) => sale.deliveryStatus === "Entregado")
         .map((sale) => ({
           ...profit([sale]),
@@ -861,8 +963,7 @@ export function demoReportsRequest(
       const page = demoPage(rows, query, 10);
       const pageSize = Number(query.get("pageSize")) || 10;
       return {
-        from,
-        to,
+        ...dates,
         summary,
         ...page,
         page: Number(query.get("page")) || 1,
@@ -870,12 +971,13 @@ export function demoReportsRequest(
         totalPages: Math.ceil(page.total / pageSize),
       };
     }
+    const previous = previousDemoRange(dates);
     return {
-      from,
-      to,
+      ...dates,
       summary,
+      previous: { ...previous, summary: profit(salesInRange(previous)) },
       groupBy: query.get("groupBy") || "day",
-      buckets: [{ ...summary, from, to, label: "Período", partial: false }],
+      buckets: [{ ...summary, ...dates, label: "Período", partial: false }],
     };
   }
   if (path === "/history/months" || path === "/history") {
