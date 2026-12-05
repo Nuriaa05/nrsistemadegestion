@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { dataExportOptions, loadDataExport } from "@/lib/data-export";
+import type { Product } from "@/lib/contracts";
+import {
+  buildBelowMinimumExportRows,
+  dataExportOptions,
+  loadDataExport,
+} from "@/lib/data-export";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -27,6 +32,7 @@ describe("settings data exports", () => {
       marginPct: 50,
       physicalStock: index,
       minStock: 5,
+      idealStock: index === 11 ? 16 : null,
       archived: index === 11,
       saleEnabled: index !== 11,
     }));
@@ -53,14 +59,29 @@ describe("settings data exports", () => {
     const rows = await loadDataExport("products");
     const cell = (column: string) => rows[12][rows[0].indexOf(column)];
     expect(rows).toHaveLength(13);
+    expect(
+      rows[0].filter((column) => String(column).startsWith("ID ")),
+    ).toEqual([]);
+    expect(rows.every((row) => row.length === rows[0].length)).toBe(true);
     expect(cell("Archivado")).toBe(true);
-    expect(cell("ID subrubro")).toBe("subcategory-1");
+    expect(cell("Código")).toBe("0011");
+    expect(cell("Rubro")).toBe("Rubro");
     expect(cell("Subrubro")).toBe("Accesorios");
     expect(rows[1][rows[0].indexOf("Subrubro")]).toBeUndefined();
     expect(rows[0]).not.toContain("Venta habilitada");
+    for (const column of [
+      "Tipo en Excel",
+      "Stockeable en Excel",
+      "Acepta stock negativo en Excel",
+    ]) {
+      expect(rows[0]).not.toContain(column);
+    }
+    expect(cell("Habilitado para vender")).toBe(false);
     expect(cell("Proveedor")).toBe("Proveedor");
     expect(cell("Costo ARS")).toBe(1200.25);
     expect(cell("Precio de venta ARS")).toBe(1800.5);
+    expect(cell("Stock ideal")).toBe(16);
+    expect(rows[1][rows[0].indexOf("Stock ideal")]).toBeNull();
     expect(
       fetchMock.mock.calls.some(
         ([input]) =>
@@ -82,6 +103,7 @@ describe("settings data exports", () => {
                   productName: "Producto",
                   barcode: null,
                   category: { id: "category-1", name: "Rubro" },
+                  subcategory: { id: "subcategory-1", name: "Accesorios" },
                   supplier: null,
                   costAmountCents: 100,
                   priceAmountCents: 200,
@@ -90,6 +112,7 @@ describe("settings data exports", () => {
                   reservedStock: 5,
                   availableStock: 9,
                   minStock: 5,
+                  idealStock: 0,
                   archived: false,
                 },
               ],
@@ -102,6 +125,43 @@ describe("settings data exports", () => {
     expect(cell("Stock físico")).toBe(14);
     expect(cell("Stock reservado")).toBe(5);
     expect(cell("Stock disponible")).toBe(9);
+    expect(cell("Stock ideal")).toBe(0);
+    expect(cell("Subrubro")).toBe("Accesorios");
+  });
+
+  it("exports the missing units and purchase cost only for products below minimum", () => {
+    const product: Product = {
+      id: "replenish",
+      itemType: "Product",
+      name: "Funda",
+      barcode: "001",
+      category: "Accesorios",
+      subcategory: "Fundas",
+      supplierId: "",
+      cost: 1200.25,
+      marginPct: 50,
+      price: 1800,
+      stock: 10,
+      reservedStock: 8,
+      availableStock: 2,
+      minStock: 5,
+      idealStock: 15,
+    };
+    const [header, ...rows] = buildBelowMinimumExportRows([
+      product,
+      { ...product, id: "equal", availableStock: 5 },
+      { ...product, id: "empty", availableStock: 0 },
+      { ...product, id: "archived", archived: true },
+    ]);
+
+    expect(rows).toHaveLength(1);
+    const cell = (column: string) => rows[0][header.indexOf(column)];
+    expect(cell("Código")).toBe("001");
+    expect(cell("Subrubro")).toBe("Fundas");
+    expect(cell("Stock ideal")).toBe(15);
+    expect(cell("Unidades a reponer")).toBe(3);
+    expect(cell("Costo unitario de compra ARS")).toBe(1200.25);
+    expect(cell("Costo estimado de reposición ARS")).toBe(3600.75);
   });
 
   it.each([

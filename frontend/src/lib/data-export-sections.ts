@@ -75,7 +75,7 @@ export const additionalDataExportOptions = [
     label: "Clientes",
     filename: "clientes",
     description:
-      "Clientes activos y archivados, con datos de contacto, fiscales y saldos.",
+      "Clientes activos y archivados, con datos de contacto y fiscales.",
   },
   {
     id: "customer-plans",
@@ -281,42 +281,28 @@ export async function loadAdditionalDataExport(
       const general = lists.find((list) => list.isGeneral);
       return [
         [
-          "ID cliente",
           "Cliente",
           "Celular",
           "Notas",
           "Activo",
-          "ID lista particular",
           "Lista aplicable",
-          "Deuda del cliente ARS",
-          "Deuda vencida ARS",
-          "Tarjetas pendientes ARS",
-          "Tarjetas por completar ARS",
           "Alta",
           "Última edición",
           "Modelo de celular",
           ...customerDetailFields.map(({ label }) => label),
-          "ID DUX",
         ],
         ...customers.map((customer) => [
-          customer.id,
           customer.name,
           customer.phone,
           customer.notes,
           customer.active,
-          customer.priceListId,
           customer.priceListId
             ? names.get(customer.priceListId)
             : (general?.name ?? "General"),
-          (customer.balanceAmountCents ?? 0) / 100,
-          (customer.overdueAmountCents ?? 0) / 100,
-          (customer.cardPendingAmountCents ?? 0) / 100,
-          (customer.cardUnscheduledAmountCents ?? 0) / 100,
           customer.createdAt ? formatDateTimeAR(customer.createdAt) : null,
           customer.updatedAt ? formatDateTimeAR(customer.updatedAt) : null,
           customer.phoneModel ?? null,
           ...customerDetailFields.map(({ key }) => customer[key]),
-          customer.duxId,
         ]),
       ];
     }

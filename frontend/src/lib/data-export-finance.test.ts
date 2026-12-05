@@ -331,6 +331,8 @@ describe("complete exports after financing and wholesale pricing", () => {
             active: skip === 0,
             priceListId: null,
             phone: null,
+            documentNumber: "00123456",
+            duxId: "test-dux-client",
             phoneModel: skip === 0 ? "Samsung Galaxy A55" : null,
             notes: "",
             balanceAmountCents: 101,
@@ -345,9 +347,20 @@ describe("complete exports after financing and wholesale pricing", () => {
     vi.stubGlobal("fetch", fetchMock);
     const rows = await loadDataExport("customers" as DataExportSection);
     expect(rows).toHaveLength(3);
+    expect(
+      rows[0].filter((column) => String(column).startsWith("ID ")),
+    ).toEqual([]);
+    expect(rows.every((row) => row.length === rows[0].length)).toBe(true);
+    expect(cell(rows, "Número de documento")).toBe("00123456");
     expect(cell(rows, "Lista aplicable")).toBe("General");
-    expect(cell(rows, "Deuda del cliente ARS")).toBe(1.01);
-    expect(cell(rows, "Tarjetas pendientes ARS")).toBe(2);
+    for (const column of [
+      "Deuda del cliente ARS",
+      "Deuda vencida ARS",
+      "Tarjetas pendientes ARS",
+      "Tarjetas por completar ARS",
+    ]) {
+      expect(rows[0]).not.toContain(column);
+    }
     expect(cell(rows, "Activo", 2)).toBe(false);
     expect(cell(rows, "Modelo de celular")).toBe("Samsung Galaxy A55");
     expect(cell(rows, "Modelo de celular", 2)).toBeNull();
@@ -435,6 +448,8 @@ describe("complete exports after financing and wholesale pricing", () => {
               email: "",
               active: false,
               lastPurchase: "2026-10-15",
+              taxId: "20000123456",
+              duxId: "test-dux-supplier",
             },
           ]);
         return respond({
@@ -467,6 +482,11 @@ describe("complete exports after financing and wholesale pricing", () => {
       }),
     );
     const rows = await loadDataExport("suppliers");
+    expect(
+      rows[0].filter((column) => String(column).startsWith("ID ")),
+    ).toEqual([]);
+    expect(rows.every((row) => row.length === rows[0].length)).toBe(true);
+    expect(cell(rows, "CUIT/CUIL")).toBe("20000123456");
     expect(cell(rows, "Deuda pendiente ARS")).toBe(152.01);
     expect(cell(rows, "Deuda vencida ARS")).toBe(2);
     expect(cell(rows, "Próximo vencimiento pendiente")).toBe("31/01/2026");

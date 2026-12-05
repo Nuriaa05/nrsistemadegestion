@@ -1592,7 +1592,7 @@ export function ConfigPage() {
             )}
             <SettingsCard
               title="Exportar datos"
-              description="Descargá una tabla CSV para Excel o Google Sheets."
+              description="Descargá datos para consultar en Excel o Google Sheets."
             >
               <DataExportControls
                 wholesaleEnabled={settings.wholesaleEnabled === true}

@@ -181,11 +181,13 @@ export function buildProductExportRows(
         "Código",
         "Producto",
         "Rubro",
+        "Subrubro",
         "Proveedor",
         "Stock físico",
         "Stock reservado",
         "Stock disponible",
         "Stock mínimo",
+        "Stock ideal",
         "Archivado",
         "Unidades pagadas",
         "Valor pagado ARS",
@@ -200,11 +202,13 @@ export function buildProductExportRows(
         product.barcode,
         product.name,
         product.category,
+        product.subcategory,
         supplierNames.get(product.supplierId) ?? "",
         product.stock,
         product.reservedStock ?? 0,
         product.availableStock ?? product.stock,
         product.minStock,
+        product.idealStock ?? null,
         product.archived ?? false,
         product.paidQty ?? null,
         product.paidValueCents == null ? null : product.paidValueCents / 100,
@@ -222,50 +226,74 @@ export function buildProductExportRows(
   }
   return [
     [
-      "ID producto",
       "Código",
       "Producto",
-      "ID rubro",
       "Rubro",
-      "ID proveedor",
       "Proveedor",
       "Costo ARS",
       "Ganancia %",
       "Precio de venta ARS",
       "Stock físico",
       "Stock mínimo",
+      "Stock ideal",
       "Archivado",
-      "ID subrubro",
       "Subrubro",
       "Descripción",
-      "Tipo en Excel",
-      "Stockeable en Excel",
-      "Acepta stock negativo en Excel",
       "Habilitado para vender",
     ],
     ...products.map((product) => [
-      product.id,
       product.barcode,
       product.name,
-      product.categoryId,
       product.category,
-      product.supplierId,
       supplierNames.get(product.supplierId) ?? "",
       product.cost,
       product.marginPct,
       product.price,
       product.stock,
       product.minStock,
+      product.idealStock ?? null,
       product.archived ?? false,
-      product.subcategoryId,
       product.subcategory,
       product.description,
-      product.duxProductType,
-      product.duxStockable,
-      product.duxAllowsNegativeStock,
       product.saleEnabled ?? true,
     ]),
   ];
+}
+
+export function buildBelowMinimumExportRows(products: Product[]): CsvCell[][] {
+  const rows: CsvCell[][] = [
+    [
+      "Código",
+      "Producto",
+      "Rubro",
+      "Subrubro",
+      "Stock disponible",
+      "Stock mínimo",
+      "Stock ideal",
+      "Unidades a reponer",
+      "Costo unitario de compra ARS",
+      "Costo estimado de reposición ARS",
+    ],
+  ];
+  for (const product of products) {
+    const replenishment = stockRepository.getReplenishment(product);
+    if (!replenishment) continue;
+    rows.push([
+      product.barcode,
+      product.name,
+      product.category,
+      product.subcategory,
+      replenishment.availableStock,
+      product.minStock,
+      product.idealStock ?? null,
+      replenishment.units,
+      product.cost,
+      Number.isSafeInteger(replenishment.costAmountCents)
+        ? replenishment.costAmountCents / 100
+        : null,
+    ]);
+  }
+  return rows;
 }
 
 export function buildSalesExportRows(sales: Sale[]): CsvCell[][] {
@@ -587,7 +615,6 @@ export async function loadDataExport(
       ]);
       return [
         [
-          "ID proveedor",
           "Proveedor",
           "Celular",
           "Correo",
@@ -599,7 +626,6 @@ export async function loadDataExport(
           "Próximo vencimiento pendiente",
           "Reintegros a favor ARS",
           ...supplierDetailFields.map(({ label }) => label),
-          "ID DUX",
           "Fecha de alta",
         ],
         ...suppliers.map((supplier) => {
@@ -607,7 +633,6 @@ export async function loadDataExport(
             (row) => row.supplierId === supplier.id,
           );
           return [
-            supplier.id,
             supplier.name,
             supplier.phone,
             supplier.email,
@@ -628,7 +653,6 @@ export async function loadDataExport(
             ),
             debts.reduce((sum, row) => sum + row.refundPendingCents, 0) / 100,
             ...supplierDetailFields.map(({ key }) => supplier[key]),
-            supplier.duxId,
             calendarDate(supplier.createdAt ?? ""),
           ];
         }),

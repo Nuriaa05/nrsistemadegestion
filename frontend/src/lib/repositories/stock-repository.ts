@@ -6,7 +6,7 @@ import type {
 import { apiClient } from "@/lib/api-client";
 import type { Category, Product, Sale, StockMovement } from "@/lib/contracts";
 import { formatDateTimeAR } from "@/lib/formatters";
-import { amountCentsToPesos } from "@/lib/money";
+import { amountCentsToPesos, pesosToAmountCents } from "@/lib/money";
 
 type ApiStockRow = Partial<InventoryValuation> & {
   productId: string;
@@ -174,6 +174,22 @@ export const stockRepository = {
     }
 
     return Math.max(0, product.stock - this.getReservedFor(product.id, source));
+  },
+
+  getReplenishment(product: Product) {
+    const availableStock = this.getAvailableStock(product);
+    if (
+      product.archived ||
+      !(availableStock > 0 && availableStock < product.minStock)
+    )
+      return null;
+
+    const units = product.minStock - availableStock;
+    return {
+      availableStock,
+      units,
+      costAmountCents: units * pesosToAmountCents(product.cost),
+    };
   },
 
   getStockValue(products: Product[]): number {

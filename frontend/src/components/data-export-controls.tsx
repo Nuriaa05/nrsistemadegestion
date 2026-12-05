@@ -25,6 +25,13 @@ const wholesaleSections = [
   "price-list-tiers",
   "price-list-prices",
 ];
+const excelSections: DataExportSection[] = [
+  "customers",
+  "products",
+  "suppliers",
+];
+const exportLabels = { xlsx: "Excel", csv: "CSV" } as const;
+type ExportFormat = keyof typeof exportLabels;
 
 export function DataExportControls({
   wholesaleEnabled,
@@ -32,7 +39,10 @@ export function DataExportControls({
   wholesaleEnabled: boolean;
 }) {
   const [section, setSection] = useState<DataExportSection>("products");
-  const [exporting, setExporting] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(
+    null,
+  );
+  const exporting = exportingFormat !== null;
   const availableOptions = wholesaleEnabled
     ? dataExportOptions
     : dataExportOptions.filter(
@@ -41,17 +51,28 @@ export function DataExportControls({
   const selected =
     availableOptions.find((option) => option.id === section) ??
     availableOptions[0];
+  const formats: ExportFormat[] = excelSections.includes(selected.id)
+    ? ["xlsx", "csv"]
+    : ["csv"];
 
-  const exportData = async () => {
+  const exportData = async (format: ExportFormat) => {
     if (exporting) return;
-    setExporting(true);
+    setExportingFormat(format);
     try {
       const rows = await loadDataExport(selected.id);
       const date = new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(
         new Date(),
       );
-      downloadCSV(`${selected.filename}-${date}.csv`, rows);
-      toast.success(`CSV generado: ${rows.length - 1} registros.`);
+      const filename = `${selected.filename}-${date}.${format}`;
+      if (format === "xlsx") {
+        const { downloadExcel } = await import("@/lib/excel-export");
+        await downloadExcel(filename, selected.label, rows);
+      } else {
+        downloadCSV(filename, rows);
+      }
+      toast.success(
+        `${exportLabels[format]} generado: ${rows.length - 1} registros.`,
+      );
     } catch (error) {
       toast.error(
         getMutationErrorMessage(
@@ -60,7 +81,7 @@ export function DataExportControls({
         ),
       );
     } finally {
-      setExporting(false);
+      setExportingFormat(null);
     }
   };
 
@@ -97,23 +118,29 @@ export function DataExportControls({
             ))}
           </SelectContent>
         </Select>
-        <Button
-          type="button"
-          className="shrink-0"
-          onClick={() => void exportData()}
-          disabled={exporting}
-        >
-          {exporting ? (
-            <LoaderCircle className="animate-spin" aria-hidden="true" />
-          ) : (
-            <Download aria-hidden="true" />
-          )}
-          {exporting ? "Exportando..." : "Exportar CSV"}
-        </Button>
+        {formats.map((format, index) => (
+          <Button
+            key={format}
+            type="button"
+            variant={index === 0 ? "default" : "outline"}
+            className="shrink-0"
+            onClick={() => void exportData(format)}
+            disabled={exporting}
+          >
+            {exportingFormat === format ? (
+              <LoaderCircle className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Download aria-hidden="true" />
+            )}
+            {exportingFormat === format
+              ? "Exportando..."
+              : `Exportar ${exportLabels[format]}`}
+          </Button>
+        ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        Los CSV sirven para consultar datos en una planilla. Para restaurar el
-        sistema completo, usá un respaldo SQLite (.db).
+        Las exportaciones sirven para consultar datos en una planilla. Para
+        restaurar el sistema completo, usá un respaldo SQLite (.db).
       </p>
     </div>
   );

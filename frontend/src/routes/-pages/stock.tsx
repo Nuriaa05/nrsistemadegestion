@@ -1,7 +1,7 @@
 import { StockPurchaseDialog } from "@/components/stock-purchase-dialog";
 import { StockInventoryTable } from "@/components/stock-inventory-table";
 import { StockClassificationDialog } from "@/components/stock-classification-dialog";
-import { money } from "@/lib/collections-form";
+import { money, today } from "@/lib/collections-form";
 import { Card, CardHeader, CardToolbar, KpiCard } from "@/components/ui/card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -34,7 +34,8 @@ import { type Product, type StockMovement } from "@/lib/contracts";
 import type { StockSummary } from "@/lib/supplier-credit";
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
 import { invalidateInventoryQueries } from "@/lib/inventory-cache";
-import { pesosToAmountCents } from "@/lib/money";
+import { downloadCSV } from "@/lib/csv";
+import { buildBelowMinimumExportRows } from "@/lib/data-export";
 import {
   canShowLess,
   canShowMore,
@@ -64,6 +65,7 @@ import {
   Boxes,
   Check,
   ChevronsUpDown,
+  Download,
   Info,
   PackageMinus,
   Search,
@@ -132,11 +134,10 @@ export function StockPage() {
     const belowMinimumIds = new Set<string>();
     let replenishmentCostCents = 0;
     for (const product of productsQuery.data ?? []) {
-      const available = stockRepository.getAvailableStock(product);
-      if (!product.archived && available > 0 && available < product.minStock) {
+      const replenishment = stockRepository.getReplenishment(product);
+      if (replenishment) {
         belowMinimumIds.add(product.id);
-        replenishmentCostCents +=
-          (product.minStock - available) * pesosToAmountCents(product.cost);
+        replenishmentCostCents += replenishment.costAmountCents;
       }
     }
     return { belowMinimumIds, replenishmentCostCents };
@@ -530,6 +531,21 @@ export function StockPage() {
               >
                 Alertas de stock
               </Button>
+              {bajoMinimo && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={list.length === 0}
+                  onClick={() =>
+                    downloadCSV(
+                      `stock-bajo-minimo-${today()}.csv`,
+                      buildBelowMinimumExportRows(list),
+                    )
+                  }
+                >
+                  <Download aria-hidden="true" /> Exportar Bajo mínimo
+                </Button>
+              )}
               <Button onClick={() => setIncrease({ productId: null })}>
                 <ArrowUp /> Aumentar stock
               </Button>
