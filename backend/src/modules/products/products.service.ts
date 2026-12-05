@@ -173,6 +173,7 @@ export class ProductsService {
         marginPct: dto.marginPct,
         physicalStock: dto.physicalStock,
         minStock: dto.minStock,
+        idealStock: dto.idealStock,
         requiresCutModel: dto.requiresCutModel ?? false,
         compatiblePhoneModel:
           dto.compatiblePhoneModel?.trim().replace(/\s+/g, " ") || null,

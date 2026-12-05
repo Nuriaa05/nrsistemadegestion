@@ -157,8 +157,12 @@ describe("Phase 3 endpoints", () => {
       3,
       1,
       "Sí",
+      "",
+      12,
     ];
-    const badFile = makeProductWorkbook([
+    const withIdealStock = (rows: Array<Array<string | number>>) =>
+      makeProductWorkbook(rows, undefined, ["Descripción", "Stock ideal"]);
+    const badFile = withIdealStock([
       valid,
       [],
       [
@@ -171,6 +175,9 @@ describe("Phase 3 endpoints", () => {
         100,
         1.5,
         0,
+        "",
+        "",
+        -2,
       ],
     ]);
     const before = await db.prisma.product.count();
@@ -183,11 +190,16 @@ describe("Phase 3 endpoints", () => {
     expect(
       bad.rows[1].errors.map(({ field }: { field: string }) => field),
     ).toEqual(
-      expect.arrayContaining(["Código", "Rubro", "Stock inicial"]),
+      expect.arrayContaining([
+        "Código",
+        "Rubro",
+        "Stock inicial",
+        "Stock ideal",
+      ]),
     );
     expect(await db.prisma.product.count()).toBe(before);
 
-    const file = makeProductWorkbook([valid]);
+    const file = withIdealStock([valid]);
     const { body: preview } = await http
       .post("/api/products/import/preview")
       .type(excelMime)
@@ -198,7 +210,7 @@ describe("Phase 3 endpoints", () => {
       .post("/api/products/import/confirm")
       .query({ fingerprint: preview.fingerprint })
       .type(excelMime)
-      .send(makeProductWorkbook([[...valid.slice(0, 7), 4, 1, "Sí"]]))
+      .send(withIdealStock([[...valid.slice(0, 7), 4, ...valid.slice(8)]]))
       .expect(409);
     await http
       .post("/api/products/import/confirm")
@@ -212,6 +224,7 @@ describe("Phase 3 endpoints", () => {
     expect(product).toMatchObject({
       name: "Funda QA",
       physicalStock: 3,
+      idealStock: 12,
       costAmountCents: 120050,
       requiresCutModel: true,
     });
@@ -230,20 +243,45 @@ describe("Phase 3 endpoints", () => {
   });
 
   it("accepts product workbooks with legacy column names", async () => {
-    const { body: preview } = await request(app.getHttpServer())
+    const http = request(app.getHttpServer());
+    const original = await db.prisma.product.findUniqueOrThrow({
+      where: { id: "p1" },
+      include: { category: true },
+    });
+    const file = makeProductWorkbook(
+      [
+        [
+          "Funda QA anterior",
+          "00009234",
+          original.category.name,
+          "",
+          "",
+          80,
+          100,
+          0,
+          1,
+          "No",
+        ],
+      ],
+      ["Código de barras", "Categoría", "Subcategoría"],
+    );
+    const { body: preview } = await http
       .post("/api/products/import/preview")
       .type(excelMime)
-      .send(
-        makeProductWorkbook(
-          [["Funda QA sin rubro"]],
-          ["Código de barras", "Categoría", "Subcategoría"],
-        ),
-      )
+      .send(file)
       .expect(200);
 
-    expect(preview.rows[0].errors).toEqual(
-      expect.arrayContaining([expect.objectContaining({ field: "Rubro" })]),
-    );
+    expect(preview.rows[0].errors).toEqual([]);
+    await http
+      .post("/api/products/import/confirm")
+      .query({ fingerprint: preview.fingerprint })
+      .type(excelMime)
+      .send(file)
+      .expect(201, { imported: 1 });
+    const product = await db.prisma.product.findUniqueOrThrow({
+      where: { barcode: "00009234" },
+    });
+    expect(product.idealStock).toBeNull();
   });
 
   it("rejects product payloads with unknown fields", async () => {
@@ -456,6 +494,7 @@ const excelMime =
 function makeProductWorkbook(
   rows: Array<Array<string | number>>,
   [code, category, subcategory] = ["Código", "Rubro", "Subrubro"],
+  extraHeaders: string[] = [],
 ) {
   const columns = [
     "Nombre",
@@ -468,6 +507,7 @@ function makeProductWorkbook(
     "Stock inicial",
     "Stock mínimo",
     "Requiere modelo de celular",
+    ...extraHeaders,
   ];
   const namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
   const relationships =

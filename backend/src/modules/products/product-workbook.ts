@@ -20,6 +20,7 @@ export const productHeaders = [
   "Stock mínimo",
   "Requiere modelo de celular",
   "Descripción",
+  "Stock ideal",
 ] as const;
 
 export type ProductWorkbookRow = { row: number; cells: (CellValue | null)[] };
@@ -79,6 +80,8 @@ export async function readProductWorkbook(
         if (index === 2 && actual === "categoría") return false;
         if (index === 3 && actual === "subcategoría") return false;
         if (index === 10 && !actual) return false;
+        if (index === 11 && !actual)
+          return data.some((row) => row[index] != null && row[index] !== "");
         return actual !== catalogKey(column);
       },
     ) ||

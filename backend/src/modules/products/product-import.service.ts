@@ -248,6 +248,12 @@ export class ProductImportService {
       const priceAmountCents = money(6);
       const physicalStock = stock(7, -MAX_PRODUCT_NUMBER - 1);
       const minStock = stock(8, 0);
+      const idealStockCell = cells[11];
+      const idealStock =
+        idealStockCell == null ||
+        (typeof idealStockCell === "string" && !idealStockCell.trim())
+          ? null
+          : stock(11, 0);
       const cutValue = cells[9];
       const cutFlag = catalogKey(workbookText(cutValue));
       const requiresCutModel =
@@ -322,6 +328,7 @@ export class ProductImportService {
           marginPct,
           physicalStock,
           minStock,
+          idealStock,
           requiresCutModel,
         });
     }
