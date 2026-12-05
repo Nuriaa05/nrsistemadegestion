@@ -4,8 +4,9 @@
   "private": true,
   "description": "Núcleo comercial local reutilizable",
   "scripts": {
-    "dev": "nest start --watch",
+    "dev": "nest start --watch --entryFile main-local",
     "start": "node dist/src/main.js",
+    "start:local": "node dist/src/main-local.js",
     "online:secrets": "ts-node src/modules/online-access/online-password.ts",
     "build": "nest build",
     "lint": "eslint \"src/**/*.ts\" \"test/**/*.ts\" \"prisma/**/*.ts\"",

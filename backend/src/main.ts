@@ -1,19 +1,23 @@
 import "reflect-metadata";
 
 import { ValidationPipe } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { AppModule } from "./app.module";
-import type { OnlineConfig } from "./config/online.config";
+import { appConfig } from "./config/app.config";
 import { configureLocalFrontend } from "./local-frontend";
 
-export async function bootstrap(): Promise<NestExpressApplication> {
+export async function bootstrap(
+  { allowLocal = false }: { allowLocal?: boolean } = {},
+): Promise<NestExpressApplication> {
+  const { online, frontendOrigin, frontendDistDir, port, host } = appConfig();
+  if (!online && !allowLocal) {
+    throw new Error("El arranque del servidor requiere NR_DEPLOYMENT_MODE=online.");
+  }
+
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  const configService = app.get(ConfigService);
-  const online = configService.get<OnlineConfig>("online");
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -31,20 +35,13 @@ export async function bootstrap(): Promise<NestExpressApplication> {
     });
   } else {
     app.enableCors({
-      origin: configService.get<string>("frontendOrigin") ?? "http://127.0.0.1:8082",
+      origin: frontendOrigin,
       methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type"],
     });
   }
 
-  configureLocalFrontend(
-    app,
-    configService.get<string>("frontendDistDir"),
-  );
-
-  const port = configService.get<number>("port") ?? 3003;
-  const host = configService.get<string>("host") ?? "127.0.0.1";
-
+  configureLocalFrontend(app, frontendDistDir);
   await app.listen(port, host);
   app.enableShutdownHooks();
   return app;

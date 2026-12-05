@@ -54,9 +54,9 @@ try {
       await initializeDatabase();
       await Promise.all([run(backend, ["run", "dev"]), run(frontend, ["run", "dev"])]);
       break;
-    case "start":
+    case "start:local":
       await initializeDatabase();
-      await run(backend, ["run", "start"], { FRONTEND_DIST_DIR: resolve(frontend, "dist") });
+      await run(backend, ["run", "start:local"], { FRONTEND_DIST_DIR: resolve(frontend, "dist") });
       break;
     case "typecheck":
     case "lint":

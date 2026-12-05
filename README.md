@@ -15,11 +15,11 @@ La interfaz está en `http://127.0.0.1:8082` y la API en `http://127.0.0.1:3003`
 
 La operatoria mayorista está desactivada de forma predeterminada. Para reactivarla, configurá `NR_WHOLESALE_ENABLED=true` en el entorno del backend y reinicialo. Las listas y asignaciones quedan guardadas.
 
-Para ejecutar la versión compilada:
+Para ejecutar la versión compilada en esta computadora:
 
 ```powershell
 npm run build
-npm start
+npm run start:local
 ```
 
 ## Facturación electrónica ARCA
@@ -42,7 +42,7 @@ Fuentes oficiales: [comprobantes de monotributo](https://www.arca.gob.ar/factura
 
 ## Acceso online
 
-El arranque local conserva DPAPI y el acceso desde localhost. Para alojar NR en un servidor, serví el frontend y la API bajo un mismo dominio HTTPS y activá el modo `online`. Está pensado para una instancia y una cuenta. Reiniciar el backend cierra las sesiones.
+En el servidor, serví el frontend y la API bajo el mismo dominio HTTPS. `npm start` exige el modo `online` y sus credenciales antes de abrir el puerto. Si falta la configuración, el proceso termina. Los comandos `dev` y `start:local` están reservados a localhost. El arranque local de Windows usa DPAPI. El modo online está pensado para una instancia y una cuenta. Reiniciar el backend cierra las sesiones.
 
 Desde el checkout de desarrollo, `npm run online:secrets` genera una contraseña aleatoria, su hash y la clave independiente para el cifrado fiscal. Ejecutalo en una terminal privada. Entregá la contraseña al usuario y configurá el hash y la clave como secretos del servidor. Guardá la clave fiscal por separado del archivo cifrado.
 
@@ -61,7 +61,7 @@ BACKUP_DIR=/var/lib/nr/backups
 FRONTEND_DIST_DIR=../frontend/dist
 ```
 
-Usá rutas de datos persistentes y ajustalas al sistema operativo. En un VPS con proxy HTTPS en el mismo equipo, el proxy debe conservar el encabezado `Host` del dominio y enviar el tráfico a `127.0.0.1:3003`. Configuralo para que sobrescriba `X-NR-Client-IP` con la IP de la conexión entrante, por ejemplo con `proxy_set_header X-NR-Client-IP $remote_addr;` en Nginx. NR usa esa IP para limitar intentos de ingreso por cliente. Serví solo el directorio compilado del frontend como archivos públicos. Con el frontend y el backend compilados y las migraciones aplicadas a la SQLite del servidor, ejecutá el script `start` de **backend** con estas variables. Para el monitoreo sin sesión, usá `/health`.
+Usá rutas de datos persistentes y ajustalas al sistema operativo. En un VPS con proxy HTTPS en el mismo equipo, el proxy debe conservar el encabezado `Host` del dominio y enviar el tráfico a `127.0.0.1:3003`. Configuralo para que sobrescriba `X-NR-Client-IP` con la IP de la conexión entrante, por ejemplo con `proxy_set_header X-NR-Client-IP $remote_addr;` en Nginx. NR usa esa IP para limitar intentos de ingreso por cliente. Serví solo el directorio compilado del frontend como archivos públicos. Con el frontend y el backend compilados y las migraciones aplicadas a la SQLite del servidor, ejecutá `npm start` desde la raíz o desde **backend** con estas variables. Para el monitoreo sin sesión, usá `/health`.
 
 En el modo online, cargá el certificado y la clave privada desde **Configuración → Facturación**. El archivo `.nr-fiscal/credentials.enc` queda junto a la carpeta de respaldos y usa AES-256-GCM. Para restaurarlo necesitás conservar la clave de cifrado original. Los respaldos SQLite contienen los comprobantes y los intentos, y las credenciales fiscales se trasladan por separado.
 

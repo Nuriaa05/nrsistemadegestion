@@ -89,7 +89,7 @@ async function start() {
   finally { await prisma.$disconnect(); }
   if (stopRequested) { process.stdin.destroy(); return; }
   const { bootstrap } = require(join(backendDir, 'dist/src/main.js'));
-  app = await bootstrap();
+  app = await bootstrap({ allowLocal: true });
   if (stopRequested) await stop();
 }
 
