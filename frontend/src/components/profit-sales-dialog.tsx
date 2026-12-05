@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { formatARS, formatDateAR } from "@/lib/formatters";
 import { downloadCSV } from "@/lib/csv";
+import { recordDataExport } from "@/lib/export-audit";
 import {
   buildProfitSalesExportRows,
   dateRangeToReportSearch,
@@ -61,6 +62,8 @@ export function ProfitSalesDialog({
     setIsExporting(true);
     try {
       const result = await profitReportsRepository.getAllSales(dates);
+      if (!stillCurrent()) return;
+      await recordDataExport("report-sale-profits", result.items.length);
       if (!stillCurrent()) return;
       const range = dateRangeToReportSearch(dates);
       downloadCSV(

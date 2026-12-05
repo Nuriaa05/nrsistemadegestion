@@ -51,8 +51,8 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { type CategorySetting, type Product } from "@/lib/contracts";
 import { formatARS, formatDateInputAR } from "@/lib/formatters";
-import { downloadCSV } from "@/lib/csv";
 import { buildProductExportRows } from "@/lib/data-export";
+import { downloadAuditedCSV } from "@/lib/export-audit";
 import { invalidateInventoryQueries } from "@/lib/inventory-cache";
 import {
   canShowLess,
@@ -263,7 +263,8 @@ export function ProductosPage() {
   }
 
   const exportCSV = () => {
-    downloadCSV(
+    void downloadAuditedCSV(
+      "products",
       `productos-${formatDateInputAR()}.csv`,
       buildProductExportRows(filtered, suppliersQuery.data ?? []),
     );

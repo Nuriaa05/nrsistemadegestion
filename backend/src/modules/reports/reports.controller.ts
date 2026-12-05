@@ -1,10 +1,15 @@
-import { Controller, Get, Query } from "@nestjs/common";
+import { Controller, Get, Header, Query, Req } from "@nestjs/common";
+import type { IncomingMessage } from "node:http";
 
+import { DataExportAuditService } from "../backups/data-export-audit.service";
 import { ReportsService } from "./reports.service";
 
 @Controller("api/reports")
 export class ReportsController {
-  constructor(private readonly reportsService: ReportsService) {}
+  constructor(
+    private readonly reportsService: ReportsService,
+    private readonly exportAudit: DataExportAuditService,
+  ) {}
 
   @Get("profit")
   getProfitReport(
@@ -121,12 +126,18 @@ export class ReportsController {
   }
 
   @Get("sales")
-  getSalesExport(
+  @Header("Cache-Control", "no-store")
+  async getSalesExport(
+    @Req() request: IncomingMessage,
     @Query("range") range?: string,
     @Query("from") from?: string,
     @Query("to") to?: string,
   ) {
-    return this.reportsService.getSalesExport(range, from, to);
+    const sales = await this.reportsService.getSalesExport(range, from, to);
+    if (request.method === "GET") {
+      await this.exportAudit.record("report-sales", sales.length);
+    }
+    return sales;
   }
 
   @Get("payment-methods")

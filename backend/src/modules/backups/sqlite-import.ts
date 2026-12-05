@@ -13,7 +13,10 @@ import { validatePricingImport } from "./pricing-import-validation";
 const models = Prisma.dmmf.datamodel.models;
 const tableName = (model: (typeof models)[number]) =>
   model.dbName ?? model.name;
-const importedModels = models.filter((model) => model.name !== "BackupLog");
+const localHistoryModels = new Set(["BackupLog", "DataExportAudit"]);
+const importedModels = models.filter(
+  (model) => !localHistoryModels.has(model.name),
+);
 const quote = (identifier: string) => `"${identifier.replace(/"/g, '""')}"`;
 // Early supplier-credit builds produced the same tables and indexes with this
 // migration checksum. These backups still undergo all current data checks.

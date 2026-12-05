@@ -67,6 +67,8 @@ En el modo online, cargá el certificado y la clave privada desde **Configuraci�
 
 Para conservar la importación de respaldos de hasta 50 MiB, configurá el proxy con ese límite o uno mayor para `/api/backups/import/validate`.
 
+En **Configuración → Exportar datos**, el historial muestra la cuenta, la sección, la fecha y hora y la cantidad de registros de cada solicitud de exportación. Se guarda en SQLite y se conserva al importar un respaldo desde la aplicación. En modo local, las entradas figuran como «Uso local».
+
 ## Demo en Vercel
 
 La demo ejecuta la interfaz con datos ficticios guardados en cada navegador. Se ingresa con `demo` y `DemoNR2026`. El botón **Reiniciar demo** restaura los datos de muestra. Los comprobantes son simulados y llevan la leyenda **Sin validez fiscal**.

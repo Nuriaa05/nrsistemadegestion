@@ -60,6 +60,12 @@ describe("Online access", () => {
     await get("/api/backups").expect(401);
     await get("/api/customers").expect(401);
     await get("/api/data-exports/fiscal-documents").expect(401);
+    await get("/api/data-exports/audit").expect(401);
+    await get("/api/reports/sales").expect(401);
+    await post("/api/data-exports/audit")
+      .set("Origin", origin)
+      .send({ section: "customers", rowCount: 3 })
+      .expect(401);
     await get("/api/billing/settings").expect(401);
     await request(app.getHttpServer())
       .get("/api/auth/session")
@@ -96,6 +102,50 @@ describe("Online access", () => {
       .expect("Cache-Control", "no-store");
     await get("/api/billing/settings").set("Cookie", cookie).expect(200);
     await get("/api/data-exports/fiscal-documents").set("Cookie", cookie).expect(200);
+    await get("/api/reports/sales").set("Cookie", cookie).expect(200);
+    const auditRequest = () =>
+      post("/api/data-exports/audit")
+        .set("Cookie", cookie)
+        .set("Origin", origin)
+        .set("X-NR-CSRF-Token", csrf);
+    await post("/api/data-exports/audit")
+      .set("Cookie", cookie)
+      .set("Origin", origin)
+      .send({ section: "customers", rowCount: 3 })
+      .expect(403);
+    await auditRequest()
+      .send({ section: "customers", rowCount: 3, actor: "invitado" })
+      .expect(400);
+    await auditRequest().send({ section: "inexistente", rowCount: 3 }).expect(400);
+    await get("/api/data-exports/inexistente").set("Cookie", cookie).expect(404);
+    await auditRequest().send({ section: "customers", rowCount: 3 }).expect(204);
+    const audit = await get("/api/data-exports/audit")
+      .set("Cookie", cookie)
+      .expect(200)
+      .expect("Cache-Control", "no-store");
+    expect(audit.body.entries).toEqual([
+      {
+        id: expect.any(Number),
+        section: "customers",
+        actor: username,
+        rowCount: 3,
+        createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      },
+      {
+        id: expect.any(Number),
+        section: "report-sales",
+        actor: username,
+        rowCount: 0,
+        createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      },
+      {
+        id: expect.any(Number),
+        section: "fiscal-documents",
+        actor: username,
+        rowCount: 0,
+        createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      },
+    ]);
     await post("/api/backups")
       .set("Cookie", cookie)
       .set("Origin", origin)

@@ -34,8 +34,8 @@ import { type Product, type StockMovement } from "@/lib/contracts";
 import type { StockSummary } from "@/lib/supplier-credit";
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
 import { invalidateInventoryQueries } from "@/lib/inventory-cache";
-import { downloadCSV } from "@/lib/csv";
 import { buildBelowMinimumExportRows } from "@/lib/data-export";
+import { downloadAuditedCSV } from "@/lib/export-audit";
 import {
   canShowLess,
   canShowMore,
@@ -537,7 +537,8 @@ export function StockPage() {
                   variant="outline"
                   disabled={list.length === 0}
                   onClick={() =>
-                    downloadCSV(
+                    void downloadAuditedCSV(
+                      "stock-below-minimum",
                       `stock-bajo-minimo-${today()}.csv`,
                       buildBelowMinimumExportRows(list),
                     )

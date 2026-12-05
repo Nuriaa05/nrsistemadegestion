@@ -30,6 +30,7 @@ import { settingsRepository } from "@/lib/repositories/settings-repository";
 import { ReportDateRangePicker } from "@/components/report-date-range-picker";
 import { downloadCSV, type CsvCell } from "@/lib/csv";
 import { buildSalesExportRows } from "@/lib/data-export";
+import { downloadAuditedCSV } from "@/lib/export-audit";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -425,7 +426,12 @@ function ReportsContent({
     ];
     data.forEach((d) => rows.push([d.fullLabel, d.v]));
     rows.push(["", ""], ["Total", total], ["Promedio", avg]);
-    downloadCSV(`reporte-${dateRange ? exportRange : period}.csv`, rows);
+    void downloadAuditedCSV(
+      "report-sales-summary",
+      `reporte-${dateRange ? exportRange : period}.csv`,
+      rows,
+      data.length,
+    );
   };
 
   const exportTopProductsCSV = () => {
@@ -444,7 +450,12 @@ function ReportsContent({
       [],
       ...buildTopProductsExportRows(bestSellingQuery.data),
     ];
-    downloadCSV(`productos-vendidos-${exportRange}-${rankingSort}.csv`, rows);
+    void downloadAuditedCSV(
+      "report-sales-by-product",
+      `productos-vendidos-${exportRange}-${rankingSort}.csv`,
+      rows,
+      bestSellingQuery.data.rows.length,
+    );
   };
 
   const exportConsumptionCSV = () => {
@@ -453,7 +464,12 @@ function ReportsContent({
       [],
       ...buildFilmPackConsumptionExportRows(productConsumption),
     ];
-    downloadCSV(`consumo-packs-laminas-${exportRange}.csv`, rows);
+    void downloadAuditedCSV(
+      "report-film-pack-consumption",
+      `consumo-packs-laminas-${exportRange}.csv`,
+      rows,
+      productConsumption.length,
+    );
   };
 
   const exportSalesCSV = async () => {

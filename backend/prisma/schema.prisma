@@ -463,6 +463,14 @@ model Counter {
   updatedAt DateTime @updatedAt
 }
 
+model DataExportAudit {
+  id        Int      @id @default(autoincrement())
+  actor     String
+  section   String
+  rowCount  Int
+  createdAt DateTime @default(now())
+}
+
 model BackupLog {
   id        String   @id @default(cuid())
   filename  String

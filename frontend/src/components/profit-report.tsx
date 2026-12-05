@@ -24,6 +24,7 @@ import { ProfitReportTable } from "@/components/profit-report-table";
 import { ProfitSalesDialog } from "@/components/profit-sales-dialog";
 import { ReportDateRangePicker } from "@/components/report-date-range-picker";
 import { downloadCSV } from "@/lib/csv";
+import { downloadAuditedCSV, recordDataExport } from "@/lib/export-audit";
 import { formatARS } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import {
@@ -64,20 +65,23 @@ function ProfitExports({
   const exportsDisabled = !report || disabled || isExporting;
   const range = report ? dateRangeToReportSearch(report) : {};
   const filename = `${range.desde}-${range.hasta}`;
+  const stillCurrent = () =>
+    active.current &&
+    !currentReport.current.disabled &&
+    currentReport.current.report === report;
+
   async function exportSales() {
     if (!report || exportsDisabled) return;
     setIsExporting(true);
     try {
       const data = await profitReportsRepository.getAllSales(report);
-      if (
-        active.current &&
-        !currentReport.current.disabled &&
-        currentReport.current.report === report
-      )
-        downloadCSV(
-          `ventas-ganancias-${filename}.csv`,
-          buildProfitSalesExportRows(data.items, report, data.summary),
-        );
+      if (!stillCurrent()) return;
+      await recordDataExport("report-sale-profits", data.items.length);
+      if (!stillCurrent()) return;
+      downloadCSV(
+        `ventas-ganancias-${filename}.csv`,
+        buildProfitSalesExportRows(data.items, report, data.summary),
+      );
     } catch (error) {
       if (active.current)
         toast.error(
@@ -87,6 +91,16 @@ function ProfitExports({
         );
     } finally {
       if (active.current) setIsExporting(false);
+    }
+  }
+
+  async function printReport() {
+    if (!report || exportsDisabled) return;
+    try {
+      await recordDataExport("report-gross-profit", report.buckets.length);
+      if (stillCurrent()) window.print();
+    } catch {
+      toast.error("No se pudo preparar el reporte para imprimir.");
     }
   }
   return (
@@ -107,9 +121,11 @@ function ProfitExports({
           disabled={exportsDisabled}
           onClick={() => {
             if (!report || exportsDisabled) return;
-            downloadCSV(
+            void downloadAuditedCSV(
+              "report-gross-profit",
               `ganancias-${filename}-${report.groupBy}.csv`,
               buildProfitExportRows(report),
+              report.buckets.length,
             );
           }}
         >
@@ -123,10 +139,7 @@ function ProfitExports({
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={exportsDisabled}
-          onClick={() => {
-            if (exportsDisabled) return;
-            window.print();
-          }}
+          onClick={() => void printReport()}
         >
           <FileText /> Imprimir / PDF
         </DropdownMenuItem>

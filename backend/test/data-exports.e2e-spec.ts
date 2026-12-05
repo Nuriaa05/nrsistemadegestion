@@ -23,7 +23,7 @@ function importedTables(path: string) {
   try {
     return Object.fromEntries(
       Prisma.dmmf.datamodel.models
-        .filter((model) => model.name !== "BackupLog")
+        .filter((model) => !["BackupLog", "DataExportAudit"].includes(model.name))
         .map((model) => {
           const name = (model.dbName ?? model.name).replaceAll('"', '""');
           const records = database.prepare(`SELECT * FROM "${name}"`).all();
@@ -656,6 +656,18 @@ describe("complete financial exports and backup round trip", () => {
     const backup = await app.get(BackupsService).createBackup();
     const path = join(directory, backup.filename);
     const expected = importedTables(path);
+    await request(server)
+      .post("/api/data-exports/audit")
+      .send({ section: "customers", rowCount: 3 })
+      .expect(204);
+    const auditBeforeRestore = (
+      await request(server).get("/api/data-exports/audit").expect(200)
+    ).body;
+    expect(auditBeforeRestore.entries[0]).toMatchObject({
+      section: "customers",
+      actor: "Uso local",
+      rowCount: 3,
+    });
     await db.prisma.customer.update({
       where: { id: "export-customer" },
       data: { name: "Cambio posterior" },
@@ -713,6 +725,9 @@ describe("complete financial exports and backup round trip", () => {
       .send({ confirmed: true })
       .expect(201);
     expect(importedTables(db.url.slice("file:".length))).toEqual(expected);
+    await request(server)
+      .get("/api/data-exports/audit")
+      .expect(200, auditBeforeRestore);
     for (const [index, groupBy] of ["day", "tenDays", "month"].entries()) {
       const response = await request(server)
         .get("/api/reports/profit")

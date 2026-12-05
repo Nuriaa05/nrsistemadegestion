@@ -1,8 +1,10 @@
 import { Download, LoaderCircle } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { DataExportHistory } from "@/components/data-export-history";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -17,6 +19,7 @@ import {
   loadDataExport,
   type DataExportSection,
 } from "@/lib/data-export";
+import { exportAuditQueryKey, recordDataExport } from "@/lib/export-audit";
 import { TZ } from "@/lib/formatters";
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
 
@@ -30,6 +33,24 @@ const excelSections: DataExportSection[] = [
   "products",
   "suppliers",
 ];
+const serverSections = new Set<DataExportSection>([
+  "sale-profits",
+  "customer-plans",
+  "collections",
+  "collection-allocations",
+  "card-accreditations",
+  "refunds",
+  "refund-cancellations",
+  "inventory-lots",
+  "inventory-allocations",
+  "sales-orders",
+  "sales-order-items",
+  "sales-order-payments",
+  "cash-sessions",
+  "administrative-cash",
+  "cash-movements",
+  "fiscal-documents",
+]);
 const exportLabels = { xlsx: "Excel", csv: "CSV" } as const;
 type ExportFormat = keyof typeof exportLabels;
 
@@ -38,6 +59,7 @@ export function DataExportControls({
 }: {
   wholesaleEnabled: boolean;
 }) {
+  const queryClient = useQueryClient();
   const [section, setSection] = useState<DataExportSection>("products");
   const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(
     null,
@@ -60,6 +82,10 @@ export function DataExportControls({
     setExportingFormat(format);
     try {
       const rows = await loadDataExport(selected.id);
+      if (!serverSections.has(selected.id)) {
+        await recordDataExport(selected.id, rows.length - 1);
+      }
+      void queryClient.invalidateQueries({ queryKey: exportAuditQueryKey });
       const date = new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(
         new Date(),
       );
@@ -142,6 +168,7 @@ export function DataExportControls({
         Las exportaciones sirven para consultar datos en una planilla. Para
         restaurar el sistema completo, usá un respaldo SQLite (.db).
       </p>
+      {import.meta.env.MODE !== "demo" && <DataExportHistory />}
     </div>
   );
 }
