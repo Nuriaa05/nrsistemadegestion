@@ -98,7 +98,7 @@ type AdjustType = (typeof ADJUST_TYPES)[number]["value"];
 
 export function StockPage() {
   const queryClient = useQueryClient();
-  const { alertas } = useSearch({ from: "/stock" });
+  const { alertas, bajoMinimo } = useSearch({ from: "/stock" });
   const navigate = useNavigate({ from: "/stock" });
   const [q, setQ] = useState("");
   const [categoryId, setCategoryId] = useState("all");
@@ -128,19 +128,20 @@ export function StockPage() {
     queryKey: ["stock", "products"],
     queryFn: () => stockRepository.getPhysicalStock(),
   });
-  const replenishment = useMemo(() => {
-    let productCount = 0;
-    let costAmountCents = 0;
+  const { belowMinimumIds, replenishmentCostCents } = useMemo(() => {
+    const belowMinimumIds = new Set<string>();
+    let replenishmentCostCents = 0;
     for (const product of productsQuery.data ?? []) {
       const available = stockRepository.getAvailableStock(product);
       if (!product.archived && available > 0 && available < product.minStock) {
-        productCount += 1;
-        costAmountCents +=
+        belowMinimumIds.add(product.id);
+        replenishmentCostCents +=
           (product.minStock - available) * pesosToAmountCents(product.cost);
       }
     }
-    return { productCount, costAmountCents };
+    return { belowMinimumIds, replenishmentCostCents };
   }, [productsQuery.data]);
+  const belowMinimumCount = belowMinimumIds.size;
   const movementsQuery = useQuery({
     queryKey: ["stock", "movements"],
     queryFn: () => stockRepository.findAll(),
@@ -187,7 +188,7 @@ export function StockPage() {
 
   useEffect(() => {
     setVisibleStockCount(PAGE_LIST_INCREMENT);
-  }, [q, categoryId, subcategoryId, alertas]);
+  }, [q, categoryId, subcategoryId, alertas, bajoMinimo]);
 
   const { categories, subcategories } = useMemo(() => {
     const categoryOptions = new Map<string, string>();
@@ -225,11 +226,20 @@ export function StockPage() {
         (categoryId === "all" || p.categoryId === categoryId) &&
         (subcategoryId === "all" || p.subcategoryId === subcategoryId) &&
         (!alertas || p.hasStockAlert === true) &&
+        (!bajoMinimo || belowMinimumIds.has(p.id)) &&
         (!query ||
           p.name.toLowerCase().includes(query) ||
           p.barcode.toLowerCase().includes(query)),
     );
-  }, [products, q, categoryId, subcategoryId, alertas]);
+  }, [
+    products,
+    q,
+    categoryId,
+    subcategoryId,
+    alertas,
+    bajoMinimo,
+    belowMinimumIds,
+  ]);
   const visibleStockProducts = useMemo(
     () => getVisibleItems(list, visibleStockCount),
     [list, visibleStockCount],
@@ -380,17 +390,35 @@ export function StockPage() {
               }
               hint="Unidades físicas"
             />
-            <KpiCard
-              label="Bajo mínimo"
-              metricColor="amber"
-              icon={<PackageMinus className="size-4" aria-hidden="true" />}
-              value={`${replenishment.productCount.toLocaleString("es-AR")} ${replenishment.productCount === 1 ? "producto" : "productos"}`}
-              hint={
-                Number.isSafeInteger(replenishment.costAmountCents)
-                  ? `~${money(replenishment.costAmountCents)} para reponer`
-                  : "Costo estimado no disponible"
-              }
-            />
+            <div className="relative grid min-w-0">
+              <KpiCard
+                label="Bajo mínimo"
+                metricColor="amber"
+                icon={<PackageMinus className="size-4" aria-hidden="true" />}
+                value={`${belowMinimumCount.toLocaleString("es-AR")} ${belowMinimumCount === 1 ? "producto" : "productos"}`}
+                hint={
+                  Number.isSafeInteger(replenishmentCostCents)
+                    ? `~${money(replenishmentCostCents)} para reponer`
+                    : "Costo estimado no disponible"
+                }
+              />
+              <button
+                type="button"
+                aria-label="Bajo mínimo"
+                aria-controls="stock-inventory"
+                aria-pressed={!!bajoMinimo}
+                className="absolute inset-0 cursor-pointer rounded-lg border border-transparent hover:border-amber-600/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:border-amber-600 aria-pressed:ring-1 aria-pressed:ring-amber-600"
+                onClick={() =>
+                  void navigate({
+                    resetScroll: false,
+                    search: {
+                      alertas,
+                      bajoMinimo: bajoMinimo ? undefined : true,
+                    },
+                  })
+                }
+              />
+            </div>
             {wholesaleEnabled && (
               <KpiCard
                 label="Valor mayorista"
@@ -418,7 +446,7 @@ export function StockPage() {
         ) : null}
       </section>
       <div className="grid grid-cols-1 gap-5">
-        <Card>
+        <Card id="stock-inventory">
           <CardHeader
             title="Inventario"
             className="justify-start gap-1"
@@ -492,7 +520,11 @@ export function StockPage() {
                 aria-pressed={!!alertas}
                 onClick={() =>
                   void navigate({
-                    search: { alertas: alertas ? undefined : true },
+                    resetScroll: false,
+                    search: {
+                      alertas: alertas ? undefined : true,
+                      bajoMinimo,
+                    },
                   })
                 }
               >
