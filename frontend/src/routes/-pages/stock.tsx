@@ -324,11 +324,12 @@ export function StockPage() {
           >
             <KpiCard
               label="Valorización"
-              icon={<Tag className="size-4 text-success" aria-hidden="true" />}
+              metricColor="violet"
+              icon={<Tag className="size-4" aria-hidden="true" />}
               value={
                 stockValue == null ? summaryPlaceholder : money(stockValue)
               }
-              hint={
+              badge={
                 <Select
                   value={valueAtSalePrice ? "sale" : "purchase"}
                   onValueChange={(value) =>
@@ -337,11 +338,13 @@ export function StockPage() {
                 >
                   <SelectTrigger
                     aria-label="Tipo de valorización"
-                    className="h-8 w-40 max-w-full"
+                    className="h-7 w-auto gap-1.5 border-0 bg-transparent px-1.5 py-0 text-xs text-muted-foreground hover:bg-muted hover:text-foreground [&>svg]:size-3"
                   >
-                    <SelectValue />
+                    <SelectValue>
+                      {valueAtSalePrice ? "Por venta" : "Por costo"}
+                    </SelectValue>
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent align="end">
                     <SelectItem value="purchase">Costo de compra</SelectItem>
                     <SelectItem value="sale">Precio de venta</SelectItem>
                   </SelectContent>
@@ -350,7 +353,8 @@ export function StockPage() {
             />
             <KpiCard
               label="Cantidad Stock"
-              icon={<Boxes className="size-4 text-accent" aria-hidden="true" />}
+              metricColor="teal"
+              icon={<Boxes className="size-4" aria-hidden="true" />}
               value={
                 stockSummary?.physicalStock.toLocaleString("es-AR") ??
                 summaryPlaceholder
@@ -360,12 +364,8 @@ export function StockPage() {
             {wholesaleEnabled && (
               <KpiCard
                 label="Valor mayorista"
-                icon={
-                  <Warehouse
-                    className="size-4 text-success"
-                    aria-hidden="true"
-                  />
-                }
+                metricColor="violet"
+                icon={<Warehouse className="size-4" aria-hidden="true" />}
                 value={
                   wholesaleValue == null
                     ? summaryPlaceholder

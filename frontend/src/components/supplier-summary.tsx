@@ -41,37 +41,28 @@ export function SupplierSummary({
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
-          icon={
-            <Wallet
-              className="size-4 text-warning-foreground"
-              aria-hidden="true"
-            />
-          }
+          metricColor="amber"
+          icon={<Wallet className="size-4" aria-hidden="true" />}
           label="Deuda pendiente"
           value={loading ? "..." : data ? money(data.balanceCents) : "—"}
           hint={`Reintegros a favor: ${loading ? "..." : data ? money(data.refundPendingCents) : "—"}`}
         />
         <KpiCard
-          icon={
-            <CircleAlert
-              className="size-4 text-destructive"
-              aria-hidden="true"
-            />
-          }
+          metricColor="red"
+          icon={<CircleAlert className="size-4" aria-hidden="true" />}
           label="Deuda vencida"
           value={loading ? "..." : data ? money(data.overdueCents) : "—"}
           hint="Incluida en la deuda pendiente"
         />
         <KpiCard
-          icon={<Banknote className="size-4 text-success" aria-hidden="true" />}
+          metricColor="green"
+          icon={<Banknote className="size-4" aria-hidden="true" />}
           label="Pagado en el mes"
           value={loading ? "..." : data ? money(data.paidAmountCents) : "—"}
           hint="Pagos registrados en el mes seleccionado"
         />
         <KpiCard
-          icon={
-            <CalendarClock className="size-4 text-accent" aria-hidden="true" />
-          }
+          icon={<CalendarClock className="size-4" aria-hidden="true" />}
           label="Vence este mes"
           value={loading ? "..." : data ? money(data.dueThisMonthCents) : "—"}
           hint="Vencimientos pendientes del mes seleccionado"

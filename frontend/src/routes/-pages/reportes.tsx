@@ -590,9 +590,8 @@ function ReportsContent({
       {navigation}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
         <ReportKpiCard
-          icon={
-            <ReceiptText className="size-4 text-accent" aria-hidden="true" />
-          }
+          metricColor={dateRange ? "teal" : "indigo"}
+          icon={<ReceiptText className="size-4" aria-hidden="true" />}
           label={dateRange ? "Cantidad de ventas" : "Ventas hoy"}
           hint={dateRange ? reportLabel : undefined}
           value={
@@ -612,9 +611,7 @@ function ReportsContent({
           isRefreshing={comparingPeriod}
         />
         <ReportKpiCard
-          icon={
-            <TrendingUp className="size-4 text-success" aria-hidden="true" />
-          }
+          icon={<TrendingUp className="size-4" aria-hidden="true" />}
           label={dateRange ? "Ventas del período" : "Ventas del mes"}
           hint={comparisonHint}
           value={formatARS(commercialSummary.monthlyTotal)}
@@ -626,7 +623,8 @@ function ReportsContent({
           isRefreshing={comparingPeriod}
         />
         <ReportKpiCard
-          icon={<Package className="size-4 text-accent" aria-hidden="true" />}
+          metricColor="teal"
+          icon={<Package className="size-4" aria-hidden="true" />}
           label="Unidades vendidas"
           hint={comparisonHint}
           value={commercialSummary.unitsSold.toLocaleString("es-AR")}
@@ -636,9 +634,8 @@ function ReportsContent({
           isRefreshing={comparingPeriod}
         />
         <ReportKpiCard
-          icon={
-            <ShoppingCart className="size-4 text-accent" aria-hidden="true" />
-          }
+          metricColor="violet"
+          icon={<ShoppingCart className="size-4" aria-hidden="true" />}
           label={dateRange ? "Compras del período" : "Compras del mes"}
           hint={comparisonHint}
           value={formatARS(commercialSummary.monthlyPurchases)}

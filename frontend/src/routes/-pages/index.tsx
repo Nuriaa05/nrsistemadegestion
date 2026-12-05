@@ -96,18 +96,14 @@ export function Dashboard() {
       <div className="dashboard-layout">
         <div className="dashboard-kpis grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           <KpiCard
-            icon={<Wallet className="size-4 text-accent" aria-hidden="true" />}
+            icon={<Wallet className="size-4" aria-hidden="true" />}
             label="Ventas de hoy"
             value={formatARS(summary.todayTotal)}
             hint={`${summary.confirmedSalesCount} operaciones`}
           />
           <KpiCard
-            icon={
-              <ChartNoAxesCombined
-                className="size-4 text-success"
-                aria-hidden="true"
-              />
-            }
+            metricColor="green"
+            icon={<ChartNoAxesCombined className="size-4" aria-hidden="true" />}
             label="Ganancia de hoy"
             value={
               summary.todayProfit?.profit != null
@@ -133,9 +129,7 @@ export function Dashboard() {
             }
           />
           <KpiCard
-            icon={
-              <TrendingUp className="size-4 text-success" aria-hidden="true" />
-            }
+            icon={<TrendingUp className="size-4" aria-hidden="true" />}
             label="Ventas del mes"
             value={formatARS(summary.monthlyTotal)}
             hint={formatMonthYearAR()}

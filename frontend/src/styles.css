@@ -93,6 +93,7 @@
   --color-ring: var(--ring);
   --color-brand: var(--brand);
   --color-chart-bar: var(--chart-bar);
+  --color-chart-bar-active: var(--chart-bar-active);
   --color-placeholder: var(--placeholder);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -139,6 +140,7 @@
   --ring: #3d4ed8;
   --brand: #ef2b2b;
   --chart-bar: #dcdce0;
+  --chart-bar-active: #24566b;
   --placeholder: #a1a1aa;
   --sidebar: #f6f6f7;
   --sidebar-foreground: #18181b;
@@ -173,6 +175,7 @@
   --input: #2e2e33;
   --ring: #8b9cf7;
   --chart-bar: #27272a;
+  --chart-bar-active: #7eb2cc;
   --placeholder: #71717a;
   --sidebar: #0a0a0a;
   --sidebar-foreground: #f4f4f5;
@@ -398,6 +401,7 @@
     --sidebar: #f6f6f7;
     --sidebar-border: #e4e4e7;
     --chart-bar: #dcdce0;
+    --chart-bar-active: #24566b;
   }
 
   .app-content {

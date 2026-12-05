@@ -88,6 +88,10 @@ it.each([true, false])(
     expect(html).toContain("Valorización");
     expect(html).toContain('aria-label="Tipo de valorización"');
     expect(html).toContain(money(320000));
+    expect(html).toContain(">Por costo</span>");
+    expect(html.indexOf('aria-label="Tipo de valorización"')).toBeLessThan(
+      html.indexOf(money(320000)),
+    );
     expect(html).toContain("Cantidad Stock");
     expect(html).toContain(">1.250</div>");
     expect(html).not.toMatch(/Valor stock al costo|Valor minorista/);

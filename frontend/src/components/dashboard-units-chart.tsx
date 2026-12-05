@@ -150,7 +150,7 @@ export function DashboardUnitsChart() {
                         aria-hidden="true"
                         className={cn(
                           "w-full rounded-t-lg rounded-b-[4px] transition-colors",
-                          active ? "bg-brand" : "bg-chart-bar",
+                          active ? "bg-chart-bar-active" : "bg-chart-bar",
                         )}
                         style={{ height: `${height}%` }}
                       />

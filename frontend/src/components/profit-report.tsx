@@ -260,9 +260,7 @@ export function ProfitReportPage({
               previous={report.previous?.summary.revenue}
               previousDates={report.previous}
               isRefreshing={query.isPlaceholderData}
-              icon={
-                <Wallet className="size-4 text-accent" aria-hidden="true" />
-              }
+              icon={<Wallet className="size-4" aria-hidden="true" />}
             />
             <ReportKpiCard
               label="Costo de productos vendidos"
@@ -272,12 +270,8 @@ export function ProfitReportPage({
               previousDates={report.previous}
               isRefreshing={query.isPlaceholderData}
               neutral
-              icon={
-                <Coins
-                  className="size-4 text-warning-foreground"
-                  aria-hidden="true"
-                />
-              }
+              metricColor="violet"
+              icon={<Coins className="size-4" aria-hidden="true" />}
             />
             <ReportKpiCard
               className={
@@ -291,11 +285,9 @@ export function ProfitReportPage({
               previous={report.previous?.summary.profit}
               previousDates={report.previous}
               isRefreshing={query.isPlaceholderData}
+              metricColor="green"
               icon={
-                <ChartNoAxesCombined
-                  className="size-4 text-success"
-                  aria-hidden="true"
-                />
+                <ChartNoAxesCombined className="size-4" aria-hidden="true" />
               }
             />
           </div>

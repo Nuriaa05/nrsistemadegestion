@@ -93,7 +93,7 @@ export function CajaAdministrativaPage() {
       {data && (
         <>
           <div className="grid gap-5 lg:grid-cols-2">
-            <Card>
+            <Card metricColor="indigo">
               <CardHeader title="Saldo disponible" />
               <CardBody className="space-y-4">
                 <p className="text-3xl font-semibold tabular-nums">

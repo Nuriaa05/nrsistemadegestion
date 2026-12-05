@@ -375,7 +375,7 @@ export function VentasPage() {
                     "px-3 py-1.5 text-xs font-medium rounded-md border transition-colors",
                     quick === t.id
                       ? "bg-foreground text-background border-foreground"
-                      : "bg-card text-muted-foreground border-border hover:text-foreground",
+                      : "bg-card text-muted-foreground border-muted-foreground/55 hover:text-foreground",
                   )}
                 >
                   {t.label}{" "}
@@ -436,19 +436,20 @@ export function VentasPage() {
                     onChange={(e) => setQ(e.target.value)}
                     aria-label="Buscar ventas por comprobante, producto, cliente o celular"
                     placeholder="Comprobante, producto, cliente o celular"
-                    className="pl-9"
+                    className="border-muted-foreground/55 pl-9"
                   />
                 </div>
                 <Input
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
+                  className="border-muted-foreground/55"
                 />
                 <Select
                   value={payment}
                   onValueChange={(v) => setPayment(v as typeof payment)}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="border-muted-foreground/55">
                     <SelectValue placeholder="Método de pago" />
                   </SelectTrigger>
                   <SelectContent>
@@ -467,7 +468,10 @@ export function VentasPage() {
                     setSubcategoryId("");
                   }}
                 >
-                  <SelectTrigger aria-label="Filtrar por rubro">
+                  <SelectTrigger
+                    aria-label="Filtrar por rubro"
+                    className="border-muted-foreground/55"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -486,7 +490,10 @@ export function VentasPage() {
                   }
                   disabled={!subcategories.length}
                 >
-                  <SelectTrigger aria-label="Filtrar por subrubro">
+                  <SelectTrigger
+                    aria-label="Filtrar por subrubro"
+                    className="border-muted-foreground/55"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

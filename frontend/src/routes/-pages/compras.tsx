@@ -458,9 +458,13 @@ export function ComprasPage() {
           </CardFooter>
         </Card>
 
-        <Card className="app-card-body">
+        <Card metricColor="violet" className="app-card-body">
           <h2 className="flex items-center gap-2 font-semibold mb-2 app-card-title">
-            <TrendingUp className="h-4 w-4 text-accent" /> Resumen del mes
+            <TrendingUp
+              className="size-4 text-violet-700 dark:text-violet-300"
+              aria-hidden="true"
+            />
+            Resumen del mes
           </h2>
           <div className="text-2xl font-semibold tabular-nums">
             {formatARS(monthTotal)}

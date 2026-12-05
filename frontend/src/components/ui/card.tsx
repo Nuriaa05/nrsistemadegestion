@@ -1,11 +1,46 @@
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export function Card({ className, ...props }: ComponentProps<"div">) {
+const metricPalette = {
+  indigo: {
+    card: "border-t-accent from-accent/10 dark:from-accent/15",
+    icon: "bg-accent/10 text-accent dark:bg-accent/15",
+  },
+  violet: {
+    card: "border-t-violet-600 from-violet-500/10 dark:border-t-violet-400 dark:from-violet-400/15",
+    icon: "bg-violet-500/10 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300",
+  },
+  teal: {
+    card: "border-t-teal-600 from-teal-500/10 dark:border-t-teal-400 dark:from-teal-400/15",
+    icon: "bg-teal-500/10 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300",
+  },
+  green: {
+    card: "border-t-green-600 from-green-500/10 dark:border-t-green-400 dark:from-green-400/15",
+    icon: "bg-green-500/10 text-green-700 dark:bg-green-400/15 dark:text-green-300",
+  },
+  amber: {
+    card: "border-t-amber-600 from-amber-500/10 dark:border-t-amber-400 dark:from-amber-400/15",
+    icon: "bg-amber-500/10 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300",
+  },
+  red: {
+    card: "border-t-red-600 from-red-500/10 dark:border-t-red-400 dark:from-red-400/15",
+    icon: "bg-red-500/10 text-red-700 dark:bg-red-400/15 dark:text-red-300",
+  },
+} as const;
+
+export type MetricColor = keyof typeof metricPalette;
+
+export function Card({
+  className,
+  metricColor,
+  ...props
+}: ComponentProps<"div"> & { metricColor?: MetricColor }) {
   return (
     <div
       className={cn(
         "app-card flex min-w-0 flex-col rounded-lg border border-border bg-card",
+        metricColor && "border-t-2 bg-linear-to-b to-card to-80% print:bg-none",
+        metricColor && metricPalette[metricColor].card,
         className,
       )}
       {...props}
@@ -79,6 +114,7 @@ export function KpiCard({
   value,
   hint,
   tone,
+  metricColor = tone === "warning" ? "amber" : "indigo",
   accent,
   className,
 }: {
@@ -88,11 +124,12 @@ export function KpiCard({
   value: string;
   hint?: ReactNode;
   tone?: "warning";
+  metricColor?: MetricColor;
   accent?: boolean;
   className?: string;
 }) {
   return (
-    <Card className={cn("app-metric", className)}>
+    <Card metricColor={metricColor} className={cn("app-metric", className)}>
       <div className="flex items-center justify-between gap-2 text-foreground">
         <span className="app-metric-label font-medium">{label}</span>
         {(icon || badge) && (
@@ -100,11 +137,10 @@ export function KpiCard({
             {badge}
             {icon && (
               <span
-                className={
-                  tone === "warning"
-                    ? "text-warning-foreground"
-                    : "text-muted-foreground"
-                }
+                className={cn(
+                  "grid size-8 place-items-center rounded-md",
+                  metricPalette[metricColor].icon,
+                )}
               >
                 {icon}
               </span>
