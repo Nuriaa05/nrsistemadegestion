@@ -14,7 +14,9 @@ describe("reports and history UI contracts", () => {
 
     expect(source).toContain("getProductConsumption(reportFilter)");
     expect(source).toContain("getSalesExport(reportFilter)");
-    expect(source).toContain("buildTopProductsExportRows(bestSelling)");
+    expect(source).toContain(
+      "buildTopProductsExportRows(bestSellingQuery.data)",
+    );
     expect(source).not.toContain(
       "buildTopProductsExportRows(visibleBestSelling)",
     );

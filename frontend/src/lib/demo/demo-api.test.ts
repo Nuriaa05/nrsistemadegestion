@@ -57,6 +57,52 @@ it("blocks importing databases and real fiscal keys and never falls back to the 
   }
 });
 
+it("groups demo sales by subcategory using synthetic data", async () => {
+  const response = request(
+    "/reports/sales-by-classification?groupBy=subcategory",
+  );
+  expect(response.ok).toBe(true);
+  const report = await response.json();
+  expect(report.groupBy).toBe("subcategory");
+  expect(report.summary.units).toBeGreaterThan(0);
+  expect(report.rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        categoryName: expect.any(String),
+        subcategoryName: expect.any(String),
+        profitAmountCents: expect.any(Number),
+      }),
+    ]),
+  );
+  const filtered = request(
+    "/reports/sales-by-classification?groupBy=subcategory&subcategoryId=missing-demo-subcategory",
+  );
+  expect(filtered.ok).toBe(true);
+  expect(await filtered.json()).toMatchObject({
+    summary: {
+      salesCount: 0,
+      units: 0,
+      revenueAmountCents: 0,
+      profitAmountCents: 0,
+    },
+    rows: [],
+  });
+});
+
+it("returns the product sales detail and totals from demo sales", async () => {
+  const response = request("/reports/product-sales?range=all&sort=revenue");
+  expect(response.ok).toBe(true);
+  const report = await response.json();
+  expect(report.rows.length).toBeGreaterThan(0);
+  expect(report.rows[0]).toMatchObject({
+    code: expect.any(String),
+    revenueAmountCents: expect.any(Number),
+    netAmountCents: expect.any(Number),
+    participationPct: expect.any(Number),
+  });
+  expect(report.summary.qty).toBeGreaterThan(0);
+});
+
 it("uses the current stored data before saving a change in an already open tab", async () => {
   let saved: string | null = null;
   vi.stubGlobal("localStorage", {

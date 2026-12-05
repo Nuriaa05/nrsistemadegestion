@@ -148,6 +148,111 @@ describe("Profit reports API", () => {
       .get("/api/reports/profit")
       .query({ from: midnight(from), to: midnight(to), groupBy });
 
+  it("reports product codes, historical base amounts and profit per product", async () => {
+    const saved = await sale("2026-11-02T15:00:00Z", {
+      revenue: 1500000,
+      cost: 250050,
+    });
+    await db.prisma.sale.update({
+      where: { id: saved.id },
+      data: {
+        pricingSnapshot: JSON.stringify({
+          lines: [
+            {
+              itemType: "Product",
+              itemId: "a",
+              retailBasePriceAmountCents: 1239669,
+            },
+          ],
+        }),
+      },
+    });
+    await sale("2026-11-03T15:00:00Z", { cost: null });
+    const totals = {
+      qty: 1,
+      revenueAmountCents: 1500000,
+      netAmountCents: 1239669,
+      costAmountCents: 250050,
+      profitAmountCents: 989619,
+    };
+    await request(app.getHttpServer())
+      .get("/api/reports/product-sales")
+      .query({ from: midnight("2026-11-02"), to: midnight("2026-11-03") })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          summary: totals,
+          rows: [{ code: "a", name: "Product", ...totals }],
+        });
+      });
+    await request(app.getHttpServer())
+      .get("/api/reports/product-sales")
+      .query({ from: midnight("2026-11-03"), to: midnight("2026-11-04") })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.rows).toMatchObject([
+          { netAmountCents: 1001, costAmountCents: null, profitAmountCents: null },
+        ]);
+      });
+  });
+
+  it("reports sales, units and historical profit by catalog classification", async () => {
+    await sale("2026-11-02T03:00:00Z", {
+      saleDate: "2026-10-30T15:00:00Z",
+      revenue: 1001,
+      cost: 401,
+    });
+    await sale("2026-11-02T15:00:00Z", { deliveryStatus: "Pendiente" });
+    await sale("2026-11-03T03:00:00Z");
+
+    const http = request(app.getHttpServer());
+    const dates = {
+      from: midnight("2026-11-02"),
+      to: midnight("2026-11-03"),
+    };
+    const totals = {
+      salesCount: 1,
+      units: 1,
+      revenueAmountCents: 1001,
+      profitAmountCents: 600,
+    };
+    await http
+      .get("/api/reports/sales-by-classification")
+      .query({ ...dates, groupBy: "subcategory" })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          summary: totals,
+          rows: [
+            {
+              categoryName: "Test",
+              subcategoryName: "Sin subrubro",
+              ...totals,
+            },
+          ],
+        });
+      });
+    await http
+      .get("/api/reports/sales-by-classification")
+      .query({ ...dates, groupBy: "product" })
+      .expect(400);
+    await http
+      .get("/api/reports/sales-by-classification")
+      .query({ ...dates, categoryId: "other-category" })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          summary: {
+            salesCount: 0,
+            units: 0,
+            revenueAmountCents: 0,
+            profitAmountCents: 0,
+          },
+          rows: [],
+        });
+      });
+  });
+
   it("returns empty Argentine days and defaults to daily grouping", async () => {
     const response = await request(app.getHttpServer())
       .get("/api/reports/profit")

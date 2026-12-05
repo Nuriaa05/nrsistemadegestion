@@ -22,7 +22,7 @@ export type CostedSale = {
   missingCost: boolean;
 };
 
-function safeAmount(value: number): number {
+export function safeAmount(value: number): number {
   if (!Number.isSafeInteger(value)) {
     throw new BadRequestException(
       "La ganancia excede el importe que se puede calcular con precisión.",
@@ -31,7 +31,7 @@ function safeAmount(value: number): number {
   return value;
 }
 
-const profitSaleInclude = {
+export const profitSaleInclude = {
   items: { include: { components: true } },
 } satisfies Prisma.SaleInclude;
 
@@ -39,40 +39,53 @@ const profitMovementInclude = {
   allocations: { include: { lot: true } },
 } satisfies Prisma.StockMovementInclude;
 
-type ProfitSale = Prisma.SaleGetPayload<{ include: typeof profitSaleInclude }>;
+export type ProfitSale = Prisma.SaleGetPayload<{ include: typeof profitSaleInclude }>;
 type ProfitMovement = Prisma.StockMovementGetPayload<{
   include: typeof profitMovementInclude;
 }>;
+export type SaleStockCosts = Map<string, { qty: number; amountCents: number }>;
+const originalSaleMovement = {
+  sourceType: "Sale",
+  type: "Venta",
+  reversalOfId: null,
+} satisfies Prisma.StockMovementWhereInput;
 
-function originalCost(
+export function saleItemStockQuantities(
+  item: ProfitSale["items"][number],
+): Array<{ productId: string; qty: number }> | null {
+  const stockProductId = item.stockProductId ?? item.productId;
+  if (item.itemType === "Product" && stockProductId && item.qty > 0)
+    return [{ productId: stockProductId, qty: item.qty }];
+  if (item.itemType !== "Combo" || !item.components.length) return null;
+
+  const quantities = [];
+  for (const component of item.components) {
+    if (
+      component.totalQty !== component.qtyPerCombo * item.qty ||
+      component.totalQty <= 0
+    )
+      return null;
+    quantities.push({
+      productId: component.productId,
+      qty: component.totalQty,
+    });
+  }
+  return quantities;
+}
+
+export function originalStockCosts(
   sale: ProfitSale,
   movements: ProfitMovement[],
-): number | null {
+): SaleStockCosts | null {
   const quantities = new Map<string, number>();
   for (const item of sale.items) {
-    const stockProductId = item.stockProductId ?? item.productId;
-    if (item.itemType === "Product" && stockProductId && item.qty > 0) {
-      quantities.set(
-        stockProductId,
-        (quantities.get(stockProductId) ?? 0) + item.qty,
-      );
-    } else if (item.itemType === "Combo" && item.components.length > 0) {
-      for (const component of item.components) {
-        if (
-          component.totalQty !== component.qtyPerCombo * item.qty ||
-          component.totalQty <= 0
-        )
-          return null;
-        quantities.set(
-          component.productId,
-          (quantities.get(component.productId) ?? 0) + component.totalQty,
-        );
-      }
-    } else return null;
+    const stock = saleItemStockQuantities(item);
+    if (!stock) return null;
+    for (const { productId, qty } of stock)
+      quantities.set(productId, (quantities.get(productId) ?? 0) + qty);
   }
   if (!quantities.size || !movements.length) return null;
-  const covered = new Map<string, number>();
-  let cost = 0;
+  const covered: SaleStockCosts = new Map();
   for (const movement of movements) {
     if (
       !quantities.has(movement.productId) ||
@@ -81,6 +94,7 @@ function originalCost(
     )
       return null;
     let allocatedQty = 0;
+    let allocatedCost = 0;
     for (const allocation of movement.allocations) {
       if (
         allocation.qty >= 0 ||
@@ -89,18 +103,21 @@ function originalCost(
       )
         return null;
       allocatedQty -= allocation.qty;
-      cost = safeAmount(
-        cost + safeAmount(-allocation.qty * allocation.lot.unitCostAmountCents),
+      allocatedCost = safeAmount(
+        allocatedCost +
+          safeAmount(-allocation.qty * allocation.lot.unitCostAmountCents),
       );
     }
     if (allocatedQty !== -movement.physicalDelta) return null;
-    covered.set(
-      movement.productId,
-      (covered.get(movement.productId) ?? 0) + allocatedQty,
-    );
+    const previous = covered.get(movement.productId);
+    covered.set(movement.productId, {
+      qty: (previous?.qty ?? 0) + allocatedQty,
+      amountCents: safeAmount((previous?.amountCents ?? 0) + allocatedCost),
+    });
   }
-  if ([...quantities].some(([id, qty]) => covered.get(id) !== qty)) return null;
-  return cost;
+  if ([...quantities].some(([id, qty]) => covered.get(id)?.qty !== qty))
+    return null;
+  return covered;
 }
 
 export async function getSalesProfit(
@@ -116,11 +133,34 @@ export async function getCostedSales(
   start: Date,
   end: Date,
 ): Promise<CostedSale[]> {
-  const originalSaleMovement = {
-    sourceType: "Sale",
-    type: "Venta",
-    reversalOfId: null,
-  } satisfies Prisma.StockMovementWhereInput;
+  const deliveries = await getDeliveredSalesWithCosts(prisma, start, end);
+  return deliveries.map(({ sale, deliveredAt, stockCosts }) => {
+    const cost = stockCosts
+      ? [...stockCosts.values()].reduce(
+          (total, item) => safeAmount(total + item.amountCents),
+          0,
+        )
+      : null;
+    const revenue = safeAmount(sale.totalAmountCents);
+    return {
+      id: sale.id,
+      number: sale.number,
+      customerName: sale.customerName,
+      saleDate: sale.date.toISOString(),
+      deliveredAt,
+      revenueAmountCents: revenue,
+      costAmountCents: cost,
+      profitAmountCents: cost === null ? null : safeAmount(revenue - cost),
+      missingCost: cost === null,
+    };
+  });
+}
+
+export async function getDeliveredSalesWithCosts(
+  prisma: PrismaService,
+  start: Date,
+  end: Date,
+) {
   const delivered = await prisma.stockMovement.findMany({
     where: { ...originalSaleMovement, createdAt: { gte: start, lt: end } },
     select: { sourceId: true },
@@ -140,23 +180,12 @@ export async function getCostedSales(
     },
     include: profitSaleInclude,
   });
-  const movements = sales.length
-    ? await prisma.stockMovement.findMany({
-        where: {
-          ...originalSaleMovement,
-          sourceId: { in: sales.map((sale) => sale.id) },
-        },
-        include: profitMovementInclude,
-      })
-    : [];
-  const bySale = new Map<string, ProfitMovement[]>();
-  for (const movement of movements) {
-    const group = bySale.get(movement.sourceId) ?? [];
-    group.push(movement);
-    bySale.set(movement.sourceId, group);
-  }
+  const bySale = await getOriginalMovementsBySale(
+    prisma,
+    sales.map((sale) => sale.id),
+  );
 
-  const result: CostedSale[] = [];
+  const result = [];
   for (const sale of sales) {
     const saleMovements = bySale.get(sale.id) ?? [];
     // New sales are recognized at delivery. Legacy rows have no delivery
@@ -166,25 +195,36 @@ export async function getCostedSales(
       saleMovements.length ? Infinity : sale.date.getTime(),
     );
     if (deliveredAt < start.getTime() || deliveredAt >= end.getTime()) continue;
-    const cost = originalCost(sale, saleMovements);
-    const revenue = safeAmount(sale.totalAmountCents);
     result.push({
-      id: sale.id,
-      number: sale.number,
-      customerName: sale.customerName,
-      saleDate: sale.date.toISOString(),
+      sale,
       deliveredAt: new Date(deliveredAt).toISOString(),
-      revenueAmountCents: revenue,
-      costAmountCents: cost,
-      profitAmountCents: cost === null ? null : safeAmount(revenue - cost),
-      missingCost: cost === null,
+      stockCosts: originalStockCosts(sale, saleMovements),
     });
   }
   return result.sort((left, right) => {
     if (left.deliveredAt !== right.deliveredAt)
       return left.deliveredAt < right.deliveredAt ? 1 : -1;
-    return left.id < right.id ? 1 : left.id > right.id ? -1 : 0;
+    return left.sale.id < right.sale.id ? 1 : left.sale.id > right.sale.id ? -1 : 0;
   });
+}
+
+export async function getOriginalMovementsBySale(
+  prisma: PrismaService,
+  saleIds: string[],
+) {
+  const movements = saleIds.length
+    ? await prisma.stockMovement.findMany({
+        where: { ...originalSaleMovement, sourceId: { in: saleIds } },
+        include: profitMovementInclude,
+      })
+    : [];
+  const bySale = new Map<string, ProfitMovement[]>();
+  for (const movement of movements) {
+    const group = bySale.get(movement.sourceId) ?? [];
+    group.push(movement);
+    bySale.set(movement.sourceId, group);
+  }
+  return bySale;
 }
 
 export function summarizeCostedSales(

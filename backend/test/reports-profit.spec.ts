@@ -53,6 +53,7 @@ describe("Dashboard gross profit", () => {
 
   type Line = {
     productId?: string;
+    stockProductId?: string;
     qty: number;
     price: number;
     components?: Array<{ productId: string; qty: number }>;
@@ -91,6 +92,7 @@ describe("Dashboard gross profit", () => {
           create: lines.map((line) => ({
             itemType: line.components ? "Combo" : "Product",
             productId: line.productId,
+            stockProductId: line.stockProductId,
             productName: line.components ? "Pack original" : line.productId!,
             barcode: "",
             qty: line.qty,
@@ -114,7 +116,7 @@ describe("Dashboard gross profit", () => {
     const requirements = new Map<string, number>();
     for (const line of lines) {
       const components = line.components ?? [
-        { productId: line.productId!, qty: 1 },
+        { productId: line.stockProductId ?? line.productId!, qty: 1 },
       ];
       for (const component of components)
         requirements.set(
@@ -228,6 +230,100 @@ describe("Dashboard gross profit", () => {
     });
   });
 
+  it("allocates final sale amounts by classification and uses the pack's historical cost", async () => {
+    const subcategory = await db.prisma.subcategory.create({
+      data: { name: "Láminas", categoryId: "category" },
+    });
+    await db.prisma.product.update({
+      where: { id: "b" },
+      data: { subcategoryId: subcategory.id },
+    });
+    await sale({
+      lines: [
+        { productId: "a", qty: 1, price: 5000 },
+        { productId: "b", stockProductId: "a", qty: 2, price: 1000 },
+        { qty: 1, price: 3000, components: [{ productId: "a", qty: 1 }] },
+      ],
+      discount: 100,
+      allocations: [
+        { productId: "a", qty: 2, cost: 100 },
+        { productId: "a", qty: 2, cost: 200 },
+      ],
+    });
+    const from = dayStart.toISOString();
+    const to = new Date(dayStart.getTime() + 86400000).toISOString();
+    const summary = {
+      salesCount: 1,
+      units: 4,
+      revenueAmountCents: 9900,
+      profitAmountCents: 9300,
+    };
+    expect(await service.getSalesByClassification(from, to)).toMatchObject({
+      summary,
+      rows: [
+        {
+          categoryName: "Prueba",
+          salesCount: 1,
+          units: 3,
+          revenueAmountCents: 6930,
+          profitAmountCents: 6480,
+        },
+        {
+          categoryName: "Combos",
+          salesCount: 1,
+          units: 1,
+          revenueAmountCents: 2970,
+          profitAmountCents: 2820,
+        },
+      ],
+    });
+    expect(
+      await service.getSalesByClassification(from, to, "subcategory"),
+    ).toMatchObject({
+      summary,
+      rows: [
+        {
+          subcategoryName: "Sin subrubro",
+          units: 1,
+          revenueAmountCents: 4950,
+          profitAmountCents: 4800,
+        },
+        { categoryName: "Combos", units: 1 },
+        {
+          subcategoryName: "Láminas",
+          units: 2,
+          revenueAmountCents: 1980,
+          profitAmountCents: 1680,
+        },
+      ],
+    });
+
+    await sale();
+    const filtered = {
+      salesCount: 1,
+      units: 2,
+      revenueAmountCents: 1980,
+      profitAmountCents: 1680,
+    };
+    expect(
+      await service.getSalesByClassification(from, to, "subcategory", {
+        categoryId: "category",
+        subcategoryId: subcategory.id,
+      }),
+    ).toMatchObject({
+      summary: filtered,
+      rows: [{ categoryName: "Prueba", subcategoryName: "Láminas", ...filtered }],
+    });
+    expect(
+      await service.getSalesByClassification(from, to, "category", {
+        subcategoryId: subcategory.id,
+      }),
+    ).toMatchObject({
+      summary: filtered,
+      rows: [{ categoryName: "Prueba", subcategoryName: null, ...filtered }],
+    });
+  });
+
   it("recognizes delivery within the Argentine day even when the sale was agreed earlier", async () => {
     await sale({
       date: new Date(dayStart.getTime() - 86400000),
@@ -274,6 +370,21 @@ describe("Dashboard gross profit", () => {
         profitAmountCents: null,
         missingCostSalesCount: 1,
       },
+    });
+    expect(
+      await service.getSalesByClassification(
+        dayStart.toISOString(),
+        new Date(dayStart.getTime() + 86400000).toISOString(),
+      ),
+    ).toMatchObject({
+      rows: [
+        {
+          categoryName: "Prueba",
+          units: 2,
+          revenueAmountCents: 2000,
+          profitAmountCents: null,
+        },
+      ],
     });
   });
 

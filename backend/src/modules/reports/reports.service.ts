@@ -7,12 +7,17 @@ import {
 } from "../../domain/stock-rules.service";
 import { PricingSnapshot } from "../price-lists/pricing-resolver";
 import { PrismaService } from "../../prisma/prisma.service";
+import { getProductSales } from "./product-sales";
 import type { SaleFinance } from "../sales/sale-finance";
 import {
   getCostedSales,
   getSalesProfit,
   summarizeCostedSales,
 } from "./sales-profit";
+import {
+  getSalesByClassification,
+  type SalesClassificationFilters,
+} from "./sales-by-classification";
 import {
   createProfitBuckets,
   fillProfitBuckets,
@@ -162,6 +167,18 @@ export class ReportsService {
       summary: summarizeCostedSales(sales),
       buckets: fillProfitBuckets(buckets, sales),
     };
+  }
+
+  async getSalesByClassification(
+    from?: string,
+    to?: string,
+    groupBy: string = "category",
+    filters: SalesClassificationFilters = {},
+  ) {
+    if (groupBy !== "category" && groupBy !== "subcategory")
+      throw new BadRequestException("Elegí agrupar por rubro o subrubro.");
+    const { start, end } = resolveProfitRange(from, to);
+    return getSalesByClassification(this.prisma, start, end, groupBy, filters);
   }
 
   async getProfitSales(
@@ -415,6 +432,19 @@ export class ReportsService {
           ),
       })),
     };
+  }
+
+  getProductSalesReport(
+    range?: string,
+    from?: string,
+    to?: string,
+    sort = "quantity",
+  ) {
+    return getProductSales(
+      this.prisma,
+      this.getReportSalesWhere(range, from, to),
+      this.parseTopProductsSort(sort),
+    );
   }
 
   async getTopProducts(

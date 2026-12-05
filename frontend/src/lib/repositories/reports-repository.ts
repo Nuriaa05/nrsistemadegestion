@@ -18,8 +18,50 @@ export type SoldUnitsDataset = {
 };
 export type ReportRange = "all" | "30d" | "90d" | "year";
 export type ReportDateRange = { from: string; to: string };
+export type SalesClassificationGrouping = "category" | "subcategory";
+export type SalesClassificationFilters = {
+  categoryId?: string;
+  subcategoryId?: string;
+};
+export type SalesClassificationTotals = {
+  salesCount: number;
+  units: number;
+  revenueAmountCents: number;
+  profitAmountCents: number | null;
+};
+export type SalesClassificationReport = {
+  groupBy: SalesClassificationGrouping;
+  summary: SalesClassificationTotals;
+  rows: Array<
+    SalesClassificationTotals & {
+      key: string;
+      categoryName: string;
+      subcategoryName: string | null;
+    }
+  >;
+};
 export type ReportFilter = ReportRange | ReportDateRange;
 export type TopProductsSort = "quantity" | "revenue";
+export type ProductSalesTotals = {
+  qty: number;
+  revenueAmountCents: number;
+  netAmountCents: number;
+  costAmountCents: number | null;
+  profitAmountCents: number | null;
+  marginPct: number | null;
+};
+export type ProductSalesRow = ProductSalesTotals & {
+  key: string;
+  code: string;
+  name: string;
+  itemType: string;
+  components: Array<{ name: string; qty: number }>;
+  participationPct: number;
+};
+export type ProductSalesReport = {
+  summary: ProductSalesTotals;
+  rows: ProductSalesRow[];
+};
 export type TopProductsQuery = {
   range?: ReportRange;
   from?: string;
@@ -201,6 +243,28 @@ function toStockAlert(alert: ApiStockAlert): Product {
 }
 
 export const reportsRepository = {
+  getProductSalesReport(
+    filter: ReportFilter,
+    sort: TopProductsSort,
+  ): Promise<ProductSalesReport> {
+    return apiClient.get("/reports/product-sales", {
+      ...(typeof filter === "string" ? { range: filter } : filter),
+      sort,
+    });
+  },
+
+  getSalesByClassification(
+    dates: ReportDateRange,
+    groupBy: SalesClassificationGrouping,
+    filters: SalesClassificationFilters = {},
+  ): Promise<SalesClassificationReport> {
+    return apiClient.get("/reports/sales-by-classification", {
+      ...dates,
+      groupBy,
+      ...filters,
+    });
+  },
+
   async getDashboardSummary() {
     const summary =
       await apiClient.get<ApiDashboardSummary>("/reports/dashboard");

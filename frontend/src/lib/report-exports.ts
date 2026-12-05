@@ -1,5 +1,4 @@
 import type {
-  ReportProductBreakdownItem,
   ReportProductConsumptionItem,
   ReportRange,
   ReportDateRange,
@@ -8,6 +7,10 @@ import type {
 } from "@/lib/repositories";
 import { formatDateAR, TZ } from "@/lib/formatters";
 import type { CsvCell } from "./csv";
+import type {
+  ProductSalesReport,
+  ProductSalesTotals,
+} from "./repositories/reports-repository";
 
 const rangeLabels: Record<ReportRange, string> = {
   all: "Todo el tiempo",
@@ -101,11 +104,38 @@ export function getTopProductsSortLabel(sort: TopProductsSort): string {
 }
 
 export function buildTopProductsExportRows(
-  products: ReportProductBreakdownItem[],
+  report: ProductSalesReport,
 ): CsvCell[][] {
+  const amount = (cents: number | null) =>
+    cents === null ? "No disponible" : cents / 100;
+  const metrics = (row: ProductSalesTotals): CsvCell[] => [
+    row.qty,
+    amount(row.revenueAmountCents),
+    amount(row.netAmountCents),
+    amount(row.costAmountCents),
+    row.marginPct,
+    amount(row.profitAmountCents),
+  ];
   return [
-    ["Producto o combo", "Unidades", "Total ARS"],
-    ...products.map((product) => [product.name, product.qty, product.total]),
+    [
+      "Producto o combo",
+      "Código",
+      "Unidades",
+      "Facturación ARS",
+      "Monto vendido neto ARS",
+      "Costo total ARS",
+      "Margen %",
+      "Ganancia ARS",
+      "Participación %",
+    ],
+    ...report.rows.map((row) => [
+      row.name,
+      row.code,
+      ...metrics(row),
+      row.participationPct,
+    ]),
+    [],
+    ["Totales", "", ...metrics(report.summary)],
   ];
 }
 

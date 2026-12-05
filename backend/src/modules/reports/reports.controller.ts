@@ -25,6 +25,20 @@ export class ReportsController {
     return this.reportsService.getProfitSales(from, to, page, pageSize);
   }
 
+  @Get("sales-by-classification")
+  getSalesByClassification(
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("groupBy") groupBy?: string,
+    @Query("categoryId") categoryId?: string,
+    @Query("subcategoryId") subcategoryId?: string,
+  ) {
+    return this.reportsService.getSalesByClassification(from, to, groupBy, {
+      categoryId,
+      subcategoryId,
+    });
+  }
+
   @Get("dashboard")
   getDashboardSummary() {
     return this.reportsService.getDashboardSummary();
@@ -47,6 +61,16 @@ export class ReportsController {
   @Get("units-series")
   getSoldUnitsSeries(@Query("period") period?: string) {
     return this.reportsService.getSoldUnitsSeries(period);
+  }
+
+  @Get("product-sales")
+  getProductSalesReport(
+    @Query("range") range?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("sort") sort?: string,
+  ) {
+    return this.reportsService.getProductSalesReport(range, from, to, sort);
   }
 
   @Get("top-products")

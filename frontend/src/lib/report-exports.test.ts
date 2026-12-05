@@ -82,18 +82,59 @@ describe("report exports", () => {
     expect(() => buildReportDateRange(from, to)).toThrow();
   });
   it("exports every sold item instead of the visible preview", () => {
+    const metrics = {
+      qty: 1,
+      revenueAmountCents: 1500000,
+      netAmountCents: 1239669,
+      costAmountCents: 250050,
+      profitAmountCents: 989619,
+      marginPct: 79.83,
+    };
     const products = Array.from({ length: 12 }, (_, index) => ({
+      ...metrics,
+      key: String(index),
+      code: String(index + 1).padStart(5, "0"),
       name: `Producto ${index + 1}`,
-      qty: index + 1,
-      total: (index + 1) * 1000,
-      itemType: "Product" as const,
+      participationPct: 100 / 12,
+      itemType: "Product",
       components: [],
     }));
 
-    const rows = buildTopProductsExportRows(products);
+    const rows = buildTopProductsExportRows({
+      rows: products,
+      summary: {
+        ...metrics,
+        qty: 12,
+        revenueAmountCents: 18000000,
+        netAmountCents: 14876028,
+        costAmountCents: null,
+        profitAmountCents: null,
+        marginPct: null,
+      },
+    });
 
-    expect(rows).toHaveLength(13);
-    expect(rows.at(-1)).toEqual(["Producto 12", 12, 12000]);
+    expect(rows).toHaveLength(15);
+    expect(rows[12]).toEqual([
+      "Producto 12",
+      "00012",
+      1,
+      15000,
+      12396.69,
+      2500.5,
+      79.83,
+      9896.19,
+      100 / 12,
+    ]);
+    expect(rows.at(-1)).toEqual([
+      "Totales",
+      "",
+      12,
+      180000,
+      148760.28,
+      "No disponible",
+      null,
+      "No disponible",
+    ]);
   });
 
   it("exports complete direct, combo, delivered and reserved consumption", () => {

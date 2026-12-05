@@ -47,7 +47,9 @@ export function parseReportSearch(
   value: Record<string, unknown>,
 ): ReportSearch {
   const search: ReportSearch = {};
-  if (
+  if (value.vista === "rubros") {
+    search.vista = "ventas";
+  } else if (
     typeof value.vista === "string" &&
     Object.hasOwn(reportViewLabels, value.vista)
   )

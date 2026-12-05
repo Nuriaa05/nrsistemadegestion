@@ -2,7 +2,9 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ProfitReportPage } from "@/components/profit-report";
 import { ReportBarChart } from "@/components/report-bar-chart";
 import { RankingSortControl } from "@/components/ranking-sort-control";
+import { ProductSalesTable } from "@/components/product-sales-table";
 import { SaleCutReport } from "@/components/sale-cut-report";
+import { SalesClassificationReport } from "@/components/sales-classification-report";
 import {
   CustomerPurchasesReport,
   PhoneModelSalesReport,
@@ -267,12 +269,9 @@ function ReportsContent({
     placeholderData: keepPreviousData,
   });
   const bestSellingQuery = useQuery({
-    queryKey: ["reports", "top-products", reportFilter, rankingSort],
+    queryKey: ["reports", "product-sales", reportFilter, rankingSort],
     queryFn: () =>
-      reportsRepository.getBestSellingProducts({
-        ...(dateRange ?? { range: reportRange }),
-        sort: rankingSort,
-      }),
+      reportsRepository.getProductSalesReport(reportFilter, rankingSort),
     placeholderData: keepPreviousData,
   });
   const productConsumptionQuery = useQuery({
@@ -332,7 +331,7 @@ function ReportsContent({
     0,
   );
   const bestSelling = useMemo(
-    () => bestSellingQuery.data ?? [],
+    () => bestSellingQuery.data?.rows ?? [],
     [bestSellingQuery.data],
   );
   const visibleBestSelling = useMemo(
@@ -347,7 +346,7 @@ function ReportsContent({
     () => getVisibleItems(productConsumption, visibleConsumptionCount),
     [productConsumption, visibleConsumptionCount],
   );
-  const soldItemQty = bestSelling.reduce((sum, item) => sum + item.qty, 0);
+  const soldItemQty = bestSellingQuery.data?.summary.qty ?? 0;
   const consumedProductQty = productConsumption.reduce(
     (sum, item) => sum + item.totalQty,
     0,
@@ -431,11 +430,12 @@ function ReportsContent({
   };
 
   const exportTopProductsCSV = () => {
+    if (!bestSellingQuery.data) return;
     const rows = [
       ["Rango", reportLabel],
       ["Criterio", getTopProductsSortLabel(rankingSort)],
       [],
-      ...buildTopProductsExportRows(bestSelling),
+      ...buildTopProductsExportRows(bestSellingQuery.data),
     ];
     downloadCSV(`productos-vendidos-${exportRange}-${rankingSort}.csv`, rows);
   };
@@ -871,90 +871,12 @@ function ReportsContent({
             </Button>
           </div>
         </CardToolbar>
-        <div className="max-h-[640px] overflow-auto overscroll-x-contain print:max-h-none print:overflow-visible">
-          <table className="w-full min-w-[680px] text-sm">
-            <thead className="sticky top-0 z-10 text-left text-sm text-foreground border-b border-border bg-card print:static">
-              <tr>
-                <th className="app-table-heading font-medium">
-                  Producto o combo
-                </th>
-                <th className="app-table-heading font-medium text-right">
-                  Unidades
-                </th>
-                <th className="app-table-heading font-medium text-right">
-                  Total facturado
-                </th>
-                <th className="app-table-heading font-medium w-40">
-                  Participación
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleBestSelling.map((item) => {
-                const maxRankingValue =
-                  rankingSort === "quantity"
-                    ? (bestSelling[0]?.qty ?? 0)
-                    : (bestSelling[0]?.total ?? 0);
-                const itemRankingValue =
-                  rankingSort === "quantity" ? item.qty : item.total;
-                return (
-                  <tr
-                    key={`${item.itemType ?? "Product"}:${item.name}`}
-                    className="border-b border-border/60 last:border-0"
-                  >
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-2 font-medium">
-                        <span>{item.name}</span>
-                        {item.itemType === "Combo" && (
-                          <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
-                            Combo
-                          </span>
-                        )}
-                      </div>
-                      {item.itemType === "Combo" &&
-                        !!item.components?.length && (
-                          <div className="mt-1 text-xs text-muted-foreground">
-                            {item.components
-                              .map(
-                                (component) =>
-                                  `${component.qty}x ${component.productName}`,
-                              )
-                              .join(" + ")}
-                          </div>
-                        )}
-                    </td>
-                    <td className="px-5 py-3 text-right tabular-nums">
-                      {item.qty}
-                    </td>
-                    <td className="px-5 py-3 text-right tabular-nums font-medium">
-                      {formatARS(item.total)}
-                    </td>
-                    <td className="px-5 py-3">
-                      <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                        <div
-                          className="h-full bg-brand"
-                          style={{
-                            width: `${maxRankingValue > 0 ? (itemRankingValue / maxRankingValue) * 100 : 0}%`,
-                          }}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-              {visibleBestSelling.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={4}
-                    className="px-5 py-8 text-center text-muted-foreground"
-                  >
-                    No hay ventas confirmadas en este rango.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        {bestSellingQuery.data && (
+          <ProductSalesTable
+            rows={visibleBestSelling}
+            summary={bestSellingQuery.data.summary}
+          />
+        )}
         <ReportProgressiveControls
           visibleCount={visibleBestSellingCount}
           total={bestSelling.length}
@@ -970,6 +892,8 @@ function ReportsContent({
           onLess={() => setVisibleBestSellingCount(REPORT_PREVIEW_INCREMENT)}
         />
       </Card>
+
+      <SalesClassificationReport dates={getProfitReportDates(dateRange)} />
 
       <SaleCutReport />
 

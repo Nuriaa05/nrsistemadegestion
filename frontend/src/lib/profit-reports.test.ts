@@ -22,6 +22,14 @@ const summary = {
 };
 
 describe("profit report navigation and exports", () => {
+  it("opens previous classification links under Sales with their original dates", () => {
+    const dates = { desde: "2026-12-01", hasta: "2026-12-04" };
+    expect(parseReportSearch({ vista: "rubros", ...dates })).toEqual({
+      vista: "ventas",
+      ...dates,
+    });
+  });
+
   it("offers daily, ten-day cuts and monthly reports", () => {
     expect(profitGroupingLabels).toEqual({
       day: "Diario",

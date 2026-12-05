@@ -1,7 +1,16 @@
 import type { CashMovement, CashSession } from "@/lib/cash-sessions";
 import { formatDateInputAR } from "@/lib/formatters";
 import type { ApiSale } from "@/lib/repositories/sales-repository";
-import type { PhoneModelRankings } from "@/lib/repositories/reports-repository";
+import type {
+  PhoneModelRankings,
+  ProductSalesReport,
+  ProductSalesRow,
+  ProductSalesTotals,
+  SalesClassificationFilters,
+  SalesClassificationGrouping,
+  SalesClassificationReport,
+} from "@/lib/repositories/reports-repository";
+import { getReportShortcut } from "@/lib/report-date-range";
 import type { SalesOrder } from "@/lib/sales-orders";
 import { demoStockRow, type DemoCatalog } from "./demo-catalog";
 import {
@@ -309,6 +318,235 @@ export function demoTreasuryRequest(
   return UNHANDLED;
 }
 
+function demoProductSales(
+  catalog: DemoCatalog,
+  sales: ApiSale[],
+  sort: string | null,
+): ProductSalesReport {
+  const products = new Map(
+    catalog.products.map((product) => [product.id, product]),
+  );
+  const rows = new Map<string, ProductSalesRow>();
+  for (const sale of sales) {
+    const weights = sale.items.map((item) =>
+      Math.max(0, item.lineTotalAmountCents),
+    );
+    const subtotal = weights.reduce((sum, weight) => sum + weight, 0);
+    let cumulativeWeight = 0;
+    let previousRevenue = 0;
+    for (const [index, item] of sale.items.entries()) {
+      const itemType = item.itemType ?? "Product";
+      const id = item.productId ?? item.comboId;
+      const key = `${itemType}:${id ?? item.barcode ?? item.name}`;
+      const row = rows.get(key) ?? {
+        key,
+        code: item.barcode,
+        name: item.name,
+        itemType,
+        components: [],
+        qty: 0,
+        revenueAmountCents: 0,
+        netAmountCents: 0,
+        costAmountCents: 0,
+        profitAmountCents: null,
+        marginPct: null,
+        participationPct: 0,
+      };
+      cumulativeWeight += subtotal ? weights[index] : 1;
+      const cumulativeRevenue = Math.trunc(
+        (sale.totalAmountCents * cumulativeWeight) /
+          (subtotal || sale.items.length),
+      );
+      const revenue = cumulativeRevenue - previousRevenue;
+      previousRevenue = cumulativeRevenue;
+      const base = sale.pricingSnapshot?.lines.find(
+        (line) => line.itemType === itemType && line.itemId === id,
+      )?.retailBasePriceAmountCents;
+      const product = item.productId ? products.get(item.productId) : undefined;
+      const stock = product?.filmPackId
+        ? products.get(product.filmPackId)
+        : product;
+      const stockLines =
+        itemType === "Combo"
+          ? (item.components ?? []).map(({ productId, qty }) => ({
+              product: products.get(productId),
+              qty,
+            }))
+          : [{ product: stock, qty: item.qty }];
+      const cost =
+        sale.deliveryStatus === "Entregado" &&
+        stockLines.length &&
+        stockLines.every(({ product }) => product !== undefined)
+          ? stockLines.reduce(
+              (sum, { product, qty }) =>
+                sum + (product?.costAmountCents ?? 0) * qty,
+              0,
+            )
+          : null;
+      row.qty += item.qty;
+      row.revenueAmountCents += revenue;
+      row.netAmountCents +=
+        base === undefined || item.lineTotalAmountCents <= 0
+          ? revenue
+          : Math.round((base * item.qty * revenue) / item.lineTotalAmountCents);
+      row.costAmountCents =
+        row.costAmountCents === null || cost === null
+          ? null
+          : row.costAmountCents + cost;
+      for (const component of item.components ?? []) {
+        const name = component.productName || component.name || "Producto";
+        const existing = row.components.find((entry) => entry.name === name);
+        if (existing) existing.qty += component.qty;
+        else row.components.push({ name, qty: component.qty });
+      }
+      rows.set(key, row);
+    }
+  }
+  const summary: ProductSalesTotals = {
+    qty: 0,
+    revenueAmountCents: 0,
+    netAmountCents: 0,
+    costAmountCents: 0,
+    profitAmountCents: null,
+    marginPct: null,
+  };
+  const updateProfit = (amounts: ProductSalesTotals) => {
+    amounts.profitAmountCents =
+      amounts.costAmountCents === null
+        ? null
+        : amounts.netAmountCents - amounts.costAmountCents;
+    amounts.marginPct =
+      amounts.profitAmountCents !== null && amounts.netAmountCents > 0
+        ? (100 * amounts.profitAmountCents) / amounts.netAmountCents
+        : null;
+  };
+  for (const row of rows.values()) {
+    summary.qty += row.qty;
+    summary.revenueAmountCents += row.revenueAmountCents;
+    summary.netAmountCents += row.netAmountCents;
+    summary.costAmountCents =
+      summary.costAmountCents === null || row.costAmountCents === null
+        ? null
+        : summary.costAmountCents + row.costAmountCents;
+    updateProfit(row);
+  }
+  updateProfit(summary);
+  const ranked = [...rows.values()];
+  for (const row of ranked)
+    row.participationPct = summary.revenueAmountCents
+      ? (100 * row.revenueAmountCents) / summary.revenueAmountCents
+      : 0;
+  ranked.sort((a, b) =>
+    sort === "revenue"
+      ? b.revenueAmountCents - a.revenueAmountCents || b.qty - a.qty
+      : b.qty - a.qty || b.revenueAmountCents - a.revenueAmountCents,
+  );
+  return { summary, rows: ranked };
+}
+
+function demoSalesByClassification(
+  catalog: DemoCatalog,
+  sales: ApiSale[],
+  groupBy: SalesClassificationGrouping,
+  { categoryId, subcategoryId }: SalesClassificationFilters,
+): SalesClassificationReport {
+  const products = new Map(
+    catalog.products.map((product) => [product.id, product]),
+  );
+  const groups = new Map<string, SalesClassificationReport["rows"][number]>();
+  const summary: SalesClassificationReport["summary"] = {
+    salesCount: 0,
+    units: 0,
+    revenueAmountCents: 0,
+    profitAmountCents: 0,
+  };
+  for (const sale of sales) {
+    const weights = sale.items.map((item) =>
+      Math.max(0, item.lineTotalAmountCents),
+    );
+    const subtotal = weights.reduce((sum, weight) => sum + weight, 0);
+    const touched = new Set<SalesClassificationReport["rows"][number]>();
+    let cumulativeWeight = 0;
+    let previousRevenue = 0;
+    for (const [index, item] of sale.items.entries()) {
+      cumulativeWeight += subtotal ? weights[index] : 1;
+      const cumulativeRevenue = Number(
+        (BigInt(sale.totalAmountCents) * BigInt(cumulativeWeight)) /
+          BigInt(subtotal || sale.items.length),
+      );
+      const revenue = cumulativeRevenue - previousRevenue;
+      previousRevenue = cumulativeRevenue;
+
+      const combo = item.itemType === "Combo";
+      const product =
+        !combo && item.productId ? products.get(item.productId) : undefined;
+      if (
+        (categoryId && product?.category.id !== categoryId) ||
+        (subcategoryId && product?.subcategory?.id !== subcategoryId)
+      )
+        continue;
+      const subcategory =
+        groupBy === "subcategory" ? product?.subcategory : undefined;
+      const key = combo
+        ? "combos"
+        : JSON.stringify([product?.category.id, subcategory?.id]);
+      const row = groups.get(key) ?? {
+        key,
+        categoryName: combo
+          ? "Combos"
+          : (product?.category.name ?? "Sin rubro identificado"),
+        subcategoryName:
+          groupBy === "subcategory" && !combo
+            ? (subcategory?.name ?? "Sin subrubro")
+            : null,
+        salesCount: 0,
+        units: 0,
+        revenueAmountCents: 0,
+        profitAmountCents: 0,
+      };
+      const stockProduct = product?.filmPackId
+        ? products.get(product.filmPackId)
+        : product;
+      const costs = combo
+        ? (item.components ?? []).map(({ productId, qty }) => {
+            const stock = products.get(productId);
+            return stock && stock.costAmountCents * qty;
+          })
+        : [stockProduct && stockProduct.costAmountCents * item.qty];
+      const profit =
+        costs.length &&
+        costs.every((cost): cost is number => cost !== undefined)
+          ? revenue - costs.reduce((sum, cost) => sum + cost, 0)
+          : null;
+      row.units += item.qty;
+      row.revenueAmountCents += revenue;
+      row.profitAmountCents =
+        row.profitAmountCents === null || profit === null
+          ? null
+          : row.profitAmountCents + profit;
+      groups.set(key, row);
+      touched.add(row);
+    }
+    if (touched.size) summary.salesCount += 1;
+    for (const row of touched) row.salesCount += 1;
+  }
+  const rows = [...groups.values()].sort(
+    (a, b) =>
+      b.revenueAmountCents - a.revenueAmountCents ||
+      a.categoryName.localeCompare(b.categoryName, "es-AR") ||
+      (a.subcategoryName ?? "").localeCompare(b.subcategoryName ?? "", "es-AR"),
+  );
+  for (const row of rows) {
+    summary.units += row.units;
+    summary.revenueAmountCents += row.revenueAmountCents;
+    summary.profitAmountCents =
+      summary.profitAmountCents === null || row.profitAmountCents === null
+        ? null
+        : summary.profitAmountCents + row.profitAmountCents;
+  }
+  return { groupBy, summary, rows };
+}
+
 export function demoReportsRequest(
   catalog: DemoCatalog,
   commerce: DemoSales,
@@ -366,6 +604,53 @@ export function demoReportsRequest(
     };
   };
   const endpoint = path.split("/")[2];
+  if (endpoint === "product-sales") {
+    const range = query.get("range");
+    const recentDays =
+      range === "30d"
+        ? 30
+        : range === "90d"
+          ? 90
+          : range === "year"
+            ? 365
+            : undefined;
+    const start = query.has("from")
+      ? new Date(query.get("from")!).getTime()
+      : recentDays
+        ? new Date(getReportShortcut("today").from).getTime() -
+          (recentDays - 1) * 86400000
+        : -Infinity;
+    const end = query.has("to")
+      ? new Date(query.get("to")!).getTime()
+      : recentDays
+        ? new Date(getReportShortcut("today").to).getTime()
+        : Infinity;
+    return demoProductSales(
+      catalog,
+      sales.filter(
+        (sale) => Date.parse(sale.date) >= start && Date.parse(sale.date) < end,
+      ),
+      query.get("sort"),
+    );
+  }
+  if (endpoint === "sales-by-classification") {
+    const groupBy = query.get("groupBy") ?? "category";
+    if (groupBy !== "category" && groupBy !== "subcategory")
+      throw new DemoError(400, "Elegí agrupar por rubro o subrubro.");
+    const month = getReportShortcut("thisMonth");
+    const start = new Date(query.get("from") ?? month.from);
+    const end = new Date(query.get("to") ?? month.to);
+    const delivered = sales.filter(
+      (sale) =>
+        sale.deliveryStatus === "Entregado" &&
+        new Date(sale.date) >= start &&
+        new Date(sale.date) < end,
+    );
+    return demoSalesByClassification(catalog, delivered, groupBy, {
+      categoryId: query.get("categoryId") ?? undefined,
+      subcategoryId: query.get("subcategoryId") ?? undefined,
+    });
+  }
   if (
     endpoint === "model-rankings" ||
     endpoint === "customer-purchases" ||
