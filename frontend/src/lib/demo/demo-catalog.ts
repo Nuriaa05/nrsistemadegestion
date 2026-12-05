@@ -7,6 +7,7 @@ import type {
 import { customerDetailFields } from "@/lib/customer-details";
 import { formatDateInputAR } from "@/lib/formatters";
 import type { PriceList } from "@/lib/price-lists";
+import type { ApiSale } from "@/lib/repositories/sales-repository";
 import {
   supplierDetailFields,
   type SupplierDetails,
@@ -342,13 +343,42 @@ function matches(text: string, filter: string | null) {
   );
 }
 
-export function demoStockRow(product: DemoProduct) {
-  return {
-    ...product,
-    productId: product.id,
-    productName: product.name,
-    availableStock: product.physicalStock - product.reservedStock,
-  };
+export function demoStockRows(catalog: DemoCatalog, sales: ApiSale[]) {
+  const now = Date.now();
+  const since = now - 30 * 24 * 60 * 60 * 1000;
+  const packByModel = new Map(
+    catalog.products.map(({ id, filmPackId }) => [id, filmPackId]),
+  );
+  const recentlySold = new Set<string>();
+  for (const sale of sales) {
+    const date = Date.parse(sale.date);
+    if (sale.status !== "Confirmada" || !(date >= since && date <= now))
+      continue;
+    for (const item of sale.items) {
+      if (item.productId) {
+        recentlySold.add(packByModel.get(item.productId) ?? item.productId);
+      }
+      for (const component of item.components ?? []) {
+        recentlySold.add(component.productId);
+      }
+    }
+  }
+  return catalog.products
+    .filter((product) => !product.filmPackId)
+    .map((product) => {
+      const availableStock = product.physicalStock - product.reservedStock;
+      return {
+        ...product,
+        productId: product.id,
+        productName: product.name,
+        availableStock,
+        hasStockAlert:
+          !product.archived &&
+          (availableStock <= 0
+            ? recentlySold.has(product.id)
+            : product.minStock > 0 && availableStock <= product.minStock),
+      };
+    });
 }
 
 export function recordDemoStockMove(
@@ -575,6 +605,7 @@ function setPurchaseStock(
 function catalogStorageRequest(
   catalog: DemoCatalog,
   { method, path, query, body }: DemoRequest,
+  sales: ApiSale[],
 ) {
   const [, resource, rawId, action, nestedId] = path.split("/");
   const id = decodeURIComponent(rawId ?? "");
@@ -613,7 +644,7 @@ function catalogStorageRequest(
     if (method === "GET") {
       if (id === "summary") return stockSummary(catalog, query);
       if (id === "movements") return catalog.stockMovements;
-      if (!id) return catalog.products.map(demoStockRow);
+      if (!id) return demoStockRows(catalog, sales);
     }
     if (method === "POST" && id === "adjustments") {
       const product = demoFind(
@@ -760,8 +791,9 @@ function catalogStorageRequest(
 export function demoCatalogRequest(
   catalog: DemoCatalog,
   request: DemoRequest,
+  sales: ApiSale[],
 ): unknown {
-  const first = catalogStorageRequest(catalog, request);
+  const first = catalogStorageRequest(catalog, request, sales);
   if (first !== UNHANDLED) return first;
   const { method, path, query, body } = request;
   const [, resource, id = "", action = "", nestedId = ""] = path.split("/");

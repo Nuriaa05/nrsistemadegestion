@@ -259,6 +259,14 @@ export class ReportsService {
       getSalesProfit(this.prisma, todayStart, tomorrowStart),
     ]);
 
+    const alertProductIds = await this.stockRulesService.getStockAlertProductIds(
+      stockRows,
+      now,
+    );
+    const stockAlerts = stockRows.filter((row) =>
+      alertProductIds.has(row.productId),
+    );
+
     return {
       todayProfit,
       todayTotalAmountCents: sumSales(todaySales),
@@ -274,7 +282,8 @@ export class ReportsService {
         this.serializeSale(sale),
       ),
       pendingDeliveriesTotalAmountCents: sumSales(pendingDeliveries),
-      stockAlerts: this.getStockAlerts(stockRows),
+      stockAlertsCount: stockAlerts.length,
+      stockAlerts: this.getStockAlerts(stockAlerts),
     };
   }
 
@@ -945,7 +954,6 @@ export class ReportsService {
 
   private getStockAlerts(stockRows: StockReadModel[]) {
     return stockRows
-      .filter((row) => !row.archived && row.availableStock <= row.minStock)
       .sort((a, b) => a.availableStock - b.availableStock)
       .slice(0, 5)
       .map((row) => ({

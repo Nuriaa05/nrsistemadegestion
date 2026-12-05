@@ -73,6 +73,15 @@ describe("Pedidos con seña", () => {
       .send({ openingAmountCents: 0 })
       .expect(201);
     const { body: saved } = await order("pedido-reserva", 2).expect(201);
+    const pendingBalances = () =>
+      http()
+        .get("/api/sales-orders")
+        .query({ status: "PendingBalance" })
+        .expect(200);
+    expect((await pendingBalances()).body).toMatchObject({
+      total: 1,
+      items: [expect.objectContaining({ id: saved.id })],
+    });
     expect((await order("pedido-reserva", 2).expect(201)).body.id).toBe(
       saved.id,
     );
@@ -107,6 +116,7 @@ describe("Pedidos con seña", () => {
         .post(`/api/sales-orders/${saved.id}/complete`)
         .send({ paymentMethodId: "pm1" });
     const { body: completed } = await complete().expect(200);
+    expect((await pendingBalances()).body).toMatchObject({ total: 0, items: [] });
     expect(completed.sale).toMatchObject({
       totalAmountCents: saved.totalAmountCents,
       deliveryStatus: "Entregado",

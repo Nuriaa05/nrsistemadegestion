@@ -59,6 +59,7 @@ export interface Product extends Partial<InventoryValuation> {
   stock: number;
   reservedStock?: number;
   availableStock?: number;
+  hasStockAlert?: boolean;
   minStock: number;
   idealStock?: number | null;
   requiresCutModel?: boolean;

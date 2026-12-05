@@ -5,6 +5,8 @@ import { PrismaService } from "../prisma/prisma.service";
 
 export type StockRulesClient = PrismaService | Prisma.TransactionClient;
 
+const RECENT_SALE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
 const stockProductInclude = {
   category: true,
   subcategory: { select: { id: true, name: true } },
@@ -167,6 +169,45 @@ export class StockRulesService {
       ...this.toStockReadModel(product, reservedByProduct.get(product.id) ?? 0),
       ...(valuations.get(product.id) ?? this.emptyValuation()),
     }));
+  }
+
+  async getStockAlertProductIds(rows: StockReadModel[], now = new Date()) {
+    const recentSales = await this.prisma.sale.findMany({
+      where: {
+        status: "Confirmada",
+        date: { gte: new Date(now.getTime() - RECENT_SALE_WINDOW_MS), lte: now },
+      },
+      select: {
+        items: {
+          select: {
+            productId: true,
+            stockProductId: true,
+            components: { select: { productId: true } },
+          },
+        },
+      },
+    });
+    const recentlySold = new Set<string>();
+    for (const sale of recentSales) {
+      for (const item of sale.items) {
+        const productId = item.stockProductId ?? item.productId;
+        if (productId) recentlySold.add(productId);
+        for (const component of item.components) {
+          recentlySold.add(component.productId);
+        }
+      }
+    }
+
+    return new Set(
+      rows
+        .filter((row) => {
+          if (row.archived) return false;
+          return row.availableStock <= 0
+            ? recentlySold.has(row.productId)
+            : row.minStock > 0 && row.availableStock <= row.minStock;
+        })
+        .map((row) => row.productId),
+    );
   }
 
   private emptyValuation(): StockValuation {

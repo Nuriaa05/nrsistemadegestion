@@ -3,6 +3,7 @@ import { supplierPayablesRepository } from "@/lib/repositories/supplier-payables
 import { today } from "@/lib/collections-form";
 import { Card, CardHeader, CardToolbar } from "@/components/ui/card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,6 +53,8 @@ type Editing =
 
 export function ProveedoresPage() {
   const queryClient = useQueryClient();
+  const { saldo } = useSearch({ from: "/proveedores" });
+  const navigate = useNavigate({ from: "/proveedores" });
   const [accountSupplier, setAccountSupplier] = useState<Supplier | null>(null);
   const currentMonth = today().slice(0, 7);
   const [summaryMonth, setSummaryMonth] = useState(currentMonth);
@@ -109,7 +112,7 @@ export function ProveedoresPage() {
   const [visibleSuppliersCount, setVisibleSuppliersCount] =
     useState(PAGE_LIST_INCREMENT);
   const [search, setSearch] = useState("");
-  const [debtFilter, setDebtFilter] = useState("all");
+  const debtFilter = saldo ?? "all";
   const items = useMemo(
     () =>
       (suppliersQuery.data ?? []).filter((supplier) => {
@@ -212,7 +215,14 @@ export function ProveedoresPage() {
           <Select
             value={debtFilter}
             onValueChange={(value) => {
-              setDebtFilter(value);
+              void navigate({
+                search: {
+                  saldo:
+                    value === "debt" || value === "overdue" || value === "clear"
+                      ? value
+                      : undefined,
+                },
+              });
               setVisibleSuppliersCount(PAGE_LIST_INCREMENT);
             }}
           >

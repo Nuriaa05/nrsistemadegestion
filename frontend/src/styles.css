@@ -325,52 +325,6 @@
   gap: 20px;
 }
 
-.dashboard-grid {
-  margin-top: 0;
-}
-
-.dashboard-pending .dashboard-list,
-.dashboard-pending .dashboard-empty {
-  flex: 1;
-}
-
-.dashboard-pending .dashboard-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-@media screen and (min-width: 1024px) {
-  .dashboard-chart,
-  .dashboard-pending,
-  .dashboard-sales,
-  .dashboard-alerts {
-    align-self: stretch;
-  }
-
-  .dashboard-chart > .dashboard-units {
-    height: 100%;
-  }
-
-  .dashboard-sales-body,
-  .dashboard-alerts > .dashboard-list {
-    flex: 1;
-  }
-
-  .dashboard-sales-body > table:has(tbody tr) {
-    height: 100%;
-  }
-
-  .dashboard-alerts > .dashboard-list {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .dashboard-alerts > .dashboard-list > li {
-    flex: 1;
-  }
-}
-
 @media print {
   html {
     --interface-scale: 1 !important;

@@ -15,6 +15,8 @@ vi.mock("@/components/app-shell", () => ({
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  useNavigate: () => vi.fn(),
+  useSearch: () => ({}),
 }));
 
 it("shows physical, reserved, available, minimum and ideal stock in the inventory", () => {

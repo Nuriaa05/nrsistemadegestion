@@ -87,21 +87,62 @@ export class SalesOrdersService {
 
   async list({ page = 0, status, search }: ListSalesOrdersDto) {
     const q = search?.trim();
+    const where: Prisma.SalesOrderWhereInput = {
+      status:
+        status === "Overdue" || status === "PendingBalance"
+          ? "Reserved"
+          : status,
+      pickupDate: status === "Overdue" ? { lt: businessToday() } : undefined,
+      OR: q
+        ? [
+            { number: { contains: q.replace(/^PED-/i, "") || q } },
+            { customerName: { contains: q } },
+            { customerPhone: { contains: q } },
+          ]
+        : undefined,
+    };
+    const orderBy = [
+      { createdAt: "desc" },
+      { number: "desc" },
+    ] satisfies Prisma.SalesOrderOrderByWithRelationInput[];
+    const skip = cashHistoryOffset(page);
+
+    if (status === "PendingBalance") {
+      return this.prisma.$transaction(async (tx) => {
+        const reserved = await tx.salesOrder.findMany({
+          where,
+          orderBy,
+          select: {
+            id: true,
+            totalAmountCents: true,
+            payments: {
+              where: { kind: "OrderDeposit" },
+              select: { amountCents: true },
+            },
+          },
+        });
+        const pending = reserved.filter(
+          (order) =>
+            order.totalAmountCents > (order.payments[0]?.amountCents ?? 0),
+        );
+        const ids = pending.slice(skip, skip + HISTORY_PAGE_SIZE).map(({ id }) => id);
+        const orders = await tx.salesOrder.findMany({
+          where: { id: { in: ids } },
+          orderBy,
+          include: orderInclude,
+        });
+        return {
+          items: orders.map(orderSummary),
+          total: pending.length,
+          hasMore: pending.length > skip + HISTORY_PAGE_SIZE,
+        };
+      });
+    }
+
     const orders = await this.prisma.salesOrder.findMany({
-      where: {
-        ...(status === "Overdue"
-          ? { status: "Reserved", pickupDate: { lt: businessToday() } }
-          : { status }),
-        OR: q
-          ? [
-              { number: { contains: q.replace(/^PED-/i, "") || q } },
-              { customerName: { contains: q } },
-              { customerPhone: { contains: q } },
-            ]
-          : undefined,
-      },
-      orderBy: [{ createdAt: "desc" }, { number: "desc" }],
-      skip: cashHistoryOffset(page),
+      where,
+      orderBy,
+      skip,
       take: HISTORY_PAGE_SIZE + 1,
       include: orderInclude,
     });

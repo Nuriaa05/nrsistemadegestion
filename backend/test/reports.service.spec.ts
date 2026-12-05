@@ -3,6 +3,7 @@ import { Test } from "@nestjs/testing";
 
 import { StockRulesService } from "../src/domain/stock-rules.service";
 import { ReportsService } from "../src/modules/reports/reports.service";
+import { StockService } from "../src/modules/stock/stock.service";
 import { PrismaService } from "../src/prisma/prisma.service";
 import {
   createSeededTestDatabase,
@@ -12,6 +13,7 @@ import {
 describe("ReportsService", () => {
   let db: SeededTestDatabase;
   let service: ReportsService;
+  let stockService: StockService;
 
   beforeEach(async () => {
     db = await createSeededTestDatabase();
@@ -19,6 +21,7 @@ describe("ReportsService", () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         ReportsService,
+        StockService,
         StockRulesService,
         {
           provide: PrismaService,
@@ -28,6 +31,7 @@ describe("ReportsService", () => {
     }).compile();
 
     service = moduleRef.get(ReportsService);
+    stockService = moduleRef.get(StockService);
   });
 
   afterEach(async () => {
@@ -313,6 +317,99 @@ describe("ReportsService", () => {
       ]),
     );
     expect(summary.stockValueAmountCents).toBeGreaterThan(0);
+
+    await db.prisma.product.updateMany({ data: { minStock: 1000 } });
+    await db.prisma.product.update({
+      where: { id: "p8" },
+      data: { archived: true },
+    });
+    const withAlerts = await service.getDashboardSummary();
+    expect(withAlerts.stockAlertsCount).toBe(10);
+    expect(withAlerts.stockAlerts).toHaveLength(5);
+    expect(withAlerts.stockAlerts).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ productId: "p8" })]),
+    );
+  });
+
+  it("alerts on low available stock and on sold-out products with recent confirmed sales", async () => {
+    const weekAgo = new Date(Date.now() - 7 * 86_400_000);
+    const monthAgo = new Date(Date.now() - 31 * 86_400_000);
+    await db.prisma.product.updateMany({ data: { minStock: 0 } });
+    await db.prisma.product.updateMany({
+      where: { id: { in: ["p2", "p3", "p4", "p6", "p7", "p9"] } },
+      data: { physicalStock: 0 },
+    });
+    await db.prisma.product.update({
+      where: { id: "p1" },
+      data: { minStock: 5, physicalStock: 2 },
+    });
+    await db.prisma.product.update({
+      where: { id: "p6" },
+      data: { archived: true },
+    });
+    await db.prisma.product.update({
+      where: { id: "p7" },
+      data: { minStock: 5 },
+    });
+    await db.prisma.product.update({
+      where: { id: "p8" },
+      data: { minStock: 1 },
+    });
+    await db.prisma.product.update({
+      where: { id: "p9" },
+      data: { isFilmPack: true },
+    });
+    await db.prisma.product.update({
+      where: { id: "p10" },
+      data: { filmPackId: "p9" },
+    });
+    for (const sale of [
+      { productId: "p2", date: weekAgo },
+      { productId: "p3", date: monthAgo },
+      { productId: "p4", date: weekAgo, status: "Anulada" as const },
+      { productId: "p6", date: weekAgo },
+      { productId: "p8", date: weekAgo, deliveryStatus: "Pendiente" as const },
+      { productId: "p10", date: weekAgo },
+    ]) {
+      const created = await createSale(db, {
+        number: `stock-alert-${sale.productId}`,
+        deliveryStatus: sale.deliveryStatus ?? "Entregado",
+        paymentMethodId: "pm1",
+        status: sale.status,
+        date: sale.date,
+        items: [
+          {
+            productId: sale.productId,
+            productName: sale.productId,
+            barcode: sale.productId,
+            qty: 2,
+            unitPriceAmountCents: 1000,
+          },
+        ],
+      });
+      if (sale.productId === "p10") {
+        await db.prisma.saleItem.updateMany({
+          where: { saleId: created.id },
+          data: { stockProductId: "p9" },
+        });
+      }
+    }
+
+    const summary = await service.getDashboardSummary();
+    expect(summary.stockAlertsCount).toBe(4);
+    expect(summary.stockAlerts.map((row) => row.productId).sort()).toEqual([
+      "p1",
+      "p2",
+      "p8",
+      "p9",
+    ]);
+    const inventory = await stockService.findAll();
+    expect(
+      inventory
+        .filter((row) => row.hasStockAlert)
+        .map((row) => row.productId)
+        .sort(),
+    ).toEqual(["p1", "p2", "p8", "p9"]);
   });
 
   it("builds commercial metrics excluding cancelled sales and inactive purchases", async () => {

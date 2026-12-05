@@ -2,7 +2,7 @@ import { apiClient, getApiBaseUrl } from "@/lib/api-client";
 import { demoPrintUrl } from "@/lib/demo/demo-api";
 
 export type OrderStatus = "Reserved" | "Completed" | "Cancelled";
-export type OrderFilter = OrderStatus | "Overdue";
+export type OrderFilter = OrderStatus | "Overdue" | "PendingBalance";
 type OrderItem = { productId: string; qty: number };
 type PricedItem = OrderItem & {
   productName: string;
@@ -32,6 +32,13 @@ export type SalesOrder = {
 };
 
 export const salesOrders = {
+  pendingBalanceCount: async () => {
+    const result = await apiClient.get<{ total: number }>("/sales-orders", {
+      page: 0,
+      status: "PendingBalance",
+    });
+    return result.total;
+  },
   list: (query: { page: number; status?: OrderFilter; search?: string }) =>
     apiClient.get<{ items: SalesOrder[]; hasMore: boolean }>(
       "/sales-orders",

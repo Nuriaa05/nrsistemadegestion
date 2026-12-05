@@ -148,6 +148,7 @@ type ApiDashboardSummary = {
   pendingDeliveries: ApiSale[];
   pendingDeliveriesTotalAmountCents: number;
   stockAlerts: ApiStockAlert[];
+  stockAlertsCount: number;
 };
 
 type ApiCommercialSummary = {
@@ -310,6 +311,7 @@ export const reportsRepository = {
         summary.pendingDeliveriesTotalAmountCents,
       ),
       stockAlerts: summary.stockAlerts.map(toStockAlert),
+      stockAlertsCount: summary.stockAlertsCount,
     };
   },
 

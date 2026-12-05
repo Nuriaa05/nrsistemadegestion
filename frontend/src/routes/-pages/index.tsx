@@ -2,15 +2,12 @@ import { Card, CardHeader, KpiCard } from "@/components/ui/card";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell, StatusBadge } from "@/components/app-shell";
+import { DashboardAttention } from "@/components/dashboard-attention";
+import { DashboardTopProducts } from "@/components/dashboard-top-products";
 import { DashboardUnitsChart } from "@/components/dashboard-units-chart";
 import { Button } from "@/components/ui/button";
-import {
-  formatARS,
-  formatDateTimeAR,
-  formatMonthYearAR,
-  formatTimeAR,
-} from "@/lib/formatters";
-import { reportsRepository, stockRepository } from "@/lib/repositories";
+import { formatARS, formatMonthYearAR, formatTimeAR } from "@/lib/formatters";
+import { reportsRepository } from "@/lib/repositories";
 import { DASHBOARD_PREVIEW_LIMIT, getVisibleItems } from "@/lib/visible-items";
 import { getTodayProfitReportSearch } from "@/lib/profit-reports";
 import {
@@ -64,15 +61,6 @@ export function Dashboard() {
     summary.recentSales,
     DASHBOARD_PREVIEW_LIMIT,
   );
-  const pendingDeliveriesPreview = getVisibleItems(
-    summary.pendingDeliveries,
-    DASHBOARD_PREVIEW_LIMIT,
-  );
-  const stockAlertsPreview = getVisibleItems(
-    summary.stockAlerts,
-    DASHBOARD_PREVIEW_LIMIT,
-  );
-
   return (
     <AppShell
       className="dashboard-shell"
@@ -136,87 +124,16 @@ export function Dashboard() {
           />
         </div>
 
-        <div className="dashboard-grid grid grid-cols-1 items-start lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-5 mt-6">
-          <div className="dashboard-chart min-w-0">
-            <DashboardUnitsChart />
-          </div>
+        <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <DashboardUnitsChart />
+          <DashboardAttention
+            deliveries={summary.pendingDeliveries.length}
+            stockAlerts={summary.stockAlertsCount}
+          />
+        </div>
 
-          <Card className="dashboard-card dashboard-pending overflow-hidden lg:col-start-2 lg:row-start-1">
-            <CardHeader
-              title="Entregas pendientes"
-              action={
-                <Button asChild variant="ghost" size="sm">
-                  <Link to="/ventas" search={{ entrega: "Pendiente" }}>
-                    Ver pendientes <ArrowUpRight className="h-3 w-3" />
-                  </Link>
-                </Button>
-              }
-            />
-            {summary.pendingDeliveries.length === 0 ? (
-              <div className="dashboard-empty px-5 py-8 text-center text-sm text-muted-foreground">
-                No hay entregas pendientes.
-              </div>
-            ) : (
-              <ul className="dashboard-list divide-y divide-border">
-                {pendingDeliveriesPreview.map((s) => (
-                  <li
-                    key={s.id}
-                    className="flex items-center justify-between px-5 py-3 gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium font-mono truncate">
-                        {s.number}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {formatDateTimeAR(s.date)} · {formatARS(s.total)}
-                      </div>
-                    </div>
-                    <StatusBadge tone="warning">Pendiente</StatusBadge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card className="dashboard-card dashboard-alerts overflow-hidden lg:col-start-2 lg:row-start-2">
-            <CardHeader
-              title="Alertas de stock"
-              action={
-                <Button asChild variant="ghost" size="sm">
-                  <Link to="/stock">
-                    Ver stock <ArrowUpRight className="h-3 w-3" />
-                  </Link>
-                </Button>
-              }
-            />
-            <ul className="dashboard-list divide-y divide-border">
-              {stockAlertsPreview.map((p) => {
-                const st = stockRepository.getStatus(p);
-                return (
-                  <li
-                    key={p.id}
-                    className="flex items-center justify-between px-5 py-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium truncate">
-                        {p.name}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        Stock: {p.stock} · mínimo {p.minStock}
-                      </div>
-                    </div>
-                    <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-                  </li>
-                );
-              })}
-              {summary.stockAlerts.length === 0 && (
-                <li className="px-5 py-6 text-sm text-muted-foreground text-center">
-                  Sin alertas.
-                </li>
-              )}
-            </ul>
-          </Card>
-          <Card className="dashboard-card dashboard-sales overflow-hidden lg:col-start-1 lg:row-start-2">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <Card className="dashboard-card overflow-hidden">
             <CardHeader
               title="Ventas recientes"
               action={
@@ -227,7 +144,7 @@ export function Dashboard() {
                 </Button>
               }
             />
-            <div className="dashboard-sales-body overflow-x-auto">
+            <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="text-left text-sm text-foreground border-b border-border">
                   <tr>
@@ -275,6 +192,7 @@ export function Dashboard() {
               </table>
             </div>
           </Card>
+          <DashboardTopProducts />
         </div>
       </div>
     </AppShell>

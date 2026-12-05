@@ -1,6 +1,6 @@
 import { useDeferredValue, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowRight,
@@ -67,9 +67,11 @@ const statusTone = {
 } as const;
 
 export function PedidosPage() {
+  const { estado } = useSearch({ from: "/ventas_/pedidos" });
+  const navigate = useNavigate({ from: "/ventas/pedidos" });
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<OrderFilter | "all">("all");
+  const orderFilter = estado ?? "all";
   const [creating, setCreating] = useState(false);
   const [active, setActive] = useState<{
     order: SalesOrder;
@@ -79,7 +81,7 @@ export function PedidosPage() {
   const query = {
     page,
     search: searchTerm,
-    status: status === "all" ? undefined : status,
+    status: orderFilter === "all" ? undefined : orderFilter,
   };
   const orders = useQuery({
     queryKey: ["sales-orders", "list", query],
@@ -92,16 +94,11 @@ export function PedidosPage() {
     const keys = [
       ["sales-orders"],
       ["stock"],
+      ["dashboard-summary"],
       ["cash-sessions"],
       ["cash-movements"],
       ...(order.sale
-        ? [
-            ["sales"],
-            ["reports"],
-            ["dashboard-summary"],
-            ["history"],
-            ["customers"],
-          ]
+        ? [["sales"], ["reports"], ["history"], ["customers"]]
         : []),
     ];
     for (const queryKey of keys)
@@ -141,9 +138,13 @@ export function PedidosPage() {
             }}
           />
           <Select
-            value={status}
+            value={orderFilter}
             onValueChange={(value) => {
-              setStatus(value as OrderFilter | "all");
+              void navigate({
+                search: {
+                  estado: value === "all" ? undefined : (value as OrderFilter),
+                },
+              });
               setPage(0);
             }}
           >
@@ -152,6 +153,9 @@ export function PedidosPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todos los estados</SelectItem>
+              <SelectItem value="PendingBalance">
+                Con saldo pendiente
+              </SelectItem>
               <SelectItem value="Overdue">Demorados</SelectItem>
               {Object.entries(statusLabel).map(([key, label]) => (
                 <SelectItem key={key} value={key}>
@@ -394,7 +398,7 @@ export function PedidosPage() {
             setCreating(false);
             setPage(0);
             setSearch("");
-            setStatus("all");
+            void navigate({ search: {} });
             refresh(order);
             toast.success(`Pedido PED-${order.number} guardado.`);
           }}

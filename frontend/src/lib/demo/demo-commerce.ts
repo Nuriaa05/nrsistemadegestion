@@ -1218,11 +1218,15 @@ export function demoCommerceRequest(
         .toLowerCase()
         .replace(/^ped-/, "");
       const today = formatDateInputAR();
+      const matchesStatus = (order: SalesOrder) => {
+        if (status === "Overdue") return isOrderOverdue(order, today);
+        if (status === "PendingBalance")
+          return order.status === "Reserved" && order.balanceAmountCents > 0;
+        return !status || order.status === status;
+      };
       const orders = state.orders.filter(
         (order) =>
-          (status === "Overdue"
-            ? isOrderOverdue(order, today)
-            : !status || order.status === status) &&
+          matchesStatus(order) &&
           (!search ||
             [order.number, order.customerName, order.customerPhone].some(
               (entry) => entry.toLowerCase().includes(search),
@@ -1231,6 +1235,7 @@ export function demoCommerceRequest(
       const offset = Math.max(0, Number(query.get("page")) || 0) * pageSize;
       return {
         items: orders.slice(offset, offset + pageSize),
+        ...(status === "PendingBalance" ? { total: orders.length } : {}),
         hasMore: orders.length > offset + pageSize,
       };
     }

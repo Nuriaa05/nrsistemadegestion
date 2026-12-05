@@ -4,6 +4,7 @@ import { StockClassificationDialog } from "@/components/stock-classification-dia
 import { money } from "@/lib/collections-form";
 import { Card, CardHeader, CardToolbar, KpiCard } from "@/components/ui/card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -95,6 +96,8 @@ type AdjustType = (typeof ADJUST_TYPES)[number]["value"];
 
 export function StockPage() {
   const queryClient = useQueryClient();
+  const { alertas } = useSearch({ from: "/stock" });
+  const navigate = useNavigate({ from: "/stock" });
   const [q, setQ] = useState("");
   const [categoryId, setCategoryId] = useState("all");
   const [subcategoryId, setSubcategoryId] = useState("all");
@@ -169,7 +172,7 @@ export function StockPage() {
 
   useEffect(() => {
     setVisibleStockCount(PAGE_LIST_INCREMENT);
-  }, [q, categoryId, subcategoryId]);
+  }, [q, categoryId, subcategoryId, alertas]);
 
   const { categories, subcategories } = useMemo(() => {
     const categoryOptions = new Map<string, string>();
@@ -206,11 +209,12 @@ export function StockPage() {
       (p) =>
         (categoryId === "all" || p.categoryId === categoryId) &&
         (subcategoryId === "all" || p.subcategoryId === subcategoryId) &&
+        (!alertas || p.hasStockAlert === true) &&
         (!query ||
           p.name.toLowerCase().includes(query) ||
           p.barcode.toLowerCase().includes(query)),
     );
-  }, [products, q, categoryId, subcategoryId]);
+  }, [products, q, categoryId, subcategoryId, alertas]);
   const visibleStockProducts = useMemo(
     () => getVisibleItems(list, visibleStockCount),
     [list, visibleStockCount],
@@ -457,6 +461,17 @@ export function StockPage() {
               </Select>
             </div>
             <div className="flex flex-wrap gap-2">
+              <Button
+                variant={alertas ? "default" : "outline"}
+                aria-pressed={!!alertas}
+                onClick={() =>
+                  void navigate({
+                    search: { alertas: alertas ? undefined : true },
+                  })
+                }
+              >
+                Alertas de stock
+              </Button>
               <Button onClick={() => setIncrease({ productId: null })}>
                 <ArrowUp /> Aumentar stock
               </Button>

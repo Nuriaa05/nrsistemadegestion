@@ -92,7 +92,13 @@ export class CancelSalesOrderDto {
   reason!: string;
 }
 
-const statuses = ["Reserved", "Completed", "Cancelled", "Overdue"] as const;
+const statuses = [
+  "Reserved",
+  "Completed",
+  "Cancelled",
+  "Overdue",
+  "PendingBalance",
+] as const;
 
 export class ListSalesOrdersDto {
   @IsOptional()

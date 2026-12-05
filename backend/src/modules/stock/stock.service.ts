@@ -11,10 +11,7 @@ import {
 } from "@nestjs/common";
 import { Prisma, StockMovement } from "@prisma/client";
 
-import {
-  StockRulesService,
-  type StockReadModel,
-} from "../../domain/stock-rules.service";
+import { StockRulesService } from "../../domain/stock-rules.service";
 import { isWholesaleEnabled } from "../../config/wholesale.config";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
@@ -57,15 +54,21 @@ export class StockService {
     ),
   ) {}
 
-  findAll(): Promise<StockReadModel[]> {
-    return this.stockRulesService.getStockForProducts();
+  async findAll() {
+    const rows = await this.stockRulesService.getStockForProducts();
+    const alertProductIds =
+      await this.stockRulesService.getStockAlertProductIds(rows);
+    return rows.map((row) => ({
+      ...row,
+      hasStockAlert: alertProductIds.has(row.productId),
+    }));
   }
 
   async summary(q?: string) {
     const query = q?.trim().toLocaleLowerCase("es-AR");
     const wholesaleEnabled = isWholesaleEnabled();
     const [stockRows, generalList, supplierSummary] = await Promise.all([
-      this.findAll(),
+      this.stockRulesService.getStockForProducts(),
       wholesaleEnabled
         ? this.prisma.priceList.findFirst({
             where: { isGeneral: true, active: true },

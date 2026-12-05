@@ -97,7 +97,7 @@ function dispatch(demo: DemoState, request: DemoRequest): unknown {
     );
   }
   const { catalog, commerce, treasury } = demo;
-  const catalogResult = demoCatalogRequest(catalog, request);
+  const catalogResult = demoCatalogRequest(catalog, request, commerce.sales);
   if (catalogResult !== UNHANDLED) return catalogResult;
 
   const before =

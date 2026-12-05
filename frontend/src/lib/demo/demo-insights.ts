@@ -14,7 +14,7 @@ import type {
 } from "@/lib/repositories/reports-repository";
 import { getReportShortcut } from "@/lib/report-date-range";
 import type { SalesOrder } from "@/lib/sales-orders";
-import { demoStockRow, type DemoCatalog } from "./demo-catalog";
+import { demoStockRows, type DemoCatalog } from "./demo-catalog";
 import {
   DemoError,
   demoInteger,
@@ -796,7 +796,10 @@ export function demoReportsRequest(
         a.name.localeCompare(b.name),
     );
   }
-  if (endpoint === "dashboard")
+  if (endpoint === "dashboard") {
+    const stockAlerts = demoStockRows(catalog, sales).filter(
+      (product) => product.hasStockAlert,
+    );
     return {
       todayProfit: profit(todaySales),
       todayTotalAmountCents: total(todaySales),
@@ -810,13 +813,12 @@ export function demoReportsRequest(
       recentSales: sales.slice(0, 6),
       pendingDeliveries: pending,
       pendingDeliveriesTotalAmountCents: total(pending),
-      stockAlerts: products
-        .filter(
-          (product) =>
-            product.physicalStock - product.reservedStock <= product.minStock,
-        )
-        .map(demoStockRow),
+      stockAlertsCount: stockAlerts.length,
+      stockAlerts: stockAlerts
+        .sort((a, b) => a.availableStock - b.availableStock)
+        .slice(0, 5),
     };
+  }
   if (endpoint === "commercial") {
     const todayDates = getReportShortcut("today");
     const exactDates = query.has("from") && query.has("to");
