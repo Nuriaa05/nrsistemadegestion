@@ -72,7 +72,17 @@ describe("Pedidos con seña", () => {
       .post("/api/cash-sessions/open")
       .send({ openingAmountCents: 0 })
       .expect(201);
+    await db.prisma.product.update({
+      where: { id: "p1" },
+      data: { priceAmountCents: 218000 },
+    });
+    const { body: quote } = await http().post("/api/sales-orders/quote")
+      .send({ customerId, items: [{ productId: "p1", qty: 2 }] }).expect(200);
+    expect(quote.totalAmountCents).toBe(527600);
+    expect(quote.items[0].unitPriceAmountCents).toBe(263780);
     const { body: saved } = await order("pedido-reserva", 2).expect(201);
+    expect(saved.totalAmountCents).toBe(quote.totalAmountCents);
+    expect(saved.balanceAmountCents).toBe(517600);
     const pendingBalances = () =>
       http()
         .get("/api/sales-orders")
@@ -95,6 +105,7 @@ describe("Pedidos con seña", () => {
       .get(`/api/sales-orders/${saved.id}/receipt`)
       .expect(200);
     expect(receipt.text).toContain("Orden de pedido");
+    expect(receipt.text).toContain("Redondeo");
     expect(receipt.text).toContain("Saldo pendiente");
     const close = (id: string, countedAmountCents: number) =>
       http()
@@ -118,6 +129,7 @@ describe("Pedidos con seña", () => {
     const { body: completed } = await complete().expect(200);
     expect((await pendingBalances()).body).toMatchObject({ total: 0, items: [] });
     expect(completed.sale).toMatchObject({
+      subtotalAmountCents: 527560,
       totalAmountCents: saved.totalAmountCents,
       deliveryStatus: "Entregado",
     });

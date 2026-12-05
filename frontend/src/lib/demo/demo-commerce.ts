@@ -655,7 +655,7 @@ function cancelSale(
 
 function quoteOrder(catalog: Catalog, body: Body) {
   const customer = getCustomer(catalog, body.customerId, true)!;
-  const { items, pricing, subtotal } = priceCart(catalog, customer, body);
+  const { items, pricing, subtotal } = priceCart(catalog, customer, body, true);
   if (
     items.some(
       ({ productId }) => getProduct(catalog, productId).requiresCutModel,
@@ -670,7 +670,7 @@ function quoteOrder(catalog: Catalog, body: Body) {
     customer,
     pricing,
     items,
-    totalAmountCents: subtotal,
+    totalAmountCents: Math.round(subtotal / 100) * 100,
     fingerprint: pricing.fingerprint,
   };
 }
@@ -752,6 +752,10 @@ function completeOrder(
   const details = state.orderDetails[order.id];
   const depositPayment = order.depositPaymentMethod;
   const total = order.totalAmountCents;
+  const subtotal = order.items.reduce(
+    (sum, item) => sum + item.qty * item.unitPriceAmountCents,
+    0,
+  );
   moveStock(catalog, order.items, -1, -1);
   const sale = addSale(state, catalog, order.items, {
     ...zeroDiscount,
@@ -768,8 +772,8 @@ function completeOrder(
     paymentTerms: "Immediate",
     deliveryStatus: "Entregado",
     totalAmountCents: total,
-    subtotalAmountCents: total,
-    netAmountCents: total,
+    subtotalAmountCents: subtotal,
+    netAmountCents: subtotal,
     pricingSnapshot: details.pricing,
   });
   order.status = "Completed";

@@ -28,6 +28,7 @@ import {
   aggregatePricingItems,
   PricingResolver,
   pricingFingerprint,
+  retailPricingLine,
   PricingSnapshot,
 } from "../price-lists/pricing-resolver";
 import { canonicalPayload, money } from "../collections/finance-rules";
@@ -522,7 +523,9 @@ export class SalesService {
         customerPhone: order.customerPhone,
         paymentMethodId,
         paymentMethodName,
-        subtotalAmountCents: order.totalAmountCents,
+        subtotalAmountCents: order.items.reduce(
+          (sum, item) => sum + item.qty * item.unitPriceAmountCents, 0,
+        ),
         totalAmountCents: order.totalAmountCents,
         pricingSnapshot: order.pricingSnapshot,
         items: {
@@ -779,21 +782,9 @@ export class SalesService {
       dto.customerId,
     );
     const prices = applyRetailPricing
-      ? resolved.lines.map((line) => {
-          const key = `${line.itemType}:${line.itemId}`;
-          const retailBasePriceAmountCents =
-            manualPrices.get(key) ?? line.appliedPriceAmountCents;
-          return {
-            ...line,
-            retailBasePriceAmountCents,
-            basePriceAmountCents: Math.round(
-              (line.basePriceAmountCents * 121) / 100,
-            ),
-            appliedPriceAmountCents: Math.round(
-              (retailBasePriceAmountCents * 121) / 100,
-            ),
-          };
-        })
+      ? resolved.lines.map((line) =>
+          retailPricingLine(line, manualPrices.get(`${line.itemType}:${line.itemId}`)),
+        )
       : resolved.lines;
     for (const line of preparedLines) {
       const price = prices.find(

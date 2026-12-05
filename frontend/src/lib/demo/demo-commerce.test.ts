@@ -143,7 +143,8 @@ describe("demo commerce", () => {
       paymentMethodId: "demo-transfer",
     }) as SalesOrder;
     expect(order.status).toBe("Reserved");
-    expect(order.balanceAmountCents).toBe(1500);
+    expect(order.totalAmountCents).toBe(2400);
+    expect(order.balanceAmountCents).toBe(1900);
     expect(
       request(
         "GET",

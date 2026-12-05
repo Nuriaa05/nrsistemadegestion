@@ -18,7 +18,8 @@ import {
   money,
   validateBusinessDate,
 } from "../collections/finance-rules";
-import { PricingResolver } from "../price-lists/pricing-resolver";
+import { TotalsService } from "../../domain/totals.service";
+import { PricingResolver, pricingFingerprint, retailPricingLine } from "../price-lists/pricing-resolver";
 import { SalesService } from "../sales/sales.service";
 import type {
   CancelSalesOrderDto,
@@ -83,6 +84,7 @@ export class SalesOrdersService {
     private readonly stock: StockRulesService,
     private readonly pricing: PricingResolver,
     private readonly sales: SalesService,
+    private readonly totals: TotalsService,
   ) {}
 
   async list({ page = 0, status, search }: ListSalesOrdersDto) {
@@ -345,6 +347,11 @@ export class SalesOrdersService {
       throw new BadRequestException("Seleccioná un cliente activo.");
     const { catalogPrices, ...snapshot } = pricing;
     void catalogPrices;
+    snapshot.lines = snapshot.lines.map((line) => retailPricingLine(line));
+    snapshot.fingerprint = pricingFingerprint({
+      pricing: pricing.fingerprint,
+      applyRetailPricing: true,
+    });
     const byId = new Map(products.map((product) => [product.id, product]));
     const items = snapshot.lines.map((line) => {
       const product = byId.get(line.itemId);
@@ -371,10 +378,7 @@ export class SalesOrdersService {
       };
     });
     const totalAmountCents = money(
-      items.reduce(
-        (total, item) => total + item.qty * item.unitPriceAmountCents,
-        0,
-      ),
+      this.totals.calculateSaleTotals(items, { roundToWholePeso: true }).totalAmountCents,
       true,
     );
     return { customer, items, totalAmountCents, snapshot };

@@ -31,6 +31,9 @@ export function printSalesOrder(
       : order.status === "Cancelled"
         ? "Anulado"
         : "Entregado";
+  const rounding = order.totalAmountCents - order.items.reduce(
+    (sum, item) => sum + item.qty * item.unitPriceAmountCents, 0,
+  );
   const rows = order.items
     .map(
       (item) =>
@@ -64,7 +67,8 @@ ${order.cancelReason ? `<p><strong>Motivo de anulación</strong> ${escape(order.
 ${order.sale ? `<p><strong>Venta vinculada</strong> ${escape(order.sale.number)}${order.sale.status === "Anulada" ? " · anulada" : ""}</p>` : ""}
 </section><section><table><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unitario</th><th>Importe</th></tr></thead>
 <tbody>${rows}</tbody></table>
-<dl><div><dt>Total</dt><dd>${money(order.totalAmountCents)}</dd></div>
+<dl>${rounding ? `<div><dt>Redondeo</dt><dd>${money(rounding)}</dd></div>` : ""}
+<div><dt>Total</dt><dd>${money(order.totalAmountCents)}</dd></div>
 <div><dt>Seña recibida · ${escape(order.depositPaymentMethod)}</dt><dd>${money(order.depositAmountCents)}</dd></div>
 ${order.status === "Reserved" ? `<div><dt><strong>Saldo pendiente</strong></dt><dd><strong>${money(order.balanceAmountCents)}</strong></dd></div>` : ""}
 ${order.balancePaymentMethod ? `<div><dt>Saldo cobrado · ${escape(order.balancePaymentMethod)}</dt><dd>${money(order.totalAmountCents - order.depositAmountCents)}</dd></div>` : ""}

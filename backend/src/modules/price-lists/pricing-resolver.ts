@@ -66,6 +66,18 @@ export function resolveTierPrice(
   return { appliedPriceAmountCents, effectiveMinimumQty };
 }
 
+export function retailPricingLine(
+  line: PricingLine,
+  retailBasePriceAmountCents = line.appliedPriceAmountCents,
+): PricingLine {
+  return {
+    ...line,
+    retailBasePriceAmountCents,
+    basePriceAmountCents: Math.round((line.basePriceAmountCents * 121) / 100),
+    appliedPriceAmountCents: Math.round((retailBasePriceAmountCents * 121) / 100),
+  };
+}
+
 export function pricingFingerprint(value: unknown): string {
   return createHash("sha256").update(canonicalPayload(value)).digest("hex");
 }

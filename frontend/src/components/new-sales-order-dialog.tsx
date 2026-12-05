@@ -284,7 +284,7 @@ export function NewSalesOrderDialog({
                 aria-live="polite"
               >
                 <span>
-                  Total <strong>{amount(subtotal)}</strong>
+                  Total con IVA (21%) <strong>{amount(subtotal)}</strong>
                 </span>
                 {validDeposit && (
                   <span>
