@@ -61,13 +61,15 @@ BACKUP_DIR=/var/lib/nr/backups
 FRONTEND_DIST_DIR=../frontend/dist
 ```
 
-Usá rutas de datos persistentes y ajustalas al sistema operativo. En un VPS con proxy HTTPS en el mismo equipo, el proxy debe conservar el encabezado `Host` del dominio y enviar el tráfico a `127.0.0.1:3003`. Configuralo para que sobrescriba `X-NR-Client-IP` con la IP de la conexión entrante, por ejemplo con `proxy_set_header X-NR-Client-IP $remote_addr;` en Nginx. NR usa esa IP para limitar intentos de ingreso por cliente. Serví solo el directorio compilado del frontend como archivos públicos. Con el frontend y el backend compilados y las migraciones aplicadas a la SQLite del servidor, ejecutá `npm start` desde la raíz o desde **backend** con estas variables. Para el monitoreo sin sesión, usá `/health`.
+Usá rutas de datos persistentes y ajustalas al sistema operativo. En un VPS con proxy HTTPS en el mismo equipo, el proxy debe conservar el encabezado `Host` del dominio y enviar el tráfico a `127.0.0.1:3003`. Configuralo para que sobrescriba `X-NR-Client-IP` con la IP de la conexión entrante, por ejemplo con `proxy_set_header X-NR-Client-IP $remote_addr;` en Nginx. NR usa esa IP para limitar intentos de ingreso por cliente. Reenviá también las páginas y sus recursos a NR. El backend sirve el directorio de `FRONTEND_DIST_DIR` con la política de seguridad del navegador. El proxy debe conservar ese encabezado y las políticas específicas de los comprobantes. Con el frontend y el backend compilados y las migraciones aplicadas a la SQLite del servidor, ejecutá `npm start` desde la raíz o desde **backend** con estas variables. Para el monitoreo sin sesión, usá `/health`.
 
 En el modo online, cargá el certificado y la clave privada desde **Configuración → Facturación**. El archivo `.nr-fiscal/credentials.enc` queda junto a la carpeta de respaldos y usa AES-256-GCM. Para restaurarlo necesitás conservar la clave de cifrado original. Los respaldos SQLite contienen los comprobantes y los intentos, y las credenciales fiscales se trasladan por separado.
 
 Para conservar la importación de respaldos de hasta 50 MiB, configurá el proxy con ese límite o uno mayor para `/api/backups/import/validate`.
 
 En **Configuración → Exportar datos**, el historial muestra la cuenta, la sección, la fecha y hora y la cantidad de registros de cada solicitud de exportación. Se guarda en SQLite y se conserva al importar un respaldo desde la aplicación. En modo local, las entradas figuran como «Uso local».
+
+Para abrir clientes o productos en Excel, la descarga **Excel** conserva como texto los teléfonos, los códigos y sus ceros iniciales. Si necesitás importar un CSV en una planilla, elegí UTF-8, punto y coma como separador y texto para las columnas de códigos, teléfonos y documentos.
 
 ## Demo en Vercel
 

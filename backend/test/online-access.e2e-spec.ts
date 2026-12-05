@@ -1,5 +1,6 @@
 import type { INestApplication } from "@nestjs/common";
 import { scryptSync } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import request from "supertest";
 
@@ -19,6 +20,9 @@ describe("Online access", () => {
 
   beforeAll(async () => {
     db = await createEmptyTestDatabase();
+    const frontend = join(dirname(db.url.slice(5)), "frontend");
+    mkdirSync(frontend);
+    writeFileSync(join(frontend, "index.html"), "<main>NR de prueba</main>", "utf8");
     const salt = Buffer.alloc(16, 1);
     const hash = scryptSync(password, salt, 32, {
       N: 32768,
@@ -35,6 +39,7 @@ describe("Online access", () => {
       PORT: "0",
       NR_DEPLOYMENT_MODE: "online",
       FRONTEND_ORIGIN: origin,
+      FRONTEND_DIST_DIR: frontend,
       NR_AUTH_USERNAME: username,
       NR_AUTH_PASSWORD_HASH: `scrypt:${salt.toString("hex")}:${hash.toString("hex")}`,
       NR_FISCAL_ENCRYPTION_KEY: "ab".repeat(32),
@@ -52,6 +57,28 @@ describe("Online access", () => {
     request(app.getHttpServer()).get(path).set("Host", "nr.example.test");
   const post = (path: string) =>
     request(app.getHttpServer()).post(path).set("Host", "nr.example.test");
+
+  it("restricts scripts and connections on the compiled app and deep links", async () => {
+    for (const path of ["/", "/productos"]) {
+      const response = await get(path)
+        .set("Accept", "text/html")
+        .expect(200)
+        .expect("X-Content-Type-Options", "nosniff");
+
+      expect(response.text).toContain("NR de prueba");
+      expect(response.headers["content-security-policy"].split("; ")).toEqual(
+        expect.arrayContaining([
+          "default-src 'none'",
+          "script-src 'self'",
+          "connect-src 'self'",
+          "object-src 'none'",
+          "frame-ancestors 'none'",
+          "base-uri 'none'",
+          "form-action 'self'",
+        ]),
+      );
+    }
+  });
 
   it("authenticates the browser and protects business and fiscal routes", async () => {
     await get("/health").expect(200);

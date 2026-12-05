@@ -9,6 +9,20 @@ import { AppModule } from "./app.module";
 import { appConfig } from "./config/app.config";
 import { configureLocalFrontend } from "./local-frontend";
 
+const browserPolicy = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "connect-src 'self'",
+  // Dynamic layout and browser-rendered receipts use inline styles.
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 export async function bootstrap(
   { allowLocal = false }: { allowLocal?: boolean } = {},
 ): Promise<NestExpressApplication> {
@@ -27,13 +41,16 @@ export async function bootstrap(
     }),
   );
 
-  if (online) {
-    app.use((_request: IncomingMessage, response: ServerResponse, next: () => void) => {
-      response.setHeader("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
-      response.setHeader("X-Content-Type-Options", "nosniff");
-      next();
-    });
-  } else {
+  if (online || frontendDistDir) {
+    app.use(
+      (_request: IncomingMessage, response: ServerResponse, next: () => void) => {
+        response.setHeader("Content-Security-Policy", browserPolicy);
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        next();
+      },
+    );
+  }
+  if (!online) {
     app.enableCors({
       origin: frontendOrigin,
       methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],

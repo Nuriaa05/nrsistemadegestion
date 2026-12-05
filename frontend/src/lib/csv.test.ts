@@ -11,7 +11,7 @@ describe("CSV export", () => {
         ["Otro", 0, false],
       ]),
     ).toBe(
-      "\uFEFFProducto;Precio ARS;Activo\r\nArtículo;1250,5;Sí\r\nOtro;0;No\r\n",
+      '\uFEFFProducto;Precio ARS;Activo\r\nArtículo;"1250,5";Sí\r\nOtro;0;No\r\n',
     );
   });
 
@@ -31,5 +31,34 @@ describe("CSV export", () => {
     expect(serializeCSV([["=1+1", "+54362", "-nota", "@SUM(1)", -3]])).toBe(
       "\uFEFF'=1+1;'+54362;'-nota;'@SUM(1);-3\r\n",
     );
+  });
+
+  it.each([
+    "＝referencia",
+    "＋teléfono",
+    "－nota",
+    "＠referencia",
+    "﹢teléfono",
+  ])(
+    "protects spreadsheet prefixes while preserving the original text (%s)",
+    (value) => {
+      expect(serializeCSV([[value]])).toBe(`\uFEFF'${value}\r\n`);
+    },
+  );
+
+  it("protects leading controls and operators after invisible spacing", () => {
+    expect(
+      serializeCSV([
+        ["\ttexto", "\rtexto", "\ntexto", "\u200b ＝nota", "  +teléfono"],
+      ]),
+    ).toBe(
+      '\uFEFF"\'\ttexto";"\'\rtexto";"\'\ntexto";\'\u200b ＝nota;\'  +teléfono\r\n',
+    );
+  });
+
+  it("keeps comma and tab separators inside their quoted cell", () => {
+    expect(
+      serializeCSV([['Nombre, "Apellido"', "Código\tSucursal", 1.25, -2.5]]),
+    ).toBe('\uFEFF"Nombre, ""Apellido""";"Código\tSucursal";"1,25";"-2,5"\r\n');
   });
 });

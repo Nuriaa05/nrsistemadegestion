@@ -11,11 +11,15 @@ export function serializeCSV(rows: CsvCell[][]): string {
             : "No"
           : String(value ?? "");
 
-    if (typeof value === "string" && /^\s*[=+\-@]/.test(text)) {
+    // Check compatibility characters without rewriting the exported text.
+    if (
+      typeof value === "string" &&
+      /^[\s\p{Cf}]*[\p{Cc}=+\-@−]/u.test(text.normalize("NFKC"))
+    ) {
       text = `'${text}`;
     }
 
-    return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    return /[",;\t\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
 
   return (
