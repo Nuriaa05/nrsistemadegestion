@@ -66,6 +66,10 @@ export class CreateProductDto {
   requiresCutModel?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  saleEnabled?: boolean;
+
+  @IsOptional()
   @IsString()
   @MaxLength(100)
   compatiblePhoneModel?: string | null;

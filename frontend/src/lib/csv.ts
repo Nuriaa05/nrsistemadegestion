@@ -30,9 +30,15 @@ export function serializeCSV(rows: CsvCell[][]): string {
 }
 
 export function downloadCSV(filename: string, rows: CsvCell[][]): void {
-  const blob = new Blob([serializeCSV(rows)], {
-    type: "text/csv;charset=utf-8;",
-  });
+  downloadBlob(
+    filename,
+    new Blob([serializeCSV(rows)], {
+      type: "text/csv;charset=utf-8;",
+    }),
+  );
+}
+
+export function downloadBlob(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

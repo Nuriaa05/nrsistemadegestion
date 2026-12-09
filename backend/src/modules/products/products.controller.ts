@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   Patch,
@@ -10,8 +11,10 @@ import {
   Post,
   Query,
   Req,
+  StreamableFile,
 } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
+import { DataExportAuditService } from "../backups/data-export-audit.service";
 
 import {
   ArchiveProductDto,
@@ -23,6 +26,7 @@ import { ProductImportService } from "./product-import.service";
 import {
   MAX_PRODUCT_WORKBOOK_BYTES,
   PRODUCT_WORKBOOK_MIME,
+  writeProductWorkbook,
 } from "./product-workbook";
 
 const toBoolean = (value: string | undefined): boolean =>
@@ -46,7 +50,21 @@ export class ProductsController {
   constructor(
     private readonly productsService: ProductsService,
     private readonly productImport: ProductImportService,
+    private readonly exportAudit: DataExportAuditService,
   ) {}
+
+  @Get("import/template")
+  @Header("Cache-Control", "no-store")
+  async downloadImportTemplate() {
+    const products = await this.productsService.findAll();
+    const workbook = await writeProductWorkbook(products);
+    await this.exportAudit.record("products", products.length);
+    return new StreamableFile(workbook, {
+      type: PRODUCT_WORKBOOK_MIME,
+      disposition: 'attachment; filename="plantilla-productos.xlsx"',
+      length: workbook.length,
+    });
+  }
 
   @Post("import/preview")
   @HttpCode(200)

@@ -3,17 +3,19 @@ import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { CreateProductDto } from "./dto/product.dto";
+import { catalogBasePrice, filmPricingSelect } from "./film-pricing";
 import {
   catalogKey,
   MAX_PRODUCT_NUMBER,
   productHeaders,
+  productWorkbookReference,
   readProductWorkbook,
   type ProductWorkbookIssue,
   type ProductWorkbookRow,
   workbookNumber,
   workbookText,
 } from "./product-workbook";
-import { ProductsService } from "./products.service";
+import { getProductSaleEnableError, ProductsService } from "./products.service";
 
 type ProductImportRow = {
   row: number;
@@ -21,8 +23,20 @@ type ProductImportRow = {
   barcode: string;
   category: string;
   stock: number | null;
+  action: "create" | "update" | "unchanged";
   errors: ProductWorkbookIssue[];
 };
+
+type ProductImportDraft =
+  | { action: "create"; data: CreateProductDto }
+  | {
+      action: "update";
+      id: string;
+      version: Date;
+      data: Prisma.ProductUncheckedUpdateInput;
+    };
+
+const hasCell = (value: unknown) => value != null && value !== "";
 
 function indexNames<T extends { name: string }>(values: T[]) {
   const byName = new Map<string, T[]>();
@@ -76,11 +90,19 @@ export class ProductImportService {
             throw new ConflictException(
               "La planilla o el catálogo cambiaron. Volvé a revisar la vista previa.",
             );
-          for (const draft of drafts)
-            await this.products.insertProduct(tx, draft);
+          for (const draft of drafts) {
+            if (draft.action === "create")
+              await this.products.insertProduct(tx, draft.data);
+            else
+              await tx.product.update({
+                where: { id: draft.id },
+                data: draft.data,
+                select: { id: true },
+              });
+          }
           return { imported: drafts.length };
         },
-        { timeout: 30_000 },
+        { timeout: 120_000 },
       );
     } catch (error) {
       if (
@@ -95,7 +117,7 @@ export class ProductImportService {
     }
   }
 
-  private fingerprint(bytes: Buffer, drafts: CreateProductDto[]) {
+  private fingerprint(bytes: Buffer, drafts: ProductImportDraft[]) {
     return createHash("sha256")
       .update(bytes)
       .update(JSON.stringify(drafts))
@@ -106,56 +128,72 @@ export class ProductImportService {
     client: Prisma.TransactionClient,
     input: ProductWorkbookRow[],
   ) {
-    const barcodes = [
-      ...new Set(
-        input.map(({ cells }) => workbookText(cells[1])).filter(Boolean),
-      ),
-    ];
     const [categories, suppliers, products, combos] = await Promise.all([
       client.category.findMany({
-        where: { active: true },
         select: {
           id: true,
           name: true,
+          active: true,
           subcategories: { select: { id: true, name: true } },
         },
       }),
       client.supplier.findMany({
-        where: { active: true },
-        select: { id: true, name: true },
+        select: { id: true, name: true, active: true },
       }),
       client.product.findMany({
         select: {
+          ...filmPricingSelect,
+          id: true,
           barcode: true,
           name: true,
+          description: true,
           categoryId: true,
           subcategoryId: true,
+          supplierId: true,
+          costAmountCents: true,
+          priceAmountCents: true,
+          minStock: true,
+          idealStock: true,
+          saleEnabled: true,
+          requiresCutModel: true,
+          duxProductType: true,
+          archived: true,
+          updatedAt: true,
         },
       }),
       client.combo.findMany({
-        where: { barcode: { in: barcodes } },
         select: { barcode: true },
       }),
     ]);
-    const categoryNames = indexNames(categories);
-    const supplierNames = indexNames(suppliers);
-    const existingBarcodes = new Set(
-      [...products, ...combos].map(({ barcode }) => barcode),
+    const categoryNames = indexNames(categories.filter(({ active }) => active));
+    const supplierNames = indexNames(suppliers.filter(({ active }) => active));
+    const categoriesById = new Map(categories.map((item) => [item.id, item]));
+    const suppliersById = new Map(suppliers.map((item) => [item.id, item]));
+    const productsByReference = new Map(
+      products.map((product) => [
+        productWorkbookReference(product.id),
+        product,
+      ]),
     );
-    const existingNames = new Set(
-      products.map(({ name, categoryId, subcategoryId }) =>
-        nameKey(name, categoryId, subcategoryId),
-      ),
+    const productsByBarcode = new Map(
+      products.map(({ barcode, id }) => [barcode, id]),
     );
+    const comboBarcodes = new Set(combos.map(({ barcode }) => barcode));
+    const existingNames = new Map<string, number>();
+    for (const { name, categoryId, subcategoryId } of products) {
+      const key = nameKey(name, categoryId, subcategoryId);
+      existingNames.set(key, (existingNames.get(key) ?? 0) + 1);
+    }
     const barcodeRows = new Map<string, number>();
     const nameRows = new Map<string, number>();
+    const referenceRows = new Map<string, number>();
     for (const { row, cells } of input) {
       const barcode = workbookText(cells[1]);
       if (barcode && !barcodeRows.has(barcode)) barcodeRows.set(barcode, row);
     }
 
     const rows: ProductImportRow[] = [];
-    const drafts: CreateProductDto[] = [];
+    const drafts: ProductImportDraft[] = [];
     for (const { row, cells } of input) {
       const errors: ProductWorkbookIssue[] = [];
       const issue = (column: number, message: string) =>
@@ -163,13 +201,11 @@ export class ProductImportService {
           field: productHeaders[column],
           message,
         });
-      const text = (column: number, required: boolean) => {
+      const text = (column: number, required: boolean, maxLength = 200) => {
         const value = workbookText(cells[column]);
-        if (value.length > 200) issue(column, "Ingresá hasta 200 caracteres.");
-        else if (
-          !value &&
-          (required || (cells[column] != null && cells[column] !== ""))
-        )
+        if (value.length > maxLength)
+          issue(column, `Ingresá hasta ${maxLength} caracteres.`);
+        else if (!value && (required || hasCell(cells[column])))
           issue(
             column,
             column === 1
@@ -192,18 +228,20 @@ export class ProductImportService {
           );
         return matches?.length === 1 ? matches[0] : undefined;
       };
-      const money = (column: number) => {
+      const money = (column: number, minimum: number) => {
         const raw = workbookNumber(cells[column]) * 100;
         const cents = Math.round(raw);
         if (
           !Number.isFinite(raw) ||
-          cents < 1 ||
+          cents < minimum ||
           cents > MAX_PRODUCT_NUMBER ||
           Math.abs(raw - cents) > 0.000001
         )
           issue(
             column,
-            "Ingresá un precio en pesos mayor a 0, con hasta dos decimales.",
+            minimum
+              ? "Ingresá un precio en pesos mayor a 0, con hasta dos decimales."
+              : "Ingresá un importe en pesos mayor o igual a 0, con hasta dos decimales.",
           );
         return cents;
       };
@@ -218,35 +256,81 @@ export class ProductImportService {
           );
         return qty;
       };
+      const flag = (column: number, fallback: boolean) => {
+        const value = cells[column];
+        if (value == null || (typeof value === "string" && !value.trim()))
+          return fallback;
+        if (typeof value === "boolean") return value;
+        const normalized = catalogKey(workbookText(value));
+        if (normalized === "sí" || normalized === "si") return true;
+        if (normalized === "no") return false;
+        issue(column, "Escribí Sí o No.");
+        return fallback;
+      };
 
+      const reference = text(13, false);
+      const current = reference
+        ? productsByReference.get(reference)
+        : undefined;
+      if (reference) {
+        const firstRow = referenceRows.get(reference);
+        if (firstRow !== undefined)
+          issue(13, `La ficha ya aparece en la fila ${firstRow}.`);
+        referenceRows.set(reference, firstRow ?? row);
+        if (!current || current.archived)
+          issue(
+            13,
+            "La ficha original no está disponible. Descargá una planilla nueva.",
+          );
+      }
       const name = text(0, true);
       const barcode = text(1, false);
       const category = text(2, true);
       const subcategory = text(3, false);
       const supplier = text(4, false);
-      const description = text(10, false);
-      if (description.length > 500) issue(10, "Usá hasta 500 caracteres.");
-      const categoryEntry = find(
-        2,
-        category,
-        categoryNames.get(catalogKey(category)),
-      );
+      const description = text(10, false, 500) || null;
+      const originalCategory =
+        current && categoriesById.get(current.categoryId);
+      const originalSupplier =
+        current?.supplierId && suppliersById.get(current.supplierId);
+      const categoryEntry =
+        originalCategory &&
+        catalogKey(originalCategory.name) === catalogKey(category)
+          ? originalCategory
+          : find(2, category, categoryNames.get(catalogKey(category)));
       const subcategoryEntry =
         categoryEntry && subcategory
-          ? find(
-              3,
-              subcategory,
-              categoryEntry.subcategories.filter(
-                ({ name }) => catalogKey(name) === catalogKey(subcategory),
-              ),
-            )
+          ? categoryEntry.id === current?.categoryId &&
+            current.subcategory &&
+            catalogKey(current.subcategory.name) === catalogKey(subcategory)
+            ? current.subcategory
+            : find(
+                3,
+                subcategory,
+                categoryEntry.subcategories.filter(
+                  ({ name }) => catalogKey(name) === catalogKey(subcategory),
+                ),
+              )
           : undefined;
-      const supplierEntry = supplier
-        ? find(4, supplier, supplierNames.get(catalogKey(supplier)))
-        : undefined;
-      const costAmountCents = money(5);
-      const priceAmountCents = money(6);
-      const physicalStock = stock(7, -MAX_PRODUCT_NUMBER - 1);
+      const supplierEntry =
+        originalSupplier &&
+        catalogKey(originalSupplier.name) === catalogKey(supplier)
+          ? originalSupplier
+          : find(4, supplier, supplierNames.get(catalogKey(supplier)));
+      const saleEnabled = flag(12, current?.saleEnabled ?? true);
+      const costAmountCents = money(5, current ? 0 : 1);
+      const inheritFilmPrice = Boolean(
+        current?.filmPackId && !hasCell(cells[6]),
+      );
+      const priceAmountCents = inheritFilmPrice
+        ? (current?.subcategory?.filmBasePriceAmountCents ?? 0)
+        : money(6, current || !saleEnabled ? 0 : 1);
+      const physicalStock = current ? null : stock(7, -MAX_PRODUCT_NUMBER - 1);
+      if (current && hasCell(cells[7]))
+        issue(
+          7,
+          "Dejá el stock inicial vacío para los productos existentes. Ajustá su cantidad desde Stock.",
+        );
       const minStock = stock(8, 0);
       const idealStockCell = cells[11];
       const idealStock =
@@ -254,24 +338,22 @@ export class ProductImportService {
         (typeof idealStockCell === "string" && !idealStockCell.trim())
           ? null
           : stock(11, 0);
-      const cutValue = cells[9];
-      const cutFlag = catalogKey(workbookText(cutValue));
-      const requiresCutModel =
-        cutValue === true || cutFlag === "sí" || cutFlag === "si";
-      if (
-        cutValue != null &&
-        cutValue !== "" &&
-        typeof cutValue !== "boolean" &&
-        !requiresCutModel &&
-        cutFlag !== "no"
-      )
-        issue(9, "Escribí Sí o No.");
-      const marginPct = Math.round(
-        ((priceAmountCents - costAmountCents) * 100) / costAmountCents,
-      );
+      const requiresCutModel = flag(9, current?.requiresCutModel ?? false);
+      const originalPrice = current && catalogBasePrice(current);
+      const priceChanged = current && priceAmountCents !== originalPrice;
+      const marginPct =
+        costAmountCents > 0
+          ? Math.round(
+              ((priceAmountCents - costAmountCents) * 100) / costAmountCents,
+            )
+          : 0;
       if (
         Number.isFinite(marginPct) &&
-        (marginPct < 0 || marginPct > MAX_PRODUCT_NUMBER)
+        (!current ||
+          priceChanged ||
+          costAmountCents !== current.costAmountCents) &&
+        ((!current && saleEnabled && marginPct < 0) ||
+          marginPct > MAX_PRODUCT_NUMBER)
       )
         issue(
           6,
@@ -281,56 +363,143 @@ export class ProductImportService {
         const firstRow = barcodeRows.get(barcode);
         if (firstRow !== row)
           issue(1, `El código se repite en la fila ${firstRow}.`);
-        if (existingBarcodes.has(barcode))
+        const owner = productsByBarcode.get(barcode);
+        if ((owner && owner !== current?.id) || comboBarcodes.has(barcode))
           issue(1, "El código ya está usado por un producto o combo.");
       } else if (name && categoryEntry && (!subcategory || subcategoryEntry)) {
         const key = nameKey(name, categoryEntry.id, subcategoryEntry?.id);
         const firstRow = nameRows.get(key);
         if (firstRow !== undefined)
-          issue(
-            0,
-            `El producto sin código se repite en la fila ${firstRow}.`,
-          );
-        if (existingNames.has(key))
+          issue(0, `El producto sin código se repite en la fila ${firstRow}.`);
+        const originalKey =
+          current &&
+          nameKey(current.name, current.categoryId, current.subcategoryId);
+        const otherProducts =
+          (existingNames.get(key) ?? 0) - Number(originalKey === key);
+        if (otherProducts > 0 && (originalKey !== key || current?.barcode))
           issue(
             0,
             "Ya existe un producto con ese nombre en este rubro y subrubro. Usá un código distinto para una variante nueva.",
           );
         nameRows.set(key, firstRow ?? row);
       }
-      if (
-        cells
-          .slice(productHeaders.length)
-          .some((value) => value != null && value !== "")
-      )
+      if (cells.slice(productHeaders.length).some(hasCell))
         errors.push({
           field: "Columnas extra",
           message: "Usá las columnas de la plantilla.",
         });
+      let action: ProductImportRow["action"] = "create";
+      if (current) {
+        if (saleEnabled && !current.saleEnabled) {
+          const error = getProductSaleEnableError(current, priceAmountCents);
+          if (error) issue(12, error);
+        }
+        if (
+          priceChanged &&
+          priceAmountCents === 0 &&
+          !inheritFilmPrice &&
+          (current.filmPackId || (saleEnabled && !current.isFilmPack))
+        )
+          issue(6, "Ingresá un precio de venta mayor a 0.");
+        if (current.filmPackId && !requiresCutModel && current.requiresCutModel)
+          issue(
+            9,
+            "Las láminas vinculadas a un pack requieren modelo de celular.",
+          );
+
+        const update: Prisma.ProductUncheckedUpdateInput = {
+          name: name !== current.name.trim() ? name : undefined,
+          description:
+            description !== (current.description?.trim() || null)
+              ? description
+              : undefined,
+          barcode:
+            (barcode || null) !== current.barcode ? barcode || null : undefined,
+          categoryId:
+            categoryEntry?.id !== current.categoryId
+              ? categoryEntry?.id
+              : undefined,
+          subcategoryId:
+            (subcategoryEntry?.id ?? null) !== current.subcategoryId
+              ? (subcategoryEntry?.id ?? null)
+              : undefined,
+          supplierId:
+            (supplierEntry?.id ?? null) !== current.supplierId
+              ? (supplierEntry?.id ?? null)
+              : undefined,
+          costAmountCents:
+            costAmountCents !== current.costAmountCents
+              ? costAmountCents
+              : undefined,
+          priceAmountCents:
+            !current.filmPackId && priceChanged ? priceAmountCents : undefined,
+          filmPriceOverrideAmountCents: current.filmPackId
+            ? inheritFilmPrice
+              ? current.filmPriceOverrideAmountCents === null
+                ? undefined
+                : null
+              : priceChanged
+                ? priceAmountCents
+                : undefined
+            : undefined,
+          marginPct:
+            !current.filmPackId &&
+            (priceChanged || costAmountCents !== current.costAmountCents)
+              ? Math.max(0, marginPct)
+              : undefined,
+          minStock: minStock !== current.minStock ? minStock : undefined,
+          idealStock:
+            idealStock !== current.idealStock ? idealStock : undefined,
+          requiresCutModel:
+            !current.filmPackId && requiresCutModel !== current.requiresCutModel
+              ? requiresCutModel
+              : undefined,
+          saleEnabled:
+            saleEnabled !== current.saleEnabled ? saleEnabled : undefined,
+        };
+        action = Object.values(update).some((value) => value !== undefined)
+          ? "update"
+          : "unchanged";
+        if (action === "update" && !errors.length)
+          drafts.push({
+            action,
+            id: current.id,
+            version: current.updatedAt,
+            data: update,
+          });
+      } else if (!errors.length && categoryEntry && physicalStock !== null) {
+        drafts.push({
+          action: "create",
+          data: {
+            name,
+            description,
+            barcode: barcode || null,
+            categoryId: categoryEntry.id,
+            subcategoryId: subcategoryEntry?.id,
+            supplierId: supplierEntry?.id,
+            costAmountCents,
+            priceAmountCents,
+            marginPct: Math.max(0, marginPct),
+            physicalStock,
+            minStock,
+            idealStock,
+            requiresCutModel,
+            saleEnabled,
+          },
+        });
+      }
       rows.push({
         row,
         name,
         barcode,
         category,
-        stock: Number.isFinite(physicalStock) ? physicalStock : null,
+        stock:
+          physicalStock !== null && Number.isFinite(physicalStock)
+            ? physicalStock
+            : null,
+        action,
         errors,
       });
-      if (!errors.length && categoryEntry)
-        drafts.push({
-          name,
-          description: description || null,
-          barcode: barcode || null,
-          categoryId: categoryEntry.id,
-          subcategoryId: subcategoryEntry?.id,
-          supplierId: supplierEntry?.id,
-          costAmountCents,
-          priceAmountCents,
-          marginPct,
-          physicalStock,
-          minStock,
-          idealStock,
-          requiresCutModel,
-        });
     }
     return { rows, drafts };
   }

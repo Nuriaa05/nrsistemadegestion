@@ -57,6 +57,25 @@ export type FindProductsOptions = {
   query?: string;
 };
 
+export function getProductSaleEnableError(
+  product: Pick<
+    ProductRecord,
+    "filmPackId" | "isFilmPack" | "duxProductType" | "saleEnabled"
+  >,
+  priceAmountCents: number,
+): string | undefined {
+  if (!product.filmPackId && !product.saleEnabled && priceAmountCents <= 0)
+    return "Ingresá un precio para habilitar la venta.";
+  if (
+    !product.filmPackId &&
+    product.duxProductType &&
+    product.duxProductType !== "SIMPLE"
+  )
+    return "La ficha importada requiere definir sus componentes.";
+  if (product.isFilmPack)
+    return "Los packs de láminas se usan como insumos de stock.";
+}
+
 @Injectable()
 export class ProductsService {
   constructor(
@@ -174,6 +193,7 @@ export class ProductsService {
         physicalStock: dto.physicalStock,
         minStock: dto.minStock,
         idealStock: dto.idealStock,
+        saleEnabled: dto.saleEnabled ?? true,
         requiresCutModel: dto.requiresCutModel ?? false,
         compatiblePhoneModel:
           dto.compatiblePhoneModel?.trim().replace(/\s+/g, " ") || null,
@@ -232,24 +252,13 @@ export class ProductsService {
         if (!current) {
           throw new NotFoundException("Producto no encontrado.");
         }
-        if (
-          !current.filmPackId &&
-          !current.saleEnabled &&
-          dto.saleEnabled === true &&
-          (dto.priceAmountCents ?? current.priceAmountCents) <= 0
-        ) {
-          throw new BadRequestException("Ingresá un precio para habilitar la venta.");
+        if (dto.saleEnabled === true) {
+          const issue = getProductSaleEnableError(
+            current,
+            dto.priceAmountCents ?? current.priceAmountCents,
+          );
+          if (issue) throw new BadRequestException(issue);
         }
-        if (
-          !current.filmPackId &&
-          dto.saleEnabled === true &&
-          current.duxProductType &&
-          current.duxProductType !== "SIMPLE"
-        ) {
-          throw new BadRequestException("La ficha importada requiere definir sus componentes.");
-        }
-        if (current.isFilmPack && dto.saleEnabled === true)
-          throw new BadRequestException("Los packs de láminas se usan como insumos de stock.");
         if (!current.filmPackId && dto.filmPriceOverrideAmountCents != null)
           throw new BadRequestException("El precio por modelo se aplica a láminas con pack.");
 

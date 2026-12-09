@@ -50,9 +50,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { type CategorySetting, type Product } from "@/lib/contracts";
-import { formatARS, formatDateInputAR } from "@/lib/formatters";
-import { buildProductExportRows } from "@/lib/data-export";
-import { downloadAuditedCSV } from "@/lib/export-audit";
+import { formatARS } from "@/lib/formatters";
 import { invalidateInventoryQueries } from "@/lib/inventory-cache";
 import {
   canShowLess,
@@ -72,7 +70,6 @@ import {
   ArchiveRestore,
   Check,
   ChevronsUpDown,
-  Download,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -262,32 +259,33 @@ export function ProductosPage() {
     );
   }
 
-  const exportCSV = () => {
-    void downloadAuditedCSV(
-      "products",
-      `productos-${formatDateInputAR()}.csv`,
-      buildProductExportRows(filtered, suppliersQuery.data ?? []),
-    );
-  };
-
   return (
     <AppShell
       title="Productos"
       subtitle="Catálogo, precios y márgenes"
       actions={
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={exportCSV}>
-            <Download /> Exportar
-          </Button>
           {import.meta.env.MODE !== "demo" && (
             <ProductImportDialog
               onImported={(count) => {
                 invalidateInventoryQueries(queryClient);
                 void queryClient.invalidateQueries({ queryKey: ["history"] });
+                void queryClient.invalidateQueries({
+                  queryKey: ["price-preview"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["sale-price"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["sale-quote"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["sale-catalog-prices"],
+                });
                 toast.success(
                   count === 1
-                    ? "Se importó 1 producto."
-                    : `Se importaron ${count} productos.`,
+                    ? "Se aplicaron los cambios a 1 producto."
+                    : `Se aplicaron los cambios a ${count} productos.`,
                 );
               }}
             />

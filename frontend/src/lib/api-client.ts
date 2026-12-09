@@ -130,6 +130,8 @@ function buildUrl(path: string, query?: QueryParams): string {
 async function request<T>(
   path: string,
   options: RequestInit & { query?: QueryParams } = {},
+  readResponse: (response: Response) => Promise<T> = (response) =>
+    response.json() as Promise<T>,
 ): Promise<T> {
   const { query, headers, body, ...init } = options;
   const url = buildUrl(path, query);
@@ -190,12 +192,16 @@ async function request<T>(
     return undefined as T;
   }
 
-  return response.json() as Promise<T>;
+  return readResponse(response);
 }
 
 export const apiClient = {
   get<T>(path: string, query?: QueryParams): Promise<T> {
     return request<T>(path, { method: "GET", query });
+  },
+
+  getBlob(path: string): Promise<Blob> {
+    return request(path, { method: "GET" }, (response) => response.blob());
   },
 
   post<T>(path: string, payload?: unknown): Promise<T> {

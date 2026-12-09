@@ -2,6 +2,9 @@ import { INestApplication, ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { strToU8, zipSync } from "fflate";
+import { createHash } from "node:crypto";
+import { readSheet } from "read-excel-file/universal";
+import writeExcelFile from "write-excel-file/node";
 
 import { AppModule } from "../src/app.module";
 import {
@@ -44,6 +47,10 @@ describe("Phase 3 endpoints", () => {
     });
     await request(app.getHttpServer())
       .get("/api/products")
+      .set("Host", "nr.example.test")
+      .expect(403);
+    await request(app.getHttpServer())
+      .get("/api/products/import/template")
       .set("Host", "nr.example.test")
       .expect(403);
   });
@@ -121,7 +128,9 @@ describe("Phase 3 endpoints", () => {
       .query({ categoryId: "c0", subcategoryId: subcategory.id, take: 1 })
       .expect(200)
       .expect(({ body }) => {
-        expect(body).toMatchObject([{ id: matching.id, totalAmountCents: 2000 }]);
+        expect(body).toMatchObject([
+          { id: matching.id, totalAmountCents: 2000 },
+        ]);
         expect(body[0].items).toHaveLength(2);
       });
     await http
@@ -159,9 +168,14 @@ describe("Phase 3 endpoints", () => {
       "Sí",
       "",
       12,
+      "No",
     ];
     const withIdealStock = (rows: Array<Array<string | number>>) =>
-      makeProductWorkbook(rows, undefined, ["Descripción", "Stock ideal"]);
+      makeProductWorkbook(rows, undefined, [
+        "Descripción",
+        "Stock ideal",
+        "Habilitado para vender",
+      ]);
     const badFile = withIdealStock([
       valid,
       [],
@@ -178,6 +192,7 @@ describe("Phase 3 endpoints", () => {
         "",
         "",
         -2,
+        "Tal vez",
       ],
     ]);
     const before = await db.prisma.product.count();
@@ -195,6 +210,7 @@ describe("Phase 3 endpoints", () => {
         "Rubro",
         "Stock inicial",
         "Stock ideal",
+        "Habilitado para vender",
       ]),
     );
     expect(await db.prisma.product.count()).toBe(before);
@@ -227,6 +243,7 @@ describe("Phase 3 endpoints", () => {
       idealStock: 12,
       costAmountCents: 120050,
       requiresCutModel: true,
+      saleEnabled: false,
     });
     expect(
       await db.prisma.inventoryLot.findFirst({
@@ -240,6 +257,99 @@ describe("Phase 3 endpoints", () => {
       .send(file)
       .expect(409);
     expect(await db.prisma.product.count()).toBe(before + 1);
+  });
+
+  it("updates a product from the current workbook and preserves its stock and manual cut setting", async () => {
+    const http = request(app.getHttpServer());
+    const existing = await db.prisma.product.create({
+      data: {
+        id: "xlsx-existing",
+        name: "Ficha sin código",
+        categoryId: "c0",
+        costAmountCents: 8000,
+        priceAmountCents: 10000,
+        marginPct: 25,
+        physicalStock: 7,
+        minStock: 1,
+        requiresCutModel: true,
+      },
+      include: { category: true },
+    });
+    const reference = createHash("sha256").update(existing.id).digest("hex");
+    const { body: workbook } = await http
+      .get("/api/products/import/template")
+      .responseType("blob")
+      .expect("Content-Type", excelMime)
+      .expect("Cache-Control", "no-store")
+      .expect(200);
+    const [headers, ...downloadedRows] = await readSheet(workbook, "Productos");
+    expect(headers).not.toContain("Requiere modelo de celular");
+    expect(headers.slice(11)).toEqual([
+      "Habilitado para vender",
+      "Referencia de edición",
+    ]);
+    expect(downloadedRows.find((row) => row[12] === reference)).toEqual(
+      expect.arrayContaining([existing.name, "Sí", reference]),
+    );
+    expect(downloadedRows.length).toBe(
+      await db.prisma.product.count({ where: { archived: false } }),
+    );
+    expect(
+      await db.prisma.dataExportAudit.findFirst({
+        where: { section: "products" },
+        orderBy: { id: "desc" },
+      }),
+    ).toMatchObject({ rowCount: downloadedRows.length });
+    const row = [
+      "Ficha actualizada",
+      "00000042",
+      existing.category.name,
+      "",
+      "",
+      80,
+      140,
+      "",
+      2,
+      "",
+      10,
+      "No",
+      reference,
+    ];
+    const file = await writeExcelFile([headers, row], {
+      sheet: "Productos",
+    }).toBuffer();
+    const before = await db.prisma.product.count();
+    const { body: preview } = await http
+      .post("/api/products/import/preview")
+      .type(excelMime)
+      .send(file)
+      .expect(200);
+    expect(preview.rows[0]).toMatchObject({ action: "update", errors: [] });
+    await http
+      .post("/api/products/import/confirm")
+      .query({ fingerprint: preview.fingerprint })
+      .type(excelMime)
+      .send(file)
+      .expect(201, { imported: 1 });
+    expect(await db.prisma.product.count()).toBe(before);
+    expect(
+      await db.prisma.product.findUnique({ where: { id: existing.id } }),
+    ).toMatchObject({
+      name: "Ficha actualizada",
+      barcode: "00000042",
+      priceAmountCents: 14000,
+      physicalStock: 7,
+      minStock: 2,
+      idealStock: 10,
+      saleEnabled: false,
+      requiresCutModel: true,
+    });
+    const { body: repeated } = await http
+      .post("/api/products/import/preview")
+      .type(excelMime)
+      .send(file)
+      .expect(200);
+    expect(repeated.rows[0]).toMatchObject({ action: "unchanged", errors: [] });
   });
 
   it("accepts product workbooks with legacy column names", async () => {

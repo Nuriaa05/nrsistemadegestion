@@ -44,6 +44,7 @@ export type ProductImportRow = {
   barcode: string;
   category: string;
   stock: number | null;
+  action: "create" | "update" | "unchanged";
   errors: { field: string; message: string }[];
 };
 
@@ -120,6 +121,10 @@ function toProductUpdatePayload(product: ProductSaveInput) {
 }
 
 export const productsRepository = {
+  downloadWorkbook(): Promise<Blob> {
+    return apiClient.getBlob("/products/import/template");
+  },
+
   previewWorkbook(file: File): Promise<ProductImportPreview> {
     return apiClient.upload(
       "/products/import/preview",
