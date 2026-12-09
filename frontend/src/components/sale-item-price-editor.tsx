@@ -83,7 +83,7 @@ export function SaleItemPriceEditor({
       </PopoverTrigger>
       <PopoverContent align="end" aria-label={`Precio base de ${name}`}>
         <form className="space-y-2" onSubmit={submit}>
-          <Label htmlFor={id}>Precio base unitario</Label>
+          <Label htmlFor={id}>Precio base unitario (sin IVA)</Label>
           <Input
             id={id}
             inputMode="decimal"

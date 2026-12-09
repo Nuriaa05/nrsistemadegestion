@@ -565,21 +565,25 @@ export function NuevaVenta() {
           line.product.itemType,
           line.product.id,
         );
-    const cartPrice =
+    const baseUnitPrice =
       (manualBasePrice === undefined ? undefined : manualBasePrice / 100) ??
       resolved?.retailBasePrice ??
       catalogPrice?.price ??
       (confirmedSale ? product.price : line.product.price);
+    const habitualBasePrice =
+      manualBasePrice === undefined
+        ? catalogPrice?.habitualPrice
+        : (catalogPrice?.price ?? line.product.price);
     return {
       ...line,
       qty: confirmedItem?.qty ?? line.qty,
       cutModels: confirmedItem?.cutModels ?? getLineCutModels(line),
       product,
-      cartPrice,
+      baseUnitPrice,
       habitualPrice:
-        manualBasePrice === undefined
-          ? (catalogPrice?.habitualPrice ?? cartPrice)
-          : (catalogPrice?.price ?? line.product.price),
+        habitualBasePrice === undefined
+          ? product.price
+          : retailPriceAmountCents(pesosToAmountCents(habitualBasePrice)) / 100,
     };
   });
   const subtotal =
@@ -621,7 +625,7 @@ export function NuevaVenta() {
       : pricing;
   const finalSubtotal = pricing?.subtotal ?? subtotal;
   const baseSubtotal = displayLines.reduce(
-    (total, line) => total + line.qty * pesosToAmountCents(line.cartPrice),
+    (total, line) => total + line.qty * pesosToAmountCents(line.baseUnitPrice),
     0,
   );
   const priceAdjustment = pesosToAmountCents(finalSubtotal) - baseSubtotal;
@@ -1300,9 +1304,7 @@ export function NuevaVenta() {
                       Cantidad
                     </th>
                     <th className="app-table-heading font-medium text-right w-32">
-                      {locked && priceAdjustment === 0
-                        ? "Precio"
-                        : "Precio base"}
+                      {locked ? "Precio" : "Precio c/IVA"}
                     </th>
                     <th className="app-table-heading font-medium text-right w-32">
                       Subtotal
@@ -1449,12 +1451,12 @@ export function NuevaVenta() {
                         </td>
                         <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">
                           <span className="inline-flex items-center gap-1">
-                            <span>{formatARS(l.cartPrice)}</span>
+                            <span>{formatARS(l.product.price)}</span>
                             {!locked && (
                               <SaleItemPriceEditor
                                 name={l.product.name}
                                 priceAmountCents={pesosToAmountCents(
-                                  l.cartPrice,
+                                  l.baseUnitPrice,
                                 )}
                                 hasManualPrice={
                                   l.manualBasePriceAmountCents !== undefined
@@ -1476,14 +1478,16 @@ export function NuevaVenta() {
                               />
                             )}
                           </span>
-                          {l.habitualPrice !== l.cartPrice ? (
+                          {l.habitualPrice !== l.product.price ? (
                             <span className="block text-xs text-muted-foreground">
                               Habitual {formatARS(l.habitualPrice)}
                             </span>
                           ) : null}
                         </td>
                         <td className="px-5 py-3 text-right tabular-nums font-medium">
-                          {formatARS(l.cartPrice * l.qty)}
+                          {formatAmountCentsAsARS(
+                            pesosToAmountCents(l.product.price) * l.qty,
+                          )}
                         </td>
                         <td className="px-2 py-3">
                           {!locked && (
@@ -1548,7 +1552,7 @@ export function NuevaVenta() {
                 </p>
               ) : null}
               <Row
-                label="Subtotal"
+                label={priceAdjustment !== 0 ? "Subtotal sin IVA" : "Subtotal"}
                 value={formatAmountCentsAsARS(baseSubtotal)}
               />
               {priceAdjustment !== 0 && (
