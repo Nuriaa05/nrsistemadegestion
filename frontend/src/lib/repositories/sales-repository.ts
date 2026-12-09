@@ -4,6 +4,8 @@ import type {
   SaleFinance,
   DirectPlanInput,
   CardPlanInput,
+  CardPayment,
+  CombinedPaymentInput,
 } from "@/lib/collections";
 import { apiClient, ApiError } from "@/lib/api-client";
 import type {
@@ -42,6 +44,8 @@ type ApiSalePricing = {
   netAmountCents: number;
   surchargeBasisPoints: number;
   surchargeAmountCents: number;
+  paymentCommissionBasisPoints?: number;
+  paymentCommissionAmountCents?: number;
   totalAmountCents: number;
   cashReceivedAmountCents: number | null;
   changeAmountCents: number | null;
@@ -99,6 +103,9 @@ export type CreateSaleInput = {
   operationId?: string;
   directPlan?: DirectPlanInput;
   cardPlan?: CardPlanInput;
+  cardPayment?: Omit<CardPayment, "planId">;
+  cardPaymentPlanId?: string;
+  combinedPayment?: CombinedPaymentInput;
   customerName?: string;
   customerPhone?: string;
   items: Array<{
@@ -174,6 +181,8 @@ export function toSale(sale: ApiSale): Sale {
     net: amountCentsToPesos(netAmountCents),
     surchargeBasisPoints: sale.surchargeBasisPoints ?? 0,
     surcharge: amountCentsToPesos(sale.surchargeAmountCents ?? 0),
+    paymentCommissionBasisPoints: sale.paymentCommissionBasisPoints ?? 0,
+    paymentCommissionAmountCents: sale.paymentCommissionAmountCents ?? 0,
     total: amountCentsToPesos(sale.totalAmountCents),
     cashReceived:
       sale.cashReceivedAmountCents == null
@@ -202,6 +211,8 @@ function toSaleQuote(quote: ApiSalePricing): SaleQuote {
     net: amountCentsToPesos(quote.netAmountCents),
     surchargeBasisPoints: quote.surchargeBasisPoints,
     surcharge: amountCentsToPesos(quote.surchargeAmountCents),
+    paymentCommissionBasisPoints: quote.paymentCommissionBasisPoints ?? 0,
+    paymentCommissionAmountCents: quote.paymentCommissionAmountCents ?? 0,
     total: amountCentsToPesos(quote.totalAmountCents),
     couponId: quote.couponId ?? undefined,
     couponCode: quote.couponCode ?? undefined,
@@ -350,7 +361,14 @@ export const salesRepository = {
       ) {
         return false;
       }
-      if (payment !== "all" && sale.payment !== payment) return false;
+      if (
+        payment !== "all" &&
+        sale.payment !== payment &&
+        !sale.finance?.payments?.some(
+          (part) => part.paymentMethodName === payment,
+        )
+      )
+        return false;
       if (date && formatDateInputAR(sale.date) !== date) return false;
       if (!query) return true;
 

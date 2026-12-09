@@ -2,6 +2,8 @@ import { apiClient } from "@/lib/api-client";
 import type {
   CategorySetting,
   LocalSettings,
+  PaymentCardPlanSetting,
+  PaymentCardSetting,
   PaymentMethodSetting,
   SubcategorySetting,
 } from "@/lib/contracts";
@@ -15,6 +17,7 @@ type ApiSettings = {
   comboTicketMode?: LocalSettings["comboTicketMode"];
   categories: Array<CategorySetting & { active?: boolean }>;
   paymentMethods: ApiPaymentMethod[];
+  paymentCards?: PaymentCardSetting[];
 };
 
 type ApiPaymentMethod = Omit<
@@ -35,6 +38,7 @@ export type PaymentMethodUpdateInput = Partial<
     | "name"
     | "enabled"
     | "surchargeBasisPoints"
+    | "commissionBasisPoints"
     | "cashHandling"
     | "supportsInstallments"
     | "collectionEligible"
@@ -47,6 +51,7 @@ function toPaymentMethod(method: ApiPaymentMethod): PaymentMethodSetting {
     name: method.name,
     enabled: method.enabled,
     surchargeBasisPoints: method.surchargeBasisPoints ?? 0,
+    commissionBasisPoints: method.commissionBasisPoints ?? 0,
     cashHandling: method.cashHandling ?? false,
     supportsInstallments: method.supportsInstallments ?? false,
     collectionEligible: method.collectionEligible ?? false,
@@ -66,12 +71,36 @@ function toSettings(settings: ApiSettings): LocalSettings {
       subcategories: category.subcategories,
     })),
     paymentMethods: settings.paymentMethods.map(toPaymentMethod),
+    ...(settings.paymentCards ? { paymentCards: settings.paymentCards } : {}),
   };
 }
 
 export const settingsRepository = {
   async getSettings(): Promise<LocalSettings> {
     return toSettings(await apiClient.get<ApiSettings>("/settings"));
+  },
+
+  savePaymentCard(
+    input: Pick<PaymentCardSetting, "name" | "enabled">,
+    id?: string,
+  ) {
+    return id
+      ? apiClient.patch<PaymentCardSetting>(
+          `/settings/payment-cards/${id}`,
+          input,
+        )
+      : apiClient.post<PaymentCardSetting>("/settings/payment-cards", input);
+  },
+
+  savePaymentCardPlan(
+    cardId: string,
+    input: Omit<PaymentCardPlanSetting, "id">,
+    id?: string,
+  ) {
+    const path = `/settings/payment-cards/${cardId}/plans`;
+    return id
+      ? apiClient.patch<PaymentCardPlanSetting>(`${path}/${id}`, input)
+      : apiClient.post<PaymentCardPlanSetting>(path, input);
   },
 
   async findCategories(): Promise<CategorySetting[]> {

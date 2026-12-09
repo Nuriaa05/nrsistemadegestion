@@ -1,0 +1,3 @@
+ALTER TABLE "PaymentMethod" ADD COLUMN "commissionBasisPoints" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "Sale" ADD COLUMN "paymentCommissionBasisPoints" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "Sale" ADD COLUMN "paymentCommissionAmountCents" INTEGER NOT NULL DEFAULT 0;

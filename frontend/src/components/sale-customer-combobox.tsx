@@ -32,6 +32,7 @@ export function SaleCustomerCombobox({
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newPhoneModel, setNewPhoneModel] = useState("");
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const query = search.trim();
@@ -41,7 +42,7 @@ export function SaleCustomerCombobox({
     queryFn: () =>
       collectionsRepository.findCustomers({
         phone: phoneQuery || undefined,
-        take: 30,
+        take: phoneQuery ? 30 : 5,
       }),
     enabled: open && !creating && (!query || Boolean(phoneQuery)),
   });
@@ -127,6 +128,15 @@ export function SaleCustomerCombobox({
         open={open}
         onOpenChange={(nextOpen) => {
           if (create.isPending) return;
+          const trigger = triggerRef.current;
+          if (nextOpen && trigger) {
+            const viewport = window.visualViewport;
+            const viewportBottom = viewport
+              ? viewport.offsetTop + viewport.height
+              : window.innerHeight;
+            if (viewportBottom - trigger.getBoundingClientRect().bottom < 160)
+              trigger.scrollIntoView({ block: "center" });
+          }
           setOpen(nextOpen);
           if (!nextOpen) {
             setSearch("");
@@ -136,6 +146,7 @@ export function SaleCustomerCombobox({
       >
         <PopoverTrigger asChild>
           <button
+            ref={triggerRef}
             id="sale-customer"
             type="button"
             role="combobox"
@@ -158,9 +169,12 @@ export function SaleCustomerCombobox({
         </PopoverTrigger>
         <PopoverContent
           aria-label="Clientes de la venta"
-          className="w-[calc(var(--radix-popover-trigger-width)/var(--interface-scale))] max-w-[calc(100vw-2rem)] p-0"
+          className="flex max-h-[calc(var(--radix-popover-content-available-height)/var(--interface-scale))] w-[calc(var(--radix-popover-trigger-width)/var(--interface-scale))] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto p-0"
+          side="bottom"
           align="start"
           sideOffset={4}
+          avoidCollisions={false}
+          collisionPadding={8}
         >
           {creating ? (
             <form
@@ -232,7 +246,7 @@ export function SaleCustomerCombobox({
             </form>
           ) : (
             <>
-              <div className="flex items-center border-b border-border px-2">
+              <div className="flex shrink-0 items-center border-b border-border px-2">
                 <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <Input
                   autoFocus
@@ -291,7 +305,7 @@ export function SaleCustomerCombobox({
                   role="listbox"
                   aria-label="Clientes encontrados"
                   onKeyDown={navigateOptions}
-                  className="max-h-60 overflow-y-auto py-1"
+                  className="min-h-0 max-h-52 overflow-y-auto overscroll-contain py-1"
                 >
                   {options.map((customer) => (
                     <button
@@ -344,7 +358,7 @@ export function SaleCustomerCombobox({
                 <button
                   type="button"
                   onClick={startCreating}
-                  className="flex w-full items-center gap-2 border-t border-border px-3 py-2 text-left text-sm text-primary hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
+                  className="flex w-full shrink-0 items-center gap-2 border-t border-border px-3 py-2 text-left text-sm text-primary hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
                 >
                   <UserPlus className="h-4 w-4 shrink-0" />
                   <span className="truncate">

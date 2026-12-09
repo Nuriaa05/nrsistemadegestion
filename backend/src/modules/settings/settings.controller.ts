@@ -3,6 +3,8 @@ import { Body, Controller, Delete, Get, Param, Patch, Post } from "@nestjs/commo
 import {
   CreateCategoryDto,
   CreatePaymentMethodDto,
+  SavePaymentCardDto,
+  SavePaymentCardPlanDto,
   SaveSubcategoryDto,
   UpdateBusinessSettingsDto,
   UpdateCategoryDto,
@@ -108,5 +110,32 @@ export class SettingsController {
   @Delete("payment-methods/:id")
   deletePaymentMethod(@Param("id") id: string) {
     return this.settingsService.deletePaymentMethod(id);
+  }
+
+  @Post("payment-cards")
+  createPaymentCard(@Body() dto: SavePaymentCardDto) {
+    return this.settingsService.savePaymentCard(dto);
+  }
+
+  @Patch("payment-cards/:id")
+  updatePaymentCard(@Param("id") id: string, @Body() dto: SavePaymentCardDto) {
+    return this.settingsService.savePaymentCard(dto, id);
+  }
+
+  @Post("payment-cards/:cardId/plans")
+  createPaymentCardPlan(
+    @Param("cardId") cardId: string,
+    @Body() dto: SavePaymentCardPlanDto,
+  ) {
+    return this.settingsService.savePaymentCardPlan(cardId, dto);
+  }
+
+  @Patch("payment-cards/:cardId/plans/:id")
+  updatePaymentCardPlan(
+    @Param("cardId") cardId: string,
+    @Param("id") id: string,
+    @Body() dto: SavePaymentCardPlanDto,
+  ) {
+    return this.settingsService.savePaymentCardPlan(cardId, dto, id);
   }
 }

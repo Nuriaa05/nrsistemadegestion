@@ -105,13 +105,20 @@ function cashSalesEvents({ sales, orders }: DemoSales): CashMovement[] {
     orders.flatMap((order) => (order.sale ? [order.sale.id] : [])),
   );
   const salesEntries: CashMovement[] = sales
-    .filter((sale) => sale.payment === "Efectivo" && !orderSaleIds.has(sale.id))
+    .filter(
+      (sale) =>
+        (sale.payment === "Efectivo" ||
+          (sale.finance?.payments && sale.cashReceivedAmountCents != null)) &&
+        !orderSaleIds.has(sale.id),
+    )
     .map((sale) => ({
       id: sale.id,
       occurredAt: sale.date,
       kind: "CashSale",
       description: `Venta ${sale.number}`,
-      amountCents: sale.totalAmountCents,
+      amountCents: sale.finance?.payments
+        ? (sale.cashReceivedAmountCents ?? 0) - (sale.changeAmountCents ?? 0)
+        : sale.totalAmountCents,
       saleStatus: sale.status === "Anulada" ? "Voided" : null,
     }));
   for (const order of orders) {
@@ -928,16 +935,25 @@ export function demoReportsRequest(
   }
   if (endpoint === "payment-methods")
     return catalog.settings.paymentMethods.flatMap((entry) => {
-      const rows = rangeSales.filter((sale) => sale.payment === entry.name);
-      return rows.length
+      const amounts = rangeSales.flatMap((sale) =>
+        sale.finance?.payments
+          ? sale.finance.payments
+              .filter((part) => part.paymentMethodId === entry.id)
+              .map((part) => part.amountCents)
+          : sale.payment === entry.name
+            ? [sale.totalAmountCents]
+            : [],
+      );
+      const totalAmountCents = amounts.reduce((sum, amount) => sum + amount, 0);
+      return amounts.length
         ? [
             {
               paymentMethodId: entry.id,
               label: entry.name,
-              totalAmountCents: total(rows),
-              salesCount: rows.length,
+              totalAmountCents,
+              salesCount: amounts.length,
               pct: total(rangeSales)
-                ? (100 * total(rows)) / total(rangeSales)
+                ? (100 * totalAmountCents) / total(rangeSales)
                 : 0,
             },
           ]

@@ -7,6 +7,7 @@ import { TotalsService } from "../src/domain/totals.service";
 import { CouponsService } from "../src/modules/coupons/coupons.service";
 import { PricingResolver } from "../src/modules/price-lists/pricing-resolver";
 import { SalesService } from "../src/modules/sales/sales.service";
+import { SettingsService } from "../src/modules/settings/settings.service";
 import { PrismaService } from "../src/prisma/prisma.service";
 import {
   createSeededTestDatabase,
@@ -540,6 +541,10 @@ describe("SalesService", () => {
       where: { id: "p1" },
       data: { priceAmountCents: 1_000_000 },
     });
+    await db.prisma.paymentMethod.update({
+      where: { id: "pm5" },
+      data: { commissionBasisPoints: 325 },
+    });
     const coupon = await db.prisma.coupon.create({
       data: {
         code: "VERANO10",
@@ -548,22 +553,36 @@ describe("SalesService", () => {
         enabled: true,
       },
     });
-    const sale = await service.create({
-      deliveryStatus: "Pendiente",
+    const input = {
+      deliveryStatus: "Pendiente" as const,
       paymentMethodId: "pm5",
       couponCode: "VERANO10",
       items: [{ productId: "p1", qty: 1 }],
-    });
+    };
+    const quote = await service.quote(input);
+    const paymentAmounts = {
+      totalAmountCents: 922_500,
+      paymentCommissionBasisPoints: 325,
+      paymentCommissionAmountCents: 29_981,
+    };
+    expect(quote).toMatchObject(paymentAmounts);
+    const sale = await service.create(input);
+    expect(sale).toMatchObject(paymentAmounts);
 
     await db.prisma.paymentMethod.update({
       where: { id: "pm5" },
-      data: { name: "Debito actual", surchargeBasisPoints: 500 },
+      data: {
+        name: "Debito actual",
+        surchargeBasisPoints: 500,
+        commissionBasisPoints: 400,
+      },
     });
     await db.prisma.coupon.update({
       where: { id: coupon.id },
       data: { code: "OTRO", discountBasisPoints: 2_000 },
     });
 
+    await expect(service.findById(sale.id)).resolves.toMatchObject(paymentAmounts);
     const receipt = await service.getReceiptData(sale.id);
 
     expect(receipt.totals).toEqual({
@@ -580,6 +599,146 @@ describe("SalesService", () => {
       surchargeBasisPoints: 250,
       payment: "Tarjeta Debito",
     });
+  });
+
+  it("records the card and its installments in a manually registered sale", async () => {
+    const input = {
+      operationId: "manual-card-payment",
+      deliveryStatus: "Entregado" as const,
+      paymentTerms: "Immediate" as const,
+      paymentMethodId: "pm5",
+      items: [{ productId: "p1", qty: 1 }],
+      cardPayment: { cardName: "  Tarjeta Tuya  ", installmentCount: 6 },
+    };
+    await db.prisma.paymentMethod.update({
+      where: { id: input.paymentMethodId },
+      data: { supportsInstallments: true },
+    });
+
+    const sale = await service.create(input);
+    expect(sale.finance).toMatchObject({
+      paymentTerms: "Immediate",
+      upfrontAmountCents: sale.totalAmountCents,
+      financedAmountCents: 0,
+      cardPayment: { cardName: "Tarjeta Tuya", installmentCount: 6 },
+    });
+    await expect(service.findById(sale.id)).resolves.toMatchObject({
+      finance: { cardPayment: { cardName: "Tarjeta Tuya", installmentCount: 6 } },
+    });
+    await expect(db.prisma.cardSettlement.count()).resolves.toBe(0);
+    await expect(db.prisma.receivablePlan.count()).resolves.toBe(0);
+  });
+
+  it("rejects a quoted card payment with an unknown configured plan", async () => {
+    const input = {
+      deliveryStatus: "Entregado" as const,
+      paymentTerms: "Immediate" as const,
+      paymentMethodId: "pm5",
+      items: [{ productId: "p1", qty: 1 }],
+      cardPaymentPlanId: "missing-plan",
+    };
+    await expect(service.quote(input)).rejects.toThrow(
+      "El plan de tarjeta no está disponible.",
+    );
+  });
+
+  it("applies configured card plan rates and preserves the sold plan snapshot", async () => {
+    const settings = new SettingsService(db.prisma as PrismaService);
+    await db.prisma.paymentMethod.update({
+      where: { id: "pm5" },
+      data: { supportsInstallments: true, commissionBasisPoints: 100 },
+    });
+    const card = await settings.savePaymentCard({ name: "Tuya", enabled: true });
+    const rates = {
+      installmentCount: 6,
+      surchargeBasisPoints: 750,
+      commissionBasisPoints: 425,
+      enabled: true,
+    };
+    const plan = await settings.savePaymentCardPlan(card.id, rates);
+    await expect(settings.getSettings()).resolves.toMatchObject({
+      paymentCards: [{ id: card.id, plans: [{ id: plan.id, ...rates }] }],
+    });
+
+    const input = {
+      deliveryStatus: "Entregado" as const,
+      paymentTerms: "Immediate" as const,
+      paymentMethodId: "pm5",
+      items: [{ productId: "p1", qty: 1 }],
+      cardPaymentPlanId: plan.id,
+    };
+    const amounts = {
+      surchargeBasisPoints: 750,
+      surchargeAmountCents: 20_100,
+      totalAmountCents: 288_100,
+      paymentCommissionBasisPoints: 425,
+      paymentCommissionAmountCents: 12_244,
+    };
+    const quote = await service.quote(input);
+    expect(quote).toMatchObject(amounts);
+    const sale = await service.create({
+      ...input,
+      operationId: "configured-six-installments",
+      expectedPricingFingerprint: quote.pricing.fingerprint,
+    });
+    await settings.savePaymentCardPlan(card.id, {
+      ...rates, commissionBasisPoints: 0, surchargeBasisPoints: 0,
+    }, plan.id);
+    await expect(service.create({
+      ...input,
+      operationId: "stale-card-plan",
+      expectedPricingFingerprint: quote.pricing.fingerprint,
+    })).rejects.toBeInstanceOf(ConflictException);
+    await settings.savePaymentCard({ name: "Tuya actual", enabled: false }, card.id);
+    await expect(service.quote(input)).rejects.toThrow("El plan de tarjeta no está disponible.");
+    await expect(service.findById(sale.id)).resolves.toMatchObject({
+      ...amounts,
+      finance: { cardPayment: { planId: plan.id, cardName: "Tuya", installmentCount: 6 } },
+    });
+  });
+
+  it("registers a combined payment as two collections with the correct cash and card amounts", async () => {
+    await db.prisma.paymentMethod.update({
+      where: { id: "pm5" },
+      data: { commissionBasisPoints: 300 },
+    });
+    const input = {
+      operationId: "combined-cash-card",
+      deliveryStatus: "Entregado" as const,
+      paymentTerms: "Immediate" as const,
+      items: [{ productId: "p1", qty: 1 }],
+      combinedPayment: {
+        firstAmountCents: 60_000,
+        methods: [
+          { paymentMethodId: "pm1", cashReceivedAmountCents: 65_000 },
+          { paymentMethodId: "pm5", cardPayment: { cardName: "Visa", installmentCount: 1 } },
+        ],
+      },
+    };
+    const quote = await service.quote(input);
+    expect(quote).toMatchObject({
+      totalAmountCents: 273_200,
+      surchargeAmountCents: 5_200,
+      cashReceivedAmountCents: 65_000,
+      changeAmountCents: 5_000,
+      paymentCommissionAmountCents: 6_396,
+    });
+    const sale = await service.create({ ...input, expectedPricingFingerprint: quote.pricing.fingerprint });
+    expect(sale).toMatchObject({
+      payment: "Combinado",
+      paymentMethodId: null,
+      finance: { payments: [
+        { paymentMethodId: "pm1", amountCents: 60_000 },
+        { paymentMethodId: "pm5", amountCents: 213_200, cardPayment: { cardName: "Visa", installmentCount: 1 } },
+      ] },
+    });
+    const collections = await db.prisma.collection.findMany({ where: { saleId: sale.id }, orderBy: { paymentMethodId: "asc" } });
+    expect(collections.map(({ amountCents, changeAmountCents }) => [amountCents, changeAmountCents])).toEqual([
+      [60_000, 5_000],
+      [213_200, null],
+    ]);
+    await expect(service.create({ ...input, expectedPricingFingerprint: quote.pricing.fingerprint })).resolves.toMatchObject({ id: sale.id });
+    await expect(db.prisma.collection.count({ where: { saleId: sale.id } })).resolves.toBe(2);
   });
 
   it("quotes coupon discounts and payment surcharges without persisting a sale", async () => {

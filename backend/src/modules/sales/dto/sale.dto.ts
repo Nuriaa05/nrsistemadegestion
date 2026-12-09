@@ -117,6 +117,57 @@ export class CardPlanDto {
   settlements?: CardSettlementDto[];
 }
 
+export class CardPaymentDto {
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  cardName!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  installmentCount!: number;
+}
+
+export class CombinedPaymentMethodDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  paymentMethodId!: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2_147_483_647)
+  cashReceivedAmountCents?: number;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CardPaymentDto)
+  cardPayment?: CardPaymentDto;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  cardPaymentPlanId?: string;
+}
+
+export class CombinedPaymentDto {
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  firstAmountCents!: number;
+
+  @IsArray()
+  @ArrayMinSize(2)
+  @ArrayMaxSize(2)
+  @ValidateNested({ each: true })
+  @Type(() => CombinedPaymentMethodDto)
+  methods!: CombinedPaymentMethodDto[];
+}
+
 export class CreateSaleDto {
   @IsOptional()
   @IsBoolean()
@@ -156,6 +207,23 @@ export class CreateSaleDto {
   @ValidateNested()
   @Type(() => CardPlanDto)
   cardPlan?: CardPlanDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CardPaymentDto)
+  cardPayment?: CardPaymentDto;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  cardPaymentPlanId?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CombinedPaymentDto)
+  combinedPayment?: CombinedPaymentDto;
+
   @IsOptional()
   @IsString()
   @MaxLength(100)

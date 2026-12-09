@@ -34,6 +34,7 @@ import {
 import { canonicalPayload, money } from "../collections/finance-rules";
 import { catalogSaleEnabled, filmPricingSelect } from "../products/film-pricing";
 import { resolveProfitRange } from "../reports/profit-report";
+import { calculateCombinedPayment, COMBINED_PAYMENT_LABEL } from "./combined-payment";
 import {
   persistSaleFinance,
   prepareSaleFinance,
@@ -125,6 +126,7 @@ type PaymentMethodForSale = {
   name: string;
   enabled: boolean;
   surchargeBasisPoints: number;
+  commissionBasisPoints: number;
   cashHandling: boolean;
   supportsInstallments: boolean;
 };
@@ -137,6 +139,7 @@ type SalePricingContext = {
   payment: PaymentMethodForSale;
   coupon: CouponResponse | null;
   totals: SaleTotals;
+  paymentCommissionAmountCents: number;
 };
 
 type CouponDiscountType = "Percentage" | "FixedAmount";
@@ -154,6 +157,8 @@ export type SalePricingResponse = {
   netAmountCents: number;
   surchargeBasisPoints: number;
   surchargeAmountCents: number;
+  paymentCommissionBasisPoints: number;
+  paymentCommissionAmountCents: number;
   totalAmountCents: number;
   cashReceivedAmountCents: number | null;
   changeAmountCents: number | null;
@@ -409,10 +414,7 @@ export class SalesService {
           operationPayload: dto.operationId ? canonicalPayload(dto) : null,
           deliveryStatus: dto.deliveryStatus,
           status: "Confirmada",
-          paymentMethodId:
-            dto.paymentTerms === "DirectInstallments"
-              ? null
-              : context.payment.id,
+          paymentMethodId: context.payment.id || null,
           paymentMethodName: context.payment.name,
           couponId: context.coupon?.id ?? null,
           couponCode: context.coupon?.code ?? null,
@@ -422,12 +424,10 @@ export class SalesService {
           discountAmountCents: context.totals.discountAmountCents,
           surchargeBasisPoints: context.payment.surchargeBasisPoints,
           surchargeAmountCents: context.totals.surchargeAmountCents,
-          cashReceivedAmountCents: context.payment.cashHandling
-            ? dto.cashReceivedAmountCents!
-            : null,
-          changeAmountCents: context.payment.cashHandling
-            ? context.totals.changeAmountCents
-            : null,
+          paymentCommissionBasisPoints: context.payment.commissionBasisPoints,
+          paymentCommissionAmountCents: context.paymentCommissionAmountCents,
+          cashReceivedAmountCents: context.totals.cashReceivedAmountCents,
+          changeAmountCents: context.totals.changeAmountCents,
           subtotalAmountCents: context.totals.subtotalAmountCents,
           totalAmountCents: context.totals.totalAmountCents,
           items: {
@@ -727,22 +727,32 @@ export class SalesService {
           "El cliente indicado no existe o está archivado.",
         );
     }
-    const payment: PaymentMethodForSale =
-      dto.paymentTerms === "DirectInstallments"
-        ? {
+    const combined = dto.combinedPayment;
+    if (combined && (
+      dto.paymentTerms !== "Immediate" || dto.paymentMethodId || dto.cardPayment ||
+      dto.cardPaymentPlanId || dto.cashReceivedAmountCents !== undefined ||
+      dto.directPlan || dto.cardPlan || combined.methods.length !== 2 ||
+      combined.methods[0].paymentMethodId === combined.methods[1].paymentMethodId
+    )) {
+      throw new BadRequestException("Elegí dos medios distintos para el pago combinado.");
+    }
+    const { payment, cardPayment } =
+      dto.paymentTerms === "DirectInstallments" || combined
+        ? { payment: {
             id: "",
-            name: "Cuotas directas",
+            name: combined ? COMBINED_PAYMENT_LABEL : "Cuotas directas",
             enabled: true,
             cashHandling: false,
             supportsInstallments: false,
-            surchargeBasisPoints:
+            surchargeBasisPoints: combined ? 0 : (
               (pricingOnly
                 ? quoteOptions?.directSurchargeBasisPoints
                 : undefined) ??
               dto.directPlan?.surchargeBasisPoints ??
-              0,
-          }
-        : await this.resolvePaymentMethod(tx, dto.paymentMethodId ?? "");
+              0),
+            commissionBasisPoints: 0,
+          }, cardPayment: undefined }
+        : await this.resolveCheckoutPayment(tx, dto, dto.paymentTerms);
 
     if (
       pricingOnly &&
@@ -797,7 +807,7 @@ export class SalesService {
       if (applyRetailPricing)
         line.comboDiscountAmountCents = Math.round((line.comboDiscountAmountCents * 121) / 100);
     }
-    const totals = this.totalsService.calculateSaleTotals(preparedLines, {
+    const baseTotals = this.totalsService.calculateSaleTotals(preparedLines, {
       coupon,
       roundToWholePeso: applyRetailPricing,
       surchargeBasisPoints: payment.surchargeBasisPoints,
@@ -805,14 +815,45 @@ export class SalesService {
         ? dto.cashReceivedAmountCents
         : null,
     });
+    const combinedQuote = combined
+      ? calculateCombinedPayment(
+          baseTotals,
+          combined.firstAmountCents,
+          await Promise.all(combined.methods.map(async (input) => {
+            const selected = await this.resolveCheckoutPayment(tx, input, "Immediate");
+            return {
+              paymentMethodId: selected.payment.id,
+              paymentMethodName: selected.payment.name,
+              cashHandling: selected.payment.cashHandling,
+              surchargeBasisPoints: selected.payment.surchargeBasisPoints,
+              commissionBasisPoints: selected.payment.commissionBasisPoints,
+              cashReceivedAmountCents: input.cashReceivedAmountCents,
+              cardPayment: selected.cardPayment,
+            };
+          })),
+          applyRetailPricing,
+        )
+      : null;
+    const totals = combinedQuote?.totals ?? baseTotals;
     if (manualPrices.size > 0) {
       money(totals.subtotalAmountCents);
       money(totals.surchargeAmountCents);
       money(totals.totalAmountCents);
     }
-    const finance = pricingOnly
-      ? undefined
-      : await prepareSaleFinance(tx, dto, totals.totalAmountCents);
+    const finance: SaleFinance | undefined = combinedQuote
+      ? {
+          paymentTerms: "Immediate",
+          upfrontAmountCents: totals.totalAmountCents,
+          financedAmountCents: 0,
+          installments: [],
+          payments: combinedQuote.payments,
+        }
+      : pricingOnly
+        ? undefined
+        : await prepareSaleFinance(tx, dto, totals.totalAmountCents, cardPayment);
+    const paymentCommissionAmountCents = combinedQuote
+      ? combinedQuote.payments.reduce((sum, part) => sum + part.commissionAmountCents, 0)
+      : Math.round((totals.totalAmountCents * payment.commissionBasisPoints) / 10_000);
 
     const pricing: PricingSnapshot = {
       listId: resolved.listId,
@@ -832,7 +873,12 @@ export class SalesService {
         : {}),
       paymentTerms: dto.paymentTerms ?? "Immediate",
       paymentMethodId: payment.id,
+      ...(cardPayment?.planId ? { cardPayment } : {}),
+      ...(combinedQuote ? { payments: combinedQuote.payments } : {}),
       surchargeBasisPoints: payment.surchargeBasisPoints,
+      ...(payment.commissionBasisPoints > 0
+        ? { commissionBasisPoints: payment.commissionBasisPoints }
+        : {}),
       coupon: coupon
         ? {
             id: coupon.id,
@@ -854,15 +900,12 @@ export class SalesService {
       payment,
       coupon,
       totals,
+      paymentCommissionAmountCents,
     };
   }
 
   private assertCashForCreation(context: SalePricingContext): void {
-    if (!context.payment.cashHandling) {
-      return;
-    }
-
-    if (context.totals.cashReceivedAmountCents === null) {
+    if (context.payment.cashHandling && context.totals.cashReceivedAmountCents === null) {
       throw new BadRequestException(
         "Debe indicar el dinero recibido para el pago en efectivo.",
       );
@@ -873,6 +916,48 @@ export class SalesService {
         "El dinero recibido no alcanza para completar la venta.",
       );
     }
+  }
+
+  private async resolveCheckoutPayment(
+    tx: Prisma.TransactionClient,
+    input: Pick<CreateSaleDto, "paymentMethodId" | "cardPaymentPlanId" | "cardPayment" | "cashReceivedAmountCents">,
+    terms: CreateSaleDto["paymentTerms"],
+  ) {
+    const method = await this.resolvePaymentMethod(tx, input.paymentMethodId ?? "");
+    const plan = input.cardPaymentPlanId
+      ? await tx.paymentCardPlan.findUnique({
+          where: { id: input.cardPaymentPlanId },
+          include: { card: true },
+        })
+      : null;
+    if (input.cardPaymentPlanId && (!plan?.enabled || !plan.card.enabled)) {
+      throw new BadRequestException("El plan de tarjeta no está disponible.");
+    }
+    if (plan && (terms !== "Immediate" || input.cardPayment)) {
+      throw new BadRequestException("Elegí un único plan para el pago con tarjeta.");
+    }
+    if (plan && !method.supportsInstallments && !/tarjeta|cr[eé]dito|d[eé]bito/i.test(method.name)) {
+      throw new BadRequestException("Elegí un medio de pago con tarjeta.");
+    }
+    const cardPayment: SaleFinance["cardPayment"] = plan
+      ? { planId: plan.id, cardName: plan.card.name, installmentCount: plan.installmentCount }
+      : input.cardPayment ? { ...input.cardPayment, cardName: input.cardPayment.cardName.trim() } : undefined;
+    if (cardPayment && (method.cashHandling || (
+      cardPayment.installmentCount > 1 && !method.supportsInstallments
+    ))) {
+      throw new BadRequestException("El medio elegido no admite el pago con tarjeta indicado.");
+    }
+    if (!method.cashHandling && input.cashReceivedAmountCents !== undefined) {
+      throw new BadRequestException("No se puede informar dinero recibido para este medio de pago.");
+    }
+    return {
+      payment: plan ? {
+        ...method,
+        surchargeBasisPoints: plan.surchargeBasisPoints,
+        commissionBasisPoints: plan.commissionBasisPoints,
+      } : method,
+      cardPayment,
+    };
   }
 
   private async resolvePaymentMethod(
@@ -886,6 +971,7 @@ export class SalesService {
         name: true,
         enabled: true,
         surchargeBasisPoints: true,
+        commissionBasisPoints: true,
         cashHandling: true,
         supportsInstallments: true,
       },
@@ -1253,6 +1339,8 @@ export class SalesService {
       netAmountCents: context.totals.netAmountCents,
       surchargeBasisPoints: context.payment.surchargeBasisPoints,
       surchargeAmountCents: context.totals.surchargeAmountCents,
+      paymentCommissionBasisPoints: context.payment.commissionBasisPoints,
+      paymentCommissionAmountCents: context.paymentCommissionAmountCents,
       totalAmountCents: context.totals.totalAmountCents,
       cashReceivedAmountCents: context.totals.cashReceivedAmountCents,
       changeAmountCents: context.totals.changeAmountCents,
@@ -1313,6 +1401,8 @@ export class SalesService {
       netAmountCents: sale.subtotalAmountCents - sale.discountAmountCents,
       surchargeBasisPoints: sale.surchargeBasisPoints,
       surchargeAmountCents: sale.surchargeAmountCents,
+      paymentCommissionBasisPoints: sale.paymentCommissionBasisPoints,
+      paymentCommissionAmountCents: sale.paymentCommissionAmountCents,
       totalAmountCents: sale.totalAmountCents,
       cashReceivedAmountCents: sale.cashReceivedAmountCents,
       changeAmountCents: sale.changeAmountCents,

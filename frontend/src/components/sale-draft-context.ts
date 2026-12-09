@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { DeliveryStatus } from "@/lib/contracts";
 import type { Line } from "@/lib/sale-cart";
+import type { CombinedPaymentDraft } from "@/lib/combined-sale-payment";
 
 export type SaleDraft = {
   customerId: string;
@@ -28,6 +29,11 @@ export type SaleDraft = {
   couponInput: string;
   appliedCouponCode: string;
   cashReceivedInput: string;
+  cardNameInput: string;
+  cardInstallmentsInput: string;
+  paymentCardId: string;
+  cardPaymentPlanId: string;
+  combinedPayment?: CombinedPaymentDraft;
   customerName: string;
   customerPhone: string;
 };
@@ -54,6 +60,10 @@ export function createEmptySaleDraft(): SaleDraft {
     couponInput: "",
     appliedCouponCode: "",
     cashReceivedInput: "",
+    cardNameInput: "",
+    cardInstallmentsInput: "",
+    paymentCardId: "",
+    cardPaymentPlanId: "",
     customerName: "",
     customerPhone: "",
   };

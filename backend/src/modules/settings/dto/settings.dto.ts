@@ -9,6 +9,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from "class-validator";
 
 export class UpdateBusinessSettingsDto {
@@ -85,6 +86,37 @@ export class SaveSubcategoryDto {
   filmBasePriceAmountCents?: number | null;
 }
 
+export class SavePaymentCardDto {
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  name!: string;
+
+  @IsBoolean()
+  enabled!: boolean;
+}
+
+export class SavePaymentCardPlanDto {
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  installmentCount!: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  surchargeBasisPoints!: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  commissionBasisPoints!: number;
+
+  @IsBoolean()
+  enabled!: boolean;
+}
+
 export class CreatePaymentMethodDto {
   @IsString()
   @IsNotEmpty()
@@ -99,6 +131,12 @@ export class CreatePaymentMethodDto {
   @Min(0)
   @Max(10_000)
   surchargeBasisPoints?: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  commissionBasisPoints?: number;
 
   @IsOptional()
   @IsBoolean()
@@ -128,6 +166,12 @@ export class UpdatePaymentMethodDto {
   @Min(0)
   @Max(10_000)
   surchargeBasisPoints?: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  commissionBasisPoints?: number;
 
   @IsOptional()
   @IsBoolean()

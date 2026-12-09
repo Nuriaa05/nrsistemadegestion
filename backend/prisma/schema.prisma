@@ -59,12 +59,32 @@ model PaymentMethod {
   name                 String   @unique
   enabled              Boolean  @default(true)
   surchargeBasisPoints Int      @default(0)
+  commissionBasisPoints Int     @default(0)
   cashHandling         Boolean  @default(false)
   collectionEligible   Boolean  @default(false)
   supportsInstallments Boolean  @default(false)
   sales                Sale[]
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
+}
+
+model PaymentCard {
+  id      String            @id @default(cuid())
+  name    String            @unique
+  enabled Boolean           @default(true)
+  plans   PaymentCardPlan[]
+}
+
+model PaymentCardPlan {
+  id                    String      @id @default(cuid())
+  cardId                String
+  card                  PaymentCard @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  installmentCount      Int
+  surchargeBasisPoints  Int         @default(0)
+  commissionBasisPoints Int        @default(0)
+  enabled               Boolean     @default(true)
+
+  @@unique([cardId, installmentCount])
 }
 
 model Coupon {
@@ -181,6 +201,8 @@ model Sale {
   paymentMethodName       String           @default("")
   surchargeBasisPoints    Int              @default(0)
   surchargeAmountCents    Int              @default(0)
+  paymentCommissionBasisPoints Int        @default(0)
+  paymentCommissionAmountCents Int        @default(0)
   cashReceivedAmountCents Int?
   changeAmountCents       Int?
   subtotalAmountCents     Int

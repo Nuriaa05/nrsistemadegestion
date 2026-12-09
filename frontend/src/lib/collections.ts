@@ -23,6 +23,34 @@ export type CardPlanInput = {
     feeAmountCents: number;
   }>;
 };
+export type CardPayment = {
+  planId?: string;
+  cardName: string;
+  installmentCount: number;
+};
+export type CombinedPaymentMethodInput = {
+  paymentMethodId: string;
+  cashReceivedAmountCents?: number;
+  cardPayment?: Omit<CardPayment, "planId">;
+  cardPaymentPlanId?: string;
+};
+export type CombinedPaymentInput = {
+  firstAmountCents: number;
+  methods: CombinedPaymentMethodInput[];
+};
+export type SalePaymentPart = {
+  paymentMethodId: string;
+  paymentMethodName: string;
+  baseAmountCents: number;
+  amountCents: number;
+  surchargeBasisPoints: number;
+  surchargeAmountCents: number;
+  commissionBasisPoints: number;
+  commissionAmountCents: number;
+  cashReceivedAmountCents: number | null;
+  changeAmountCents: number | null;
+  cardPayment?: CardPayment;
+};
 export type FinanceInstallment = {
   id?: string;
   number: number;
@@ -36,6 +64,8 @@ export type SaleFinance = {
   upfrontAmountCents: number;
   financedAmountCents: number;
   installments: FinanceInstallment[];
+  cardPayment?: CardPayment;
+  payments?: SalePaymentPart[];
   cardPlan?: Omit<CardPlanInput, "settlements"> & {
     settlements: Array<{
       id?: string;

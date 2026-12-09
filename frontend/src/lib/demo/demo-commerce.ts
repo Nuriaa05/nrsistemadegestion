@@ -7,7 +7,11 @@ import {
   type FiscalRecipient,
   type SaleBillingStatus,
 } from "@/lib/billing";
-import type { Customer } from "@/lib/collections";
+import type {
+  CombinedPaymentInput,
+  Customer,
+  SalePaymentPart,
+} from "@/lib/collections";
 import type {
   BusinessSettings,
   ReceiptSettings,
@@ -414,6 +418,161 @@ function operationResult<T extends { id: string }>(
   return result;
 }
 
+function resolveDemoPayment(catalog: Catalog, input: Body) {
+  const payment = getPayment(catalog, input.paymentMethodId);
+  const cardPlanId = stringValue(input.cardPaymentPlanId);
+  const card = cardPlanId
+    ? catalog.settings.paymentCards?.find((item) =>
+        item.plans.some((plan) => plan.id === cardPlanId),
+      )
+    : undefined;
+  const plan = card?.plans.find((plan) => plan.id === cardPlanId);
+  if (cardPlanId && (!card?.enabled || !plan?.enabled)) {
+    throw new DemoError(400, "El plan de tarjeta no está disponible.");
+  }
+  const manual = input.cardPayment as
+    | { cardName?: unknown; installmentCount?: unknown }
+    | undefined;
+  const cardPayment =
+    card && plan
+      ? {
+          planId: plan.id,
+          cardName: card.name,
+          installmentCount: plan.installmentCount,
+        }
+      : manual
+        ? {
+            cardName: stringValue(manual.cardName),
+            installmentCount: integer(
+              manual.installmentCount,
+              "Ingresá una cantidad válida de cuotas.",
+            ),
+          }
+        : undefined;
+  if (
+    cardPayment &&
+    ((plan && manual) ||
+      !cardPayment.cardName ||
+      cardPayment.cardName.length > 100 ||
+      cardPayment.installmentCount < 1 ||
+      cardPayment.installmentCount > 120 ||
+      payment.cashHandling ||
+      (cardPayment.installmentCount > 1 && !payment.supportsInstallments))
+  ) {
+    throw new DemoError(400, "Revisá los datos del pago con tarjeta.");
+  }
+  if (!payment.cashHandling && input.cashReceivedAmountCents !== undefined) {
+    throw new DemoError(
+      400,
+      "Este medio de pago no admite registrar efectivo recibido.",
+    );
+  }
+  return {
+    payment,
+    cardPayment,
+    surchargeBasisPoints:
+      plan?.surchargeBasisPoints ?? payment.surchargeBasisPoints,
+    paymentCommissionBasisPoints:
+      plan?.commissionBasisPoints ?? payment.commissionBasisPoints ?? 0,
+  };
+}
+
+function demoCombinedTotals(
+  catalog: Catalog,
+  input: CombinedPaymentInput,
+  net: number,
+  round: boolean,
+) {
+  const first = integer(
+    input.firstAmountCents,
+    "Ingresá el importe del primer medio.",
+    1,
+  );
+  if (
+    !Array.isArray(input.methods) ||
+    input.methods.length !== 2 ||
+    input.methods[0].paymentMethodId === input.methods[1].paymentMethodId ||
+    first >= net
+  ) {
+    throw new DemoError(
+      400,
+      "Elegí dos medios distintos y asigná un importe a cada uno.",
+    );
+  }
+  const amounts = [first, net - first];
+  const methods = input.methods.map((method) =>
+    resolveDemoPayment(catalog, method),
+  );
+  const surcharges = methods.map((method, index) =>
+    Math.round((amounts[index] * method.surchargeBasisPoints) / 10_000),
+  );
+  const surchargeAmountCents = surcharges[0] + surcharges[1];
+  const beforeRounding = net + surchargeAmountCents;
+  const totalAmountCents = round
+    ? Math.round(beforeRounding / 100) * 100
+    : beforeRounding;
+  const roundingIndex =
+    amounts[0] + surcharges[0] >= amounts[1] + surcharges[1] ? 0 : 1;
+  let receivedSum = 0;
+  let changeSum = 0;
+  let cashShortfallAmountCents = 0;
+  let hasCash = false;
+  const payments: SalePaymentPart[] = methods.map((method, index) => {
+    const amountCents =
+      amounts[index] +
+      surcharges[index] +
+      (index === roundingIndex ? totalAmountCents - beforeRounding : 0);
+    if (amountCents <= 0)
+      throw new DemoError(
+        400,
+        "Cada cobro debe tener un importe mayor a cero.",
+      );
+    const received = method.payment.cashHandling
+      ? integer(
+          input.methods[index].cashReceivedAmountCents ?? amountCents,
+          "Ingresá un importe válido en efectivo.",
+        )
+      : null;
+    const change =
+      received !== null && received >= amountCents
+        ? received - amountCents
+        : null;
+    if (received !== null) {
+      hasCash = true;
+      receivedSum += received;
+      changeSum += change ?? 0;
+      cashShortfallAmountCents += Math.max(amountCents - received, 0);
+    }
+    return {
+      paymentMethodId: method.payment.id,
+      paymentMethodName: method.payment.name,
+      cardPayment: method.cardPayment,
+      baseAmountCents: amounts[index],
+      amountCents,
+      surchargeBasisPoints: method.surchargeBasisPoints,
+      surchargeAmountCents: surcharges[index],
+      commissionBasisPoints: method.paymentCommissionBasisPoints,
+      commissionAmountCents: Math.round(
+        (amountCents * method.paymentCommissionBasisPoints) / 10_000,
+      ),
+      cashReceivedAmountCents: received,
+      changeAmountCents: change,
+    };
+  });
+  return {
+    payments,
+    totalAmountCents,
+    surchargeAmountCents,
+    cashReceivedAmountCents: hasCash ? receivedSum : null,
+    changeAmountCents: hasCash && !cashShortfallAmountCents ? changeSum : null,
+    cashShortfallAmountCents,
+    paymentCommissionAmountCents: payments.reduce(
+      (sum, payment) => sum + payment.commissionAmountCents,
+      0,
+    ),
+  };
+}
+
 function prepareSale(catalog: Catalog, body: Body) {
   if (body.paymentTerms !== undefined && body.paymentTerms !== "Immediate") {
     throw new DemoError(400, "La demo permite registrar ventas de contado.");
@@ -457,9 +616,55 @@ function prepareSale(catalog: Catalog, body: Body) {
     manualPrices,
   );
   checkStock(catalog, items, body.allowNegativeStock === true);
-  const payment = getPayment(catalog, body.paymentMethodId);
+  if (body.combinedPayment != null) {
+    const { payments, ...totals } = demoCombinedTotals(
+      catalog,
+      body.combinedPayment as CombinedPaymentInput,
+      subtotal,
+      applyRetailPricing,
+    );
+    pricing.fingerprint = fingerprint({
+      pricing: pricing.fingerprint,
+      payments,
+    });
+    return {
+      customer,
+      items,
+      payment: { id: null, name: "Combinado", cashHandling: false },
+      cardPayment: undefined,
+      quote: {
+        pricing,
+        ...zeroDiscount,
+        ...totals,
+        subtotalAmountCents: subtotal,
+        netAmountCents: subtotal,
+        surchargeBasisPoints: 0,
+        paymentCommissionBasisPoints: 0,
+        finance: {
+          paymentTerms: "Immediate" as const,
+          upfrontAmountCents: totals.totalAmountCents,
+          financedAmountCents: 0,
+          installments: [],
+          payments,
+        },
+      },
+    };
+  }
+  const {
+    payment,
+    cardPayment,
+    surchargeBasisPoints,
+    paymentCommissionBasisPoints,
+  } = resolveDemoPayment(catalog, body);
+  if (cardPayment?.planId || paymentCommissionBasisPoints > 0) {
+    pricing.fingerprint = fingerprint({
+      pricing: pricing.fingerprint,
+      paymentCommissionBasisPoints,
+      ...(cardPayment?.planId ? { cardPayment, surchargeBasisPoints } : {}),
+    });
+  }
   const surchargeAmountCents = Math.round(
-    (subtotal * payment.surchargeBasisPoints) / 10_000,
+    (subtotal * surchargeBasisPoints) / 10_000,
   );
   const amountBeforeRounding = subtotal + surchargeAmountCents;
   const totalAmountCents = integer(
@@ -474,12 +679,6 @@ function prepareSale(catalog: Catalog, body: Body) {
   )
     throw new DemoError(400, "El importe total es demasiado grande.");
   const cashAmount = body.cashReceivedAmountCents;
-  if (!payment.cashHandling && cashAmount !== undefined) {
-    throw new DemoError(
-      400,
-      "Este medio de pago no admite registrar efectivo recibido.",
-    );
-  }
   const cash =
     cashAmount === undefined
       ? null
@@ -488,13 +687,18 @@ function prepareSale(catalog: Catalog, body: Body) {
     customer,
     items,
     payment,
+    cardPayment,
     quote: {
       pricing,
       ...zeroDiscount,
       subtotalAmountCents: subtotal,
       netAmountCents: subtotal,
-      surchargeBasisPoints: payment.surchargeBasisPoints,
+      surchargeBasisPoints,
       surchargeAmountCents,
+      paymentCommissionBasisPoints,
+      paymentCommissionAmountCents: Math.round(
+        (totalAmountCents * paymentCommissionBasisPoints) / 10_000,
+      ),
       totalAmountCents,
       cashReceivedAmountCents: cash,
       changeAmountCents:
@@ -543,7 +747,22 @@ function addSale(
 
 function createSale(state: DemoCommerce, catalog: Catalog, body: Body) {
   return operationResult(state.sales, state.saleOperations, body, () => {
-    const { customer, items, payment, quote } = prepareSale(catalog, body);
+    const { customer, items, payment, quote, cardPayment } = prepareSale(
+      catalog,
+      body,
+    );
+    let finance: ApiSale["finance"];
+    if ("finance" in quote) {
+      finance = quote.finance;
+    } else if (cardPayment) {
+      finance = {
+        paymentTerms: "Immediate",
+        upfrontAmountCents: quote.totalAmountCents,
+        financedAmountCents: 0,
+        installments: [],
+        cardPayment,
+      };
+    }
     comparePrice(
       body,
       quote.pricing,
@@ -590,9 +809,8 @@ function createSale(state: DemoCommerce, catalog: Catalog, body: Body) {
       return { ...item, cutModels: cuts };
     });
     if (
-      payment.cashHandling &&
-      (quote.cashReceivedAmountCents === null ||
-        quote.cashShortfallAmountCents > 0)
+      (payment.cashHandling && quote.cashReceivedAmountCents === null) ||
+      quote.cashShortfallAmountCents > 0
     ) {
       throw new DemoError(
         400,
@@ -607,6 +825,7 @@ function createSale(state: DemoCommerce, catalog: Catalog, body: Body) {
     );
     const sale = addSale(state, catalog, saleItems, {
       ...quote,
+      ...(finance ? { finance } : {}),
       customerId: customer?.id ?? null,
       customerName: customer?.name ?? (stringValue(body.customerName) || null),
       customerPhone:

@@ -1,6 +1,7 @@
 import type { CsvCell } from "@/lib/csv";
 import { supplierDetailFields } from "@/lib/supplier-details";
 import { formatDateTimeAR } from "@/lib/formatters";
+import { pesosToAmountCents } from "@/lib/money";
 import {
   additionalDataExportOptions,
   loadAdditionalDataExport,
@@ -334,6 +335,11 @@ export function buildSalesExportRows(sales: Sale[]): CsvCell[][] {
       "Lista original",
       "Unidades computadas",
       "Escala alcanzada",
+      "Comisión del comercio %",
+      "Comisión del comercio ARS",
+      "Neto estimado a recibir ARS",
+      "Tarjeta",
+      "Detalle del pago combinado",
     ],
     ...sales.map((sale) => [
       sale.id,
@@ -372,7 +378,9 @@ export function buildSalesExportRows(sales: Sale[]): CsvCell[][] {
             `${row.number}: ${calendarDate(row.dueDate)} · ARS ${(row.amountCents / 100).toFixed(2).replace(".", ",")}`,
         )
         .join(" | ") ?? null,
-      sale.finance?.cardPlan?.installmentCount ?? null,
+      sale.finance?.cardPayment?.installmentCount ??
+        sale.finance?.cardPlan?.installmentCount ??
+        null,
       sale.finance?.cardPlan?.processor ?? null,
       sale.finance?.cardPlan?.reference ?? null,
       sale.paymentTerms === "CardInstallments"
@@ -389,6 +397,21 @@ export function buildSalesExportRows(sales: Sale[]): CsvCell[][] {
       sale.pricingSnapshot?.listName ?? null,
       sale.pricingSnapshot?.countedUnits ?? null,
       sale.pricingSnapshot?.globalMinimumQty ?? null,
+      (sale.paymentCommissionBasisPoints ?? 0) / 100,
+      (sale.paymentCommissionAmountCents ?? 0) / 100,
+      (sale.paymentCommissionBasisPoints ?? 0) > 0 ||
+      (sale.paymentCommissionAmountCents ?? 0) > 0
+        ? (pesosToAmountCents(sale.total) -
+            (sale.paymentCommissionAmountCents ?? 0)) /
+          100
+        : null,
+      sale.finance?.cardPayment?.cardName ?? null,
+      sale.finance?.payments
+        ?.map(
+          (part) =>
+            `${part.paymentMethodName} ${(part.amountCents / 100).toFixed(2).replace(".", ",")}${part.cardPayment ? ` · ${part.cardPayment.cardName} · ${part.cardPayment.installmentCount} cuotas` : ""}`,
+        )
+        .join(" | ") ?? null,
     ]),
   ];
 }
@@ -741,6 +764,7 @@ export async function loadDataExport(
           "Manejo de efectivo",
           "Admite cuotas con tarjeta",
           "Habilitado para cobranzas",
+          "Comisión del comercio %",
         ],
         ...methods.map((method) => [
           method.id,
@@ -750,6 +774,7 @@ export async function loadDataExport(
           method.cashHandling,
           method.supportsInstallments ?? false,
           method.collectionEligible ?? false,
+          (method.commissionBasisPoints ?? 0) / 100,
         ]),
       ];
     }

@@ -798,15 +798,29 @@ export class ReportsService {
 
   async getPaymentMethodsBreakdown(fromInput?: string, toInput?: string) {
     const saleWhere = this.getReportSalesWhere(undefined, fromInput, toInput);
-    const [paymentMethods, groupedSales] = await Promise.all([
+    const combinedSale = { paymentMethodId: null, paymentMethodName: "Combinado" };
+    const [paymentMethods, groupedSales, groupedPayments] = await Promise.all([
       this.prisma.paymentMethod.findMany({ orderBy: { id: "asc" } }),
       this.prisma.sale.groupBy({
         by: ["paymentMethodId", "paymentMethodName"],
-        where: saleWhere,
+        where: { AND: [saleWhere, { NOT: combinedSale }] },
         _count: { _all: true },
         _sum: { totalAmountCents: true },
       }),
+      this.prisma.collection.groupBy({
+        by: ["paymentMethodId", "paymentMethodName"],
+        where: { kind: "Immediate", sale: { AND: [saleWhere, combinedSale] } },
+        _count: { _all: true },
+        _sum: { amountCents: true },
+      }),
     ]);
+    const grouped = [
+      ...groupedSales,
+      ...groupedPayments.map((part) => ({
+        ...part,
+        _sum: { totalAmountCents: part._sum.amountCents },
+      })),
+    ];
     const currentNameById = new Map(
       paymentMethods.map((method) => [method.id, method.name]),
     );
@@ -820,7 +834,7 @@ export class ReportsService {
       }
     >();
 
-    for (const sale of groupedSales) {
+    for (const sale of grouped) {
       const label =
         sale.paymentMethodName ||
         currentNameById.get(sale.paymentMethodId ?? "") ||
@@ -839,7 +853,7 @@ export class ReportsService {
     }
 
     const paymentIdsWithSales = new Set(
-      groupedSales.map((sale) => sale.paymentMethodId),
+      grouped.map((sale) => sale.paymentMethodId),
     );
     for (const method of paymentMethods) {
       if (!paymentIdsWithSales.has(method.id)) {

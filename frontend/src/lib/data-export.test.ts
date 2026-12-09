@@ -420,6 +420,7 @@ describe("settings data exports", () => {
                   id: "payment-1",
                   name: "Pago",
                   surchargeBasisPoints: 250,
+                  commissionBasisPoints: 325,
                   enabled: true,
                   cashHandling: false,
                   supportsInstallments: true,
@@ -437,6 +438,7 @@ describe("settings data exports", () => {
       false,
       true,
       false,
+      3.25,
     ]);
     expect((await loadDataExport("coupons"))[1]).toEqual([
       "coupon-1",

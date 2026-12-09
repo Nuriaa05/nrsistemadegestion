@@ -185,9 +185,20 @@ export class CashSessionsService {
         date: { gte: from, lte: to },
         cashReceivedAmountCents: { not: null },
       },
-      select: { totalAmountCents: true },
+      select: {
+        paymentMethodId: true,
+        paymentMethodName: true,
+        cashReceivedAmountCents: true,
+        changeAmountCents: true,
+        totalAmountCents: true,
+      },
     });
-    return sales.reduce((sum, sale) => sum + BigInt(sale.totalAmountCents), 0n);
+    return sales.reduce((sum, sale) => {
+      const cash = sale.paymentMethodId === null && sale.paymentMethodName === "Combinado"
+        ? (sale.cashReceivedAmountCents ?? 0) - (sale.changeAmountCents ?? 0)
+        : sale.totalAmountCents;
+      return sum + BigInt(cash);
+    }, 0n);
   }
 
   private async cashOrderTotals(tx: Prisma.TransactionClient, ids?: string[]) {

@@ -28,6 +28,8 @@ export interface SaleQuote {
   net: number;
   surchargeBasisPoints: number;
   surcharge: number;
+  paymentCommissionBasisPoints?: number;
+  paymentCommissionAmountCents?: number;
   total: number;
   couponId?: string;
   couponCode?: string;
@@ -153,6 +155,8 @@ export interface Sale {
   net?: number;
   surchargeBasisPoints?: number;
   surcharge?: number;
+  paymentCommissionBasisPoints?: number;
+  paymentCommissionAmountCents?: number;
   cashReceived?: number;
   change?: number;
   total: number;
@@ -221,8 +225,24 @@ export interface PaymentMethodSetting {
   name: string;
   enabled: boolean;
   surchargeBasisPoints: number;
+  commissionBasisPoints?: number;
   cashHandling: boolean;
 }
+
+export type PaymentCardPlanSetting = {
+  id: string;
+  installmentCount: number;
+  surchargeBasisPoints: number;
+  commissionBasisPoints: number;
+  enabled: boolean;
+};
+
+export type PaymentCardSetting = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  plans: PaymentCardPlanSetting[];
+};
 
 export interface LocalSettings {
   wholesaleEnabled?: boolean;
@@ -232,4 +252,5 @@ export interface LocalSettings {
   comboTicketMode?: "ComboLine" | "ComboWithComponents";
   categories: CategorySetting[];
   paymentMethods: PaymentMethodSetting[];
+  paymentCards?: PaymentCardSetting[];
 }

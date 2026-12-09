@@ -6,7 +6,7 @@ export function basisPointsToPercentInput(basisPoints: number): string {
     basisPoints < 0 ||
     basisPoints > MAX_BASIS_POINTS
   ) {
-    throw new Error("El recargo debe estar entre 0% y 100%.");
+    throw new Error("El porcentaje debe estar entre 0% y 100%.");
   }
 
   const whole = Math.floor(basisPoints / 100);
@@ -30,7 +30,7 @@ export function percentInputToBasisPoints(input: string): number {
     Number(wholePart) * 100 + Number(decimalPart.padEnd(2, "0"));
 
   if (!Number.isSafeInteger(basisPoints) || basisPoints > MAX_BASIS_POINTS) {
-    throw new Error("El recargo debe estar entre 0% y 100%.");
+    throw new Error("El porcentaje debe estar entre 0% y 100%.");
   }
 
   return basisPoints;

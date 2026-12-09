@@ -1,4 +1,20 @@
 import type { PaymentMethodSetting, Sale } from "@/lib/contracts";
+import type { CardPayment } from "@/lib/collections";
+
+export function isCardPaymentMethod(method: PaymentMethodSetting) {
+  return (
+    !method.cashHandling &&
+    (method.supportsInstallments === true ||
+      /tarjeta|cr[eé]dito|d[eé]bito/i.test(method.name))
+  );
+}
+
+export function formatCardPayment({
+  cardName,
+  installmentCount,
+}: CardPayment): string {
+  return `${cardName} · ${installmentCount} ${installmentCount === 1 ? "cuota" : "cuotas"}`;
+}
 
 export function getAvailablePaymentMethods(
   methods: PaymentMethodSetting[],

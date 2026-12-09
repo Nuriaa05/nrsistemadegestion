@@ -295,6 +295,46 @@ describe("Nueva venta cart helpers", () => {
     ).toEqual([first, second]);
   });
 
+  it("narrows the sale catalog by rubro and subrubro with or without a search", () => {
+    const matte = {
+      ...product("matte"),
+      categoryId: "protectores",
+      subcategoryId: "hidrogel",
+      compatiblePhoneModel: "Samsung Galaxy A05",
+    };
+    const glass = {
+      ...product("glass"),
+      categoryId: "protectores",
+      subcategoryId: "templados",
+      compatiblePhoneModel: matte.compatiblePhoneModel,
+    };
+    const caseProduct = {
+      ...product("case"),
+      categoryId: "fundas",
+      subcategoryId: "silicona",
+      compatiblePhoneModel: matte.compatiblePhoneModel,
+    };
+    const catalog = [matte, glass, caseProduct, combo()];
+
+    expect(
+      filterSaleCatalogItems(catalog, "", { categoryId: "protectores" }),
+    ).toEqual([matte, glass]);
+    expect(
+      filterSaleCatalogItems(catalog, "", { subcategoryId: "silicona" }),
+    ).toEqual([caseProduct]);
+    expect(
+      filterSaleCatalogItems(catalog, "  galaxy a05  ", {
+        categoryId: "protectores",
+        subcategoryId: "hidrogel",
+      }),
+    ).toEqual([matte]);
+    expect(
+      filterSaleCatalogItems(catalog, caseProduct.barcode, {
+        categoryId: "protectores",
+      }),
+    ).toEqual([]);
+  });
+
   it("confirms only with a complete valid quote and sufficient cash", () => {
     const validState = {
       hasLines: true,

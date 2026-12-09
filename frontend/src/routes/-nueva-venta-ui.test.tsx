@@ -12,7 +12,7 @@ vi.mock("@/components/app-shell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => children,
 }));
 
-it("shows phone lookup and payment methods for a draft with old financing terms", () => {
+it("shows phone lookup and keeps payment controls in the closed dialog", () => {
   const client = new QueryClient();
   client.setQueryData(["products", "active"], []);
   client.setQueryData(["combos", "active"], []);
@@ -38,21 +38,19 @@ it("shows phone lookup and payment methods for a draft with old financing terms"
       </SaleDraftContext.Provider>
     </QueryClientProvider>,
   );
+  expect(html).toMatch(/<input[^>]*aria-label="Código del producto"/);
+  expect(html).toMatch(
+    /<button[^>]*aria-label="Buscar productos"[^>]*aria-haspopup="dialog"/,
+  );
+  expect(html).not.toContain('aria-label="Filtrar por rubro"');
+  expect(html).not.toContain('aria-label="Filtrar por subrubro"');
   expect(html).toContain("Buscar cliente por teléfono");
   expect(html).not.toContain("Cliente · opcional");
-  expect(html).toContain("Medio de pago");
-  expect(html).toContain("Efectivo");
-  expect(html).toContain("Transferencia");
-  expect(html).toContain("Tarjeta");
-  expect(html).toContain("Dinero recibido");
-  expect(html).toContain(">comprobante</label>");
-  expect(html).toContain(">Facturar</label>");
-  expect(html.indexOf("Medio de pago")).toBeLessThan(
-    html.indexOf(">comprobante</label>"),
-  );
-  expect(html.indexOf(">Facturar</label>")).toBeLessThan(
-    html.indexOf("Confirmar venta"),
-  );
+  expect(html).toContain("Elegir medio de pago");
+  expect(html).not.toContain("Transferencia");
+  expect(html).not.toContain("Tarjeta");
+  expect(html).not.toContain("Dinero recibido");
+  expect(html).not.toContain(">Facturar</label>");
   expect(html).not.toContain("Lista y escala de venta");
   expect(html).not.toContain("lista de precios");
   expect(html).not.toContain("Condición de pago");
@@ -95,7 +93,7 @@ it.each([
       </QueryClientProvider>,
     );
     expect(html.includes("Completar nombre")).toBe(showsCompletion);
-    expect(html).toContain("Confirmar venta");
+    expect(html).toContain("Elegir medio de pago");
     client.clear();
   },
 );

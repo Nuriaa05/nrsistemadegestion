@@ -279,6 +279,14 @@ export function createDemoCatalog() {
         surchargeBasisPoints: 0,
         cashHandling: false,
       },
+      {
+        id: "card-installments",
+        name: "Tarjeta crédito cuotas",
+        enabled: true,
+        surchargeBasisPoints: 0,
+        cashHandling: false,
+        supportsInstallments: true,
+      },
     ],
   };
   const purchases: DemoPurchase[] = [
@@ -1007,8 +1015,109 @@ export function demoCatalogRequest(
         return undefined;
       }
     }
-    if (id === "payment-methods" && method === "GET")
-      return settings.paymentMethods;
+    if (id === "payment-cards" && (method === "POST" || method === "PATCH")) {
+      const cards = (settings.paymentCards ??= []);
+      const card = action
+        ? demoFind(cards, action, "Tarjeta no encontrada.")
+        : null;
+      if (typeof body.enabled !== "boolean") {
+        throw new DemoError(400, "Indicá si está habilitado para cobrar.");
+      }
+      if (nestedId || path.endsWith("/plans")) {
+        if (!card) throw new DemoError(404, "Tarjeta no encontrada.");
+        const existing = nestedId
+          ? demoFind(card.plans, nestedId, "Plan de tarjeta no encontrado.")
+          : null;
+        const installmentCount = demoInteger(body.installmentCount, -1);
+        const surchargeBasisPoints = demoInteger(body.surchargeBasisPoints, -1);
+        const commissionBasisPoints = demoInteger(
+          body.commissionBasisPoints,
+          -1,
+        );
+        if (
+          installmentCount < 1 ||
+          installmentCount > 120 ||
+          [surchargeBasisPoints, commissionBasisPoints].some(
+            (value) => value < 0 || value > 10_000,
+          )
+        ) {
+          throw new DemoError(
+            400,
+            "Revisá las cuotas y los porcentajes del plan.",
+          );
+        }
+        if (
+          card.plans.some(
+            (plan) =>
+              plan.id !== existing?.id &&
+              plan.installmentCount === installmentCount,
+          )
+        ) {
+          throw new DemoError(
+            409,
+            "La tarjeta ya tiene un plan con esa cantidad de cuotas.",
+          );
+        }
+        const plan = {
+          id: existing?.id ?? crypto.randomUUID(),
+          installmentCount,
+          surchargeBasisPoints,
+          commissionBasisPoints,
+          enabled: body.enabled,
+        };
+        if (existing) Object.assign(existing, plan);
+        else card.plans.push(plan);
+        card.plans.sort((a, b) => a.installmentCount - b.installmentCount);
+        return plan;
+      }
+      const name = demoText(body.name);
+      if (!name || name.length > 100)
+        throw new DemoError(400, "Ingresá el nombre de la tarjeta.");
+      if (cards.some((item) => item.id !== card?.id && item.name === name)) {
+        throw new DemoError(409, "Ya existe una tarjeta con ese nombre.");
+      }
+      const saved = {
+        id: card?.id ?? crypto.randomUUID(),
+        name,
+        enabled: body.enabled,
+        plans: card?.plans ?? [],
+      };
+      if (card) Object.assign(card, saved);
+      else cards.push(saved);
+      cards.sort((a, b) => a.name.localeCompare(b.name));
+      return saved;
+    }
+    if (id === "payment-methods") {
+      if (method === "GET") return settings.paymentMethods;
+      if (method === "PATCH" && action) {
+        const fields = [
+          "surchargeBasisPoints",
+          "commissionBasisPoints",
+        ] as const;
+        const field = fields.find((key) => body[key] !== undefined);
+        if (field) {
+          const payment = demoFind(
+            settings.paymentMethods,
+            action,
+            "Medio de pago no encontrado.",
+          );
+          const rate = body[field];
+          if (
+            typeof rate !== "number" ||
+            !Number.isInteger(rate) ||
+            rate < 0 ||
+            rate > 10_000
+          ) {
+            throw new DemoError(
+              400,
+              "El porcentaje debe estar entre 0% y 100%.",
+            );
+          }
+          payment[field] = rate;
+          return payment;
+        }
+      }
+    }
     if (method === "PATCH") {
       if (id === "business") {
         settings.business = { ...settings.business, ...body };

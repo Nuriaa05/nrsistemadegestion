@@ -43,19 +43,34 @@ export function clearAppliedCoupon(): string {
 export function filterSaleCatalogItems(
   items: SaleCatalogItem[],
   query: string,
+  {
+    categoryId,
+    subcategoryId,
+  }: { categoryId?: string; subcategoryId?: string } = {},
 ): SaleCatalogItem[] {
   const normalizedQuery = query.trim().toLocaleLowerCase("es-AR");
-  if (!normalizedQuery) return [];
+  if (!normalizedQuery && !categoryId && !subcategoryId) return [];
 
-  return items.filter(
-    (item) =>
+  return items.filter((item) => {
+    if (
+      (categoryId || subcategoryId) &&
+      (item.itemType !== "Product" ||
+        (categoryId && item.categoryId !== categoryId) ||
+        (subcategoryId && item.subcategoryId !== subcategoryId))
+    ) {
+      return false;
+    }
+
+    return (
+      !normalizedQuery ||
       item.name.toLocaleLowerCase("es-AR").includes(normalizedQuery) ||
       item.barcode.toLocaleLowerCase("es-AR").includes(normalizedQuery) ||
       (item.itemType === "Product" &&
         item.compatiblePhoneModel
           ?.toLocaleLowerCase("es-AR")
-          .includes(normalizedQuery)),
-  );
+          .includes(normalizedQuery))
+    );
+  });
 }
 
 export function canConfirmQuotedSale(

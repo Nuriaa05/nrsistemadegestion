@@ -68,7 +68,11 @@ export class CashMovementsService {
         FROM "CashSession"
       ),
       sales AS (
-        SELECT "id", "number", "status", "totalAmountCents",
+        SELECT "id", "number", "status",
+          CASE WHEN "paymentMethodId" IS NULL AND "paymentMethodName" = 'Combinado'
+            THEN "cashReceivedAmountCents" - COALESCE("changeAmountCents", 0)
+            ELSE "totalAmountCents"
+          END AS "cashAmountCents",
           ${timestamp(Prisma.sql`"date"`)} AS "sold",
           ${timestamp(Prisma.sql`"cancelledAt"`)} AS "cancelled"
         FROM "Sale"
@@ -98,7 +102,7 @@ export class CashMovementsService {
         JOIN "SalesOrder" saleOrder ON saleOrder."id" = payment."orderId"
         WHERE payment."cashSessionId" IS NOT NULL
         UNION ALL
-        SELECT 'sale:' || sale."id", 'CashSale', sale."sold", 'Venta ' || sale."number", sale."totalAmountCents",
+        SELECT 'sale:' || sale."id", 'CashSale', sale."sold", 'Venta ' || sale."number", sale."cashAmountCents",
           CASE
             WHEN sale."status" <> 'Anulada' THEN NULL
             WHEN session."closed" IS NOT NULL AND sale."cancelled" > session."closed" THEN 'VoidedAfterClose'

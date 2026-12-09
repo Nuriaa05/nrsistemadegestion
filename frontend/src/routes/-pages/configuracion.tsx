@@ -91,9 +91,23 @@ import {
   toPrinterSettingsPayload,
 } from "@/lib/desktop-printer";
 import type { PaymentMethodUpdateInput } from "@/lib/repositories/settings-repository";
+import { PaymentCardSettings } from "@/components/payment-card-settings";
 
 type Cat = CategorySetting;
 type Pay = PaymentMethodSetting;
+const PAYMENT_PERCENT_FIELDS = [
+  {
+    field: "surchargeBasisPoints",
+    label: "Recargo al cliente",
+    ariaLabel: "Recargo",
+  },
+  {
+    field: "commissionBasisPoints",
+    label: "Comisión del comercio",
+    ariaLabel: "Comisión",
+  },
+] as const;
+type PaymentPercentField = (typeof PAYMENT_PERCENT_FIELDS)[number]["field"];
 
 type CouponFormState = {
   id: string | null;
@@ -263,6 +277,7 @@ export function ConfigPage() {
     onSuccess: invalidateSettings,
   });
   const updatePaymentMethodMutation = useMutation({
+    scope: { id: "payment-method-settings" },
     mutationFn: ({
       id,
       input,
@@ -371,14 +386,6 @@ export function ConfigPage() {
 
   useEffect(() => {
     setPays(settings.paymentMethods);
-    setPaymentPercentInputs(
-      Object.fromEntries(
-        settings.paymentMethods.map((method) => [
-          method.id,
-          basisPointsToPercentInput(method.surchargeBasisPoints),
-        ]),
-      ),
-    );
   }, [settings.paymentMethods]);
 
   useEffect(() => {
@@ -425,10 +432,6 @@ export function ConfigPage() {
     try {
       const method = await createPaymentMethodMutation.mutateAsync(name);
       setPays((arr) => [...arr, method]);
-      setPaymentPercentInputs((current) => ({
-        ...current,
-        [method.id]: basisPointsToPercentInput(method.surchargeBasisPoints),
-      }));
       setNewPay("");
       toast.success("Método de pago agregado.");
     } catch (error) {
@@ -500,48 +503,47 @@ export function ConfigPage() {
       setPays((current) =>
         current.map((item) => (item.id === saved.id ? saved : item)),
       );
-      setPaymentPercentInputs((current) => ({
-        ...current,
-        [saved.id]: basisPointsToPercentInput(saved.surchargeBasisPoints),
-      }));
     } catch (error) {
-      setPays((current) =>
-        current.map((item) => (item.id === id ? persisted : item)),
-      );
-      setPaymentPercentInputs((current) => ({
-        ...current,
-        [id]: basisPointsToPercentInput(persisted.surchargeBasisPoints),
-      }));
+      if (input.name !== undefined) {
+        setPays((current) =>
+          current.map((item) =>
+            item.id === id ? { ...item, name: persisted.name } : item,
+          ),
+        );
+      }
       toast.error(
         getMutationErrorMessage(error, "No se pudo guardar el método de pago."),
       );
     }
   };
 
-  const savePaymentSurcharge = async (method: Pay, input: string) => {
-    const persisted =
-      settings.paymentMethods.find((item) => item.id === method.id) ?? method;
+  const savePaymentPercent = async (
+    method: Pay,
+    field: PaymentPercentField,
+    input: string,
+  ) => {
+    const key = `${method.id}-${field}`;
+    if (paymentPercentInputs[key] === undefined) return;
 
     try {
-      const surchargeBasisPoints = percentInputToBasisPoints(input);
-      if (surchargeBasisPoints === persisted.surchargeBasisPoints) {
-        setPaymentPercentInputs((current) => ({
-          ...current,
-          [method.id]: basisPointsToPercentInput(surchargeBasisPoints),
-        }));
-        return;
+      const basisPoints = percentInputToBasisPoints(input);
+      if (
+        updatePaymentMethodMutation.isPending ||
+        basisPoints !== (method[field] ?? 0)
+      ) {
+        await persistPaymentMethod(method.id, { [field]: basisPoints }, method);
       }
-      await persistPaymentMethod(
-        method.id,
-        { surchargeBasisPoints },
-        persisted,
-      );
     } catch (error) {
-      setPaymentPercentInputs((current) => ({
-        ...current,
-        [method.id]: basisPointsToPercentInput(persisted.surchargeBasisPoints),
-      }));
-      toast.error(getMutationErrorMessage(error, "Ingresá un recargo válido."));
+      toast.error(
+        getMutationErrorMessage(error, "Ingresá un porcentaje válido."),
+      );
+    } finally {
+      setPaymentPercentInputs((current) => {
+        if (current[key] !== input) return current;
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
     }
   };
 
@@ -865,6 +867,10 @@ export function ConfigPage() {
               title="Métodos de pago"
               description={`${pays.filter((method) => method.enabled).length} activos de ${pays.length}`}
             >
+              <p className="mb-4 text-sm text-muted-foreground">
+                El recargo se suma al total del cliente. La comisión se
+                descuenta del importe que recibe el comercio.
+              </p>
               <ul className="divide-y divide-border">
                 {pays.map((p) => {
                   const verifying = salesQuery.isLoading;
@@ -893,42 +899,58 @@ export function ConfigPage() {
                         aria-label={`Nombre del método ${p.name}`}
                         className="w-full sm:min-w-40 sm:flex-1 sm:basis-40"
                       />
-                      <div className="flex items-center gap-2">
-                        <Label
-                          htmlFor={`payment-surcharge-${p.id}`}
-                          className="text-xs text-muted-foreground"
-                        >
-                          Recargo
-                        </Label>
-                        <div className="relative w-20">
-                          <Input
-                            id={`payment-surcharge-${p.id}`}
-                            inputMode="decimal"
-                            placeholder="0"
-                            value={
-                              paymentPercentInputs[p.id] ??
-                              basisPointsToPercentInput(p.surchargeBasisPoints)
-                            }
-                            onChange={(event) =>
-                              setPaymentPercentInputs((current) => ({
-                                ...current,
-                                [p.id]: event.target.value,
-                              }))
-                            }
-                            onBlur={(event) =>
-                              void savePaymentSurcharge(
-                                p,
-                                event.currentTarget.value,
-                              )
-                            }
-                            className="pr-7 tabular-nums"
-                            aria-label={`Recargo de ${p.name}`}
-                          />
-                          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-                            %
-                          </span>
-                        </div>
-                      </div>
+                      {PAYMENT_PERCENT_FIELDS.map(
+                        ({ field, label, ariaLabel }) => {
+                          const key = `${p.id}-${field}`;
+                          const id = `payment-${key}`;
+                          return (
+                            <div
+                              key={field}
+                              className="flex items-center gap-2"
+                            >
+                              <Label
+                                htmlFor={id}
+                                className="text-xs text-muted-foreground"
+                              >
+                                {label}
+                              </Label>
+                              <div className="relative w-20">
+                                <Input
+                                  id={id}
+                                  inputMode="decimal"
+                                  value={
+                                    paymentPercentInputs[key] ??
+                                    basisPointsToPercentInput(p[field] ?? 0)
+                                  }
+                                  onChange={(event) => {
+                                    const value = event.currentTarget.value;
+                                    setPaymentPercentInputs((current) => ({
+                                      ...current,
+                                      [key]: value,
+                                    }));
+                                  }}
+                                  onBlur={(event) =>
+                                    void savePaymentPercent(
+                                      p,
+                                      field,
+                                      event.currentTarget.value,
+                                    )
+                                  }
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Enter")
+                                      event.currentTarget.blur();
+                                  }}
+                                  className="pr-7 tabular-nums"
+                                  aria-label={`${ariaLabel} de ${p.name}`}
+                                />
+                                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                                  %
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        },
+                      )}
                       <label className="flex min-h-10 items-center gap-2 text-xs text-muted-foreground">
                         <Switch
                           checked={p.cashHandling}
@@ -938,31 +960,21 @@ export function ConfigPage() {
                         />
                         Calcula vuelto
                       </label>
-                      {(
-                        [
-                          ["supportsInstallments", "Admite cuotas con tarjeta"],
-                          ["collectionEligible", "Admite cobranzas directas"],
-                        ] as const
-                      ).map(([flag, label]) => (
-                        <label
-                          key={flag}
-                          className="flex min-h-10 items-center gap-2 text-xs text-muted-foreground"
-                        >
-                          <Switch
-                            checked={p[flag] === true}
-                            disabled={updatePaymentMethodMutation.isPending}
-                            onCheckedChange={(value) =>
-                              void persistPaymentMethod(
-                                p.id,
-                                { [flag]: value },
-                                p,
-                              )
-                            }
-                            aria-label={`${label}: ${p.name}`}
-                          />
-                          {label}
-                        </label>
-                      ))}
+                      <label className="flex min-h-10 items-center gap-2 text-xs text-muted-foreground">
+                        <Switch
+                          checked={p.supportsInstallments === true}
+                          disabled={updatePaymentMethodMutation.isPending}
+                          onCheckedChange={(value) =>
+                            void persistPaymentMethod(
+                              p.id,
+                              { supportsInstallments: value },
+                              p,
+                            )
+                          }
+                          aria-label={`Admite cuotas con tarjeta: ${p.name}`}
+                        />
+                        Admite cuotas con tarjeta
+                      </label>
                       <div className="ml-auto flex items-center gap-3">
                         <Button
                           type="button"
@@ -1023,6 +1035,12 @@ export function ConfigPage() {
                 Los métodos con ventas históricas se pueden desactivar, pero no
                 borrar.
               </p>
+            </SettingsCard>
+            <SettingsCard
+              title="Tarjetas y planes"
+              description="Configurá las cuotas, el recargo y la comisión de cada tarjeta."
+            >
+              <PaymentCardSettings cards={settings.paymentCards ?? []} />
             </SettingsCard>
             <SettingsCard
               title="Cupones"

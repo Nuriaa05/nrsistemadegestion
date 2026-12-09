@@ -3,6 +3,7 @@ import type { SaleFinance, PaymentTerms } from "@/lib/collections";
 import { apiClient, getApiBaseUrl } from "@/lib/api-client";
 import { basisPointsToPercentInput } from "@/lib/payment-pricing";
 import { saleRoundingAmountCents } from "@/lib/money";
+import { formatCardPayment } from "@/lib/payment-methods";
 import {
   buildReceiptHeaderLines,
   RECEIPT_FINAL_RULE,
@@ -97,6 +98,14 @@ export type SaleReceiptResponse = {
 };
 
 export function renderFinanceReceiptLines(finance?: SaleFinance): string[] {
+  if (finance?.payments) {
+    return finance.payments.flatMap((part) => [
+      row(part.paymentMethodName, formatAmountCentsAsARS(part.amountCents)),
+      ...(part.cardPayment
+        ? [row("Tarjeta", formatCardPayment(part.cardPayment))]
+        : []),
+    ]);
+  }
   if (!finance || finance.paymentTerms === "Immediate") return [];
   return [
     row("Anticipo", formatAmountCentsAsARS(finance.upfrontAmountCents)),
@@ -337,7 +346,9 @@ function renderPricingLines(receipt: SaleReceiptResponse): string[] {
   if (receipt.totals.surchargeAmountCents > 0) {
     lines.push(
       row(
-        `Recargo ${basisPointsToPercentInput(receipt.sale.surchargeBasisPoints)}%`,
+        receipt.sale.finance?.payments
+          ? "Recargo"
+          : `Recargo ${basisPointsToPercentInput(receipt.sale.surchargeBasisPoints)}%`,
         formatAmountCentsAsARS(receipt.totals.surchargeAmountCents),
       ),
     );

@@ -9,7 +9,16 @@ import { priceListsRepository } from "@/lib/repositories/price-lists-repository"
 import { pricingContextLabel } from "@/lib/price-lists";
 import { getResolvedItemPrice, hasCurrentPricing } from "@/lib/sale-wholesale";
 import { SaleCustomerFields } from "@/components/sale-customer-fields";
+import {
+  CombinedSalePaymentFields,
+  CombinedSalePaymentSummary,
+} from "@/components/combined-sale-payment";
+import {
+  emptyCombinedMethod,
+  prepareCombinedPayment,
+} from "@/lib/combined-sale-payment";
 import { SaleCutModelFields } from "@/components/sale-cut-model-fields";
+import { SaleCatalogDialog } from "@/components/sale-catalog-dialog";
 import { SaleItemPriceEditor } from "@/components/sale-item-price-editor";
 import { Card, CardToolbar } from "@/components/ui/card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,8 +31,24 @@ import {
   useSaleDraft,
 } from "@/components/sale-draft-context";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   AlertDialog,
@@ -37,6 +62,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   type Combo,
+  type PaymentMethodSetting,
   type Product,
   type Sale,
   type SaleCatalogItem,
@@ -71,8 +97,13 @@ import {
 } from "@/lib/sale-cart";
 import { buildSaleQuoteKey, parseOptionalCashInput } from "@/lib/sale-checkout";
 import { basisPointsToPercentInput } from "@/lib/payment-pricing";
-import { resolveSelectedPaymentMethodId } from "@/lib/payment-methods";
-import { getSalePaymentMethods } from "@/lib/sale-finance-validation";
+import { SalePaymentCommission } from "@/components/sale-payment-commission";
+import {
+  formatCardPayment,
+  getAvailablePaymentMethods,
+  isCardPaymentMethod,
+  resolveSelectedPaymentMethodId,
+} from "@/lib/payment-methods";
 import type { CreateSaleInput } from "@/lib/repositories/sales-repository";
 import { getSaleableProducts } from "@/lib/product-visibility";
 import {
@@ -94,6 +125,7 @@ import {
   LoaderCircle,
   Printer,
   ScanLine,
+  Search,
   Trash2,
   Undo2,
   Wallet,
@@ -102,6 +134,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+
+const CATALOG_PAGE_SIZE = 25;
 
 export function NuevaVenta() {
   const queryClient = useQueryClient();
@@ -185,11 +219,45 @@ export function NuevaVenta() {
     [saleProducts, saleCombos],
   );
   const [search, setSearch] = useState(draft.search);
+  const [catalogDialogOpen, setCatalogDialogOpen] = useState(false);
+  const [catalogPage, setCatalogPage] = useState(0);
+  const [categoryId, setCategoryId] = useState<string>();
+  const [subcategoryId, setSubcategoryId] = useState<string>();
+  const { categories, subcategories } = useMemo(() => {
+    const categoryOptions = new Map<string, string>();
+    const subcategoryOptions = new Map<string, string>();
+
+    for (const product of saleProducts) {
+      if (!product.categoryId) continue;
+      categoryOptions.set(product.categoryId, product.category);
+      if (
+        product.subcategoryId &&
+        product.subcategory &&
+        (!categoryId || product.categoryId === categoryId)
+      ) {
+        subcategoryOptions.set(
+          product.subcategoryId,
+          categoryId
+            ? product.subcategory
+            : `${product.category} / ${product.subcategory}`,
+        );
+      }
+    }
+
+    const compareLabels = ([, a]: [string, string], [, b]: [string, string]) =>
+      a.localeCompare(b, "es-AR");
+    return {
+      categories: [...categoryOptions].sort(compareLabels),
+      subcategories: [...subcategoryOptions].sort(compareLabels),
+    };
+  }, [saleProducts, categoryId]);
   const [lines, setLines] = useState<Line[]>(draft.lines);
   const [activeLineProductId, setActiveLineProductId] = useState<string | null>(
     draft.activeLineProductId,
   );
   const [paymentMethodId, setPaymentMethodId] = useState(draft.paymentMethodId);
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [combinedPayment, setCombinedPayment] = useState(draft.combinedPayment);
   const [reviewInvoice, setReviewInvoice] = useState(
     draft.reviewInvoice ?? false,
   );
@@ -207,6 +275,14 @@ export function NuevaVenta() {
   );
   const [cashReceivedInput, setCashReceivedInput] = useState(
     draft.cashReceivedInput,
+  );
+  const [cardNameInput, setCardNameInput] = useState(draft.cardNameInput);
+  const [cardInstallmentsInput, setCardInstallmentsInput] = useState(
+    draft.cardInstallmentsInput,
+  );
+  const [paymentCardId, setPaymentCardId] = useState(draft.paymentCardId);
+  const [cardPaymentPlanId, setCardPaymentPlanId] = useState(
+    draft.cardPaymentPlanId,
   );
   const [customerName, setCustomerName] = useState(draft.customerName);
   const [customerPhone, setCustomerPhone] = useState(draft.customerPhone);
@@ -255,22 +331,73 @@ export function NuevaVenta() {
     : null;
   const inputRef = useRef<HTMLInputElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const paymentButtonRef = useRef<HTMLButtonElement>(null);
   const receiptNumber = confirmedSale?.number ?? "000000";
 
   const locked = confirmed;
   const availablePaymentMethods = useMemo(
-    () =>
-      getSalePaymentMethods(
-        settingsQuery.data?.paymentMethods ?? [],
-        checkoutTerms.paymentTerms,
-      ),
-    [settingsQuery.data?.paymentMethods, checkoutTerms.paymentTerms],
+    () => getAvailablePaymentMethods(settingsQuery.data?.paymentMethods ?? []),
+    [settingsQuery.data?.paymentMethods],
   );
   const selectedPaymentMethod = availablePaymentMethods.find(
     (method) => method.id === paymentMethodId,
   );
   const paymentLabel =
     confirmedSale?.payment ?? selectedPaymentMethod?.name ?? "";
+  const recordCardPayment =
+    selectedPaymentMethod !== undefined &&
+    isCardPaymentMethod(selectedPaymentMethod);
+  const supportsInstallments =
+    selectedPaymentMethod?.supportsInstallments === true;
+  const configuredCards = settingsQuery.data?.paymentCards ?? [];
+  const compatiblePlan = (plan: { installmentCount: number }) =>
+    supportsInstallments || plan.installmentCount === 1;
+  const useConfiguredCardPlans =
+    recordCardPayment &&
+    configuredCards.some((card) => card.plans.some(compatiblePlan));
+  const availableCards = useConfiguredCardPlans
+    ? configuredCards.filter(
+        (card) =>
+          card.enabled &&
+          card.plans.some((plan) => plan.enabled && compatiblePlan(plan)),
+      )
+    : [];
+  const selectedCard = availableCards.find((card) => card.id === paymentCardId);
+  const availableCardPlans =
+    selectedCard?.plans.filter(
+      (plan) => plan.enabled && compatiblePlan(plan),
+    ) ?? [];
+  const selectedCardPlan = availableCardPlans.find(
+    (plan) => plan.id === cardPaymentPlanId,
+  );
+  const cardName = cardNameInput.trim();
+  const cardInstallmentCount = supportsInstallments
+    ? Number(cardInstallmentsInput)
+    : 1;
+  let cardPaymentIssue: string | null = null;
+  if (useConfiguredCardPlans) {
+    if (availableCards.length === 0) {
+      cardPaymentIssue = "No hay planes habilitados para este medio de pago.";
+    } else if (!selectedCard) {
+      cardPaymentIssue = "Elegí la tarjeta.";
+    } else if (!selectedCardPlan) {
+      cardPaymentIssue = "Elegí el plan de cuotas.";
+    }
+  } else if (recordCardPayment) {
+    if (!cardName) {
+      cardPaymentIssue = "Ingresá el nombre de la tarjeta.";
+    } else if (
+      !Number.isInteger(cardInstallmentCount) ||
+      cardInstallmentCount < 1 ||
+      cardInstallmentCount > 120
+    ) {
+      cardPaymentIssue = "Ingresá una cantidad de cuotas entre 1 y 120.";
+    }
+  }
+  const cardPayment =
+    recordCardPayment && !useConfiguredCardPlans && !cardPaymentIssue
+      ? { cardName, installmentCount: cardInstallmentCount }
+      : undefined;
   const negativeStockWarnings = useMemo(
     () => getNegativeStockWarnings(lines, stockByProductId),
     [lines, stockByProductId],
@@ -287,21 +414,49 @@ export function NuevaVenta() {
       })),
     [lines],
   );
-  const searchCandidates = useMemo(() => {
-    const matches = filterSaleCatalogItems(saleCatalogItems, search);
-    const exact = findCatalogItemByBarcode(matches, search.trim())?.item;
+  const catalogMatches = useMemo(() => {
+    if (!catalogDialogOpen) return [];
+    if (!search.trim() && !categoryId && !subcategoryId) {
+      return saleCatalogItems;
+    }
+    const matches = filterSaleCatalogItems(saleCatalogItems, search, {
+      categoryId,
+      subcategoryId,
+    });
+    const exact = search.trim()
+      ? findCatalogItemByBarcode(matches, search)?.item
+      : undefined;
     return exact
-      ? [exact, ...matches.filter((item) => item !== exact).slice(0, 59)]
-      : matches.slice(0, 60);
-  }, [saleCatalogItems, search]);
+      ? [exact, ...matches.filter((item) => item !== exact)]
+      : matches;
+  }, [catalogDialogOpen, saleCatalogItems, search, categoryId, subcategoryId]);
+  const lastCatalogPage = Math.max(
+    0,
+    Math.ceil(catalogMatches.length / CATALOG_PAGE_SIZE) - 1,
+  );
+  const currentCatalogPage = Math.min(catalogPage, lastCatalogPage);
+  const catalogOffset = currentCatalogPage * CATALOG_PAGE_SIZE;
+  const visibleCatalogItems = catalogMatches.slice(
+    catalogOffset,
+    catalogOffset + CATALOG_PAGE_SIZE,
+  );
   const previewInput = {
     customerId: checkoutTerms.customerId,
     items: catalogLines,
-    catalogItems: searchCandidates.map((item) => ({
+  };
+  const catalogPreviewInput = {
+    ...previewInput,
+    catalogItems: visibleCatalogItems.map((item) => ({
       itemType: item.itemType,
       itemId: item.id,
     })),
   };
+  const catalogPreviewQuery = useQuery({
+    queryKey: ["sale-catalog-prices", catalogPreviewInput],
+    queryFn: () => priceListsRepository.preview(catalogPreviewInput),
+    enabled: catalogDialogOpen && !locked && visibleCatalogItems.length > 0,
+    retry: false,
+  });
   const quoteLines = catalogLines.map((item, index) => ({
     ...item,
     manualBasePriceAmountCents: lines[index].manualBasePriceAmountCents,
@@ -321,7 +476,7 @@ export function NuevaVenta() {
   const quoteAllowsNegativeStock = negativeStockWarnings.length > 0;
   let cashReceivedAmountCents: number | undefined;
   let cashInputError: string | null = null;
-  if (selectedPaymentMethod?.cashHandling) {
+  if (!combinedPayment && selectedPaymentMethod?.cashHandling) {
     try {
       cashReceivedAmountCents = parseOptionalCashInput(cashReceivedInput);
     } catch {
@@ -333,6 +488,7 @@ export function NuevaVenta() {
     pricingOnly: true,
     items: quoteLines,
     paymentMethodId,
+    cardPaymentPlanId: combinedPayment ? undefined : selectedCardPlan?.id,
     deliveryStatus: delivery,
     allowNegativeStock: quoteAllowsNegativeStock,
     couponCode: appliedCouponCode || undefined,
@@ -342,6 +498,8 @@ export function NuevaVenta() {
       "sale-price",
       priceInput,
       previewQuery.data?.fingerprint,
+      selectedCard?.name,
+      selectedCardPlan,
       pricingRevision,
     ],
     queryFn: () => salesRepository.quote(priceInput),
@@ -355,6 +513,25 @@ export function NuevaVenta() {
     retry: false,
   });
   const priceReady = Boolean(priceQuery.data && !priceQuery.isPlaceholderData);
+  const netToSplit =
+    priceReady && priceQuery.data
+      ? pesosToAmountCents(priceQuery.data.net)
+      : undefined;
+  const combined = combinedPayment
+    ? prepareCombinedPayment(
+        combinedPayment,
+        availablePaymentMethods,
+        configuredCards,
+        netToSplit,
+      )
+    : undefined;
+  const checkoutPaymentInput = combinedPayment
+    ? { combinedPayment: combined?.input }
+    : {
+        paymentMethodId,
+        cardPaymentPlanId: selectedCardPlan?.id,
+        cashReceivedAmountCents,
+      };
   const quoteQuery = useQuery({
     queryKey: [
       ...buildSaleQuoteKey({
@@ -367,17 +544,22 @@ export function NuevaVenta() {
         allowNegativeStock: quoteAllowsNegativeStock,
       }),
       previewQuery.data?.fingerprint,
+      selectedCard?.name,
+      selectedCardPlan,
+      combinedPayment
+        ? (combined?.input ?? "incomplete-combined-payment")
+        : null,
+      combinedPayment ? configuredCards : null,
       pricingRevision,
     ],
     queryFn: () =>
       salesRepository.quote({
         ...checkoutTerms,
+        ...checkoutPaymentInput,
         items: quoteLines,
-        paymentMethodId,
         deliveryStatus: delivery,
         allowNegativeStock: quoteAllowsNegativeStock,
         couponCode: appliedCouponCode || undefined,
-        cashReceivedAmountCents,
       }),
     enabled:
       !locked &&
@@ -386,6 +568,7 @@ export function NuevaVenta() {
       quoteLines.length > 0 &&
       Boolean(selectedPaymentMethod) &&
       !cashInputError &&
+      (!combinedPayment || Boolean(combined?.input)) &&
       priceReady &&
       !priceQuery.isFetching &&
       !priceQuery.error,
@@ -455,12 +638,6 @@ export function NuevaVenta() {
           : (catalogPrice?.price ?? line.product.price),
     };
   });
-  const effectivePrice = (item: SaleCatalogItem) =>
-    getResolvedItemPrice(
-      previewQuery.data?.catalogPrices,
-      item.itemType,
-      item.id,
-    );
   const subtotal =
     displayLines.reduce(
       (total, line) =>
@@ -478,6 +655,10 @@ export function NuevaVenta() {
           (confirmedSale.subtotal ?? subtotal) - (confirmedSale.discount ?? 0),
         surchargeBasisPoints: confirmedSale.surchargeBasisPoints ?? 0,
         surcharge: confirmedSale.surcharge ?? 0,
+        paymentCommissionBasisPoints:
+          confirmedSale.paymentCommissionBasisPoints,
+        paymentCommissionAmountCents:
+          confirmedSale.paymentCommissionAmountCents,
         total: confirmedSale.total,
         couponCode: confirmedSale.couponCode,
         cashReceived: confirmedSale.cashReceived ?? null,
@@ -487,6 +668,13 @@ export function NuevaVenta() {
     : null;
   const pricing: SaleQuote | null | undefined =
     confirmedPricing ?? (lines.length > 0 ? currentPricing : undefined);
+  const paymentDialogPricing = combinedPayment
+    ? combined?.input && !quoteQuery.isPlaceholderData
+      ? quoteQuery.data
+      : undefined
+    : useConfiguredCardPlans && !selectedCardPlan
+      ? undefined
+      : pricing;
   const finalSubtotal = pricing?.subtotal ?? subtotal;
   const baseSubtotal = displayLines.reduce(
     (total, line) => total + line.qty * pesosToAmountCents(line.cartPrice),
@@ -503,6 +691,7 @@ export function NuevaVenta() {
       })
     : 0;
   const cashInputMissing =
+    !combinedPayment &&
     selectedPaymentMethod?.cashHandling === true &&
     cashReceivedInput.trim().length === 0;
   const cutLines = lines.filter(
@@ -524,6 +713,7 @@ export function NuevaVenta() {
         : null;
   const canSubmitQuotedSale =
     !cutIssue &&
+    (combinedPayment ? Boolean(combined?.input) : !cardPaymentIssue) &&
     canConfirmQuotedSale({
       hasLines: lines.length > 0,
       hasPaymentMethod: Boolean(selectedPaymentMethod),
@@ -548,10 +738,18 @@ export function NuevaVenta() {
   const quoteErrorMessage = quoteError
     ? getSaleCreationErrorMessage(quoteError)
     : null;
+  const paymentEntryIssue =
+    lines.length === 0
+      ? "Agregá al menos un producto para empezar."
+      : (cutIssue ??
+        (availablePaymentMethods.length === 0
+          ? "Activá al menos un medio de pago en Configuración."
+          : null));
   const quoteBlockingMessage =
     lines.length === 0
       ? "Agregá al menos un producto para empezar."
       : (cutIssue ??
+        (combinedPayment ? combined?.issue : cardPaymentIssue) ??
         (!selectedPaymentMethod
           ? "Seleccioná un medio de pago habilitado."
           : (cashInputError ??
@@ -585,6 +783,11 @@ export function NuevaVenta() {
       couponInput,
       appliedCouponCode,
       cashReceivedInput,
+      cardNameInput,
+      cardInstallmentsInput,
+      paymentCardId,
+      cardPaymentPlanId,
+      combinedPayment,
       customerName,
       customerPhone,
     }));
@@ -600,6 +803,11 @@ export function NuevaVenta() {
     couponInput,
     appliedCouponCode,
     cashReceivedInput,
+    cardNameInput,
+    cardInstallmentsInput,
+    paymentCardId,
+    cardPaymentPlanId,
+    combinedPayment,
     customerName,
     customerPhone,
     confirmed,
@@ -623,6 +831,7 @@ export function NuevaVenta() {
     setActiveLineProductId(null);
     setConfirmed(false);
     setConfirmedSale(null);
+    setPaymentDialogOpen(false);
     setReviewInvoice(false);
     setFiscalDialog(null);
     setCancelled(null);
@@ -633,6 +842,11 @@ export function NuevaVenta() {
     setCouponInput("");
     setAppliedCouponCode("");
     setCashReceivedInput("");
+    setCardNameInput("");
+    setCardInstallmentsInput("");
+    setPaymentCardId("");
+    setCardPaymentPlanId("");
+    setCombinedPayment(undefined);
     setCustomerName("");
     setCustomerPhone("");
     setDelivery("Entregado");
@@ -640,6 +854,8 @@ export function NuevaVenta() {
       resolveSelectedPaymentMethodId("", availablePaymentMethods),
     );
     setSearch("");
+    setCatalogDialogOpen(false);
+    setCatalogPage(0);
     inputRef.current?.focus();
   };
 
@@ -678,15 +894,13 @@ export function NuevaVenta() {
     setCancelReason("");
   };
 
-  const filtered = previewReady
-    ? searchCandidates.filter((item) => effectivePrice(item))
-    : searchCandidates;
-
   useEffect(() => {
     const handleQuantityShortcut = (event: KeyboardEvent) => {
       if (
         locked ||
         pendingRecovery ||
+        paymentDialogOpen ||
+        catalogDialogOpen ||
         createSaleMutation.isPending ||
         !event.altKey ||
         event.ctrlKey ||
@@ -726,11 +940,14 @@ export function NuevaVenta() {
     lines,
     locked,
     pendingRecovery,
+    paymentDialogOpen,
+    catalogDialogOpen,
     createSaleMutation.isPending,
   ]);
 
   const acceptConfirmedSale = (sale: Sale, openInvoiceReview: boolean) => {
     setUncertainAttempt(false);
+    setPaymentDialogOpen(false);
     setConfirmedSale(sale);
     setReviewInvoice(openInvoiceReview);
     if (openInvoiceReview) setFiscalDialog("review");
@@ -767,6 +984,9 @@ export function NuevaVenta() {
     if (definitiveRejection) {
       setSaleAttempt(releaseWholesaleSaleAttempt());
       setUncertainAttempt(false);
+      if (selectedCardPlan || combinedPayment) {
+        void queryClient.invalidateQueries({ queryKey: ["settings"] });
+      }
       if (isSalePriceChanged(error)) {
         setPricingRevision((revision) => revision + 1);
         void previewQuery.refetch();
@@ -912,26 +1132,29 @@ export function NuevaVenta() {
     });
   };
 
-  const submitCatalogSearch = async () => {
-    const query = search.trim();
-    if (!query || locked) return;
+  const openCatalog = () => {
+    setCatalogPage(0);
+    setCatalogDialogOpen(true);
+  };
 
-    const barcodeMatch = findCatalogItemByBarcode(saleCatalogItems, query);
-    if (!barcodeMatch && filtered.length > 0) {
-      const [onlyMatch] = filtered;
-      if (
-        filtered.length === 1 &&
-        (onlyMatch.itemType !== "Product" || !onlyMatch.filmPackId)
-      ) {
-        addProduct(onlyMatch);
-        setSearch("");
-      }
+  const selectCatalogItem = (item: SaleCatalogItem) => {
+    addProduct(item);
+    setSearch("");
+    setCatalogDialogOpen(false);
+  };
+
+  const submitCatalogSearch = async () => {
+    if (locked) return;
+    const query = search.trim();
+    if (!query) {
+      openCatalog();
       return;
     }
 
     try {
       const found =
-        (await catalogRepository.findByBarcode(query)) ?? barcodeMatch;
+        (await catalogRepository.findByBarcode(query)) ??
+        findCatalogItemByBarcode(saleCatalogItems, query);
       if (found) {
         addProduct(
           found.itemType === "Combo"
@@ -939,10 +1162,10 @@ export function NuevaVenta() {
             : (saleProducts.find((product) => product.id === found.item.id) ??
                 found.item),
         );
+        setSearch((current) => (current.trim() === query ? "" : current));
       } else {
-        toast.error("Producto o combo no encontrado.");
+        openCatalog();
       }
-      setSearch((current) => (current.trim() === query ? "" : current));
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -951,11 +1174,6 @@ export function NuevaVenta() {
       );
     }
     inputRef.current?.focus();
-  };
-
-  const handleCatalogSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    void submitCatalogSearch();
   };
 
   const submitSale = async (allowNegativeStock: boolean) => {
@@ -977,11 +1195,12 @@ export function NuevaVenta() {
     try {
       const payload: CreateSaleInput = {
         ...checkoutTerms,
+        ...checkoutPaymentInput,
         reviewInvoice: reviewInvoice || undefined,
         expectedPricingFingerprint: quoteQuery.data?.pricing?.fingerprint,
         customerName: customerName.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
-        paymentMethodId,
+        cardPayment: combinedPayment ? undefined : cardPayment,
         deliveryStatus: delivery,
         items: quoteLines.map((item, index) => {
           const line = lines[index];
@@ -1000,7 +1219,6 @@ export function NuevaVenta() {
         }),
         allowNegativeStock,
         couponCode: appliedCouponCode || undefined,
-        cashReceivedAmountCents,
       };
       const attempt = resolveWholesaleSaleAttempt(saleAttempt, payload);
       setSaleAttempt({
@@ -1069,76 +1287,42 @@ export function NuevaVenta() {
         className="grid min-w-0 grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-5 items-start pb-20 xl:pb-0"
       >
         <div className="flex min-w-0 flex-col gap-5">
-          <Card>
-            <form onSubmit={handleCatalogSearch} className="app-card-body">
-              <div className="relative">
-                <ScanLine className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-accent" />
+          <Card className="app-card-body">
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <ScanLine className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-accent" />
                 <Input
                   ref={inputRef}
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (isScannerSubmitKey(e.key)) {
-                      e.preventDefault();
+                  onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (isScannerSubmitKey(event.key)) {
+                      event.preventDefault();
                       void submitCatalogSearch();
                     }
                   }}
-                  aria-label="Buscar producto o combo por nombre o código"
-                  aria-describedby="sale-catalog-model-search"
-                  placeholder="Nombre, código o modelo de celular"
+                  aria-label="Código del producto"
+                  placeholder="Ingresá o escaneá un código"
                   className="h-14 pl-12 text-base placeholder:text-muted-foreground"
                   autoComplete="off"
                   disabled={locked}
                   autoFocus
                 />
-                <span id="sale-catalog-model-search" className="sr-only">
-                  También podés buscar láminas por modelo de celular.
-                </span>
-                {!locked && filtered.length > 0 && (
-                  <div className="absolute z-10 top-full left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-card border border-border rounded-md shadow-sm">
-                    {filtered.map((p) => {
-                      const film =
-                        p.itemType === "Product" && p.filmPackId ? p : null;
-                      const price = effectivePrice(p);
-                      return (
-                        <button
-                          key={getCartItemKey(p)}
-                          type="button"
-                          onClick={() => {
-                            addProduct(p);
-                            setSearch("");
-                          }}
-                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-muted"
-                        >
-                          <span className="min-w-0">
-                            <span>{film?.compatiblePhoneModel ?? p.name}</span>
-                            {film ? (
-                              <span className="block text-xs text-muted-foreground">
-                                {[film.subcategory, film.filmPack?.name]
-                                  .filter(Boolean)
-                                  .join(" · ") || film.name}
-                              </span>
-                            ) : p.itemType === "Combo" ? (
-                              <span className="ml-2 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
-                                Combo
-                              </span>
-                            ) : null}
-                          </span>
-                          <span className="shrink-0 text-right text-muted-foreground tabular-nums">
-                            {formatARS(price?.price ?? p.price)}
-                            {price && price.price !== price.habitualPrice ? (
-                              <span className="ml-2 text-xs text-muted-foreground">
-                                Habitual {formatARS(price.habitualPrice)}
-                              </span>
-                            ) : null}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
-            </form>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-14 w-14 shrink-0 text-accent [&_svg]:size-5"
+                onClick={openCatalog}
+                aria-label="Buscar productos"
+                aria-haspopup="dialog"
+                aria-expanded={catalogDialogOpen}
+                disabled={locked}
+              >
+                <Search aria-hidden="true" />
+              </Button>
+            </div>
           </Card>
 
           <Card className="overflow-hidden">
@@ -1439,7 +1623,11 @@ export function NuevaVenta() {
               )}
               {(pricing?.surcharge ?? 0) > 0 && (
                 <Row
-                  label={`Recargo ${paymentLabel} ${basisPointsToPercentInput(pricing?.surchargeBasisPoints ?? 0)}%`}
+                  label={
+                    pricing?.finance?.payments
+                      ? "Recargo"
+                      : `Recargo ${paymentLabel} ${basisPointsToPercentInput(pricing?.surchargeBasisPoints ?? 0)}%`
+                  }
                   value={formatARS(pricing?.surcharge ?? 0)}
                   muted
                 />
@@ -1461,6 +1649,21 @@ export function NuevaVenta() {
                   {formatARS(saleTotal)}
                 </span>
               </div>
+              {locked && pricing && !cancelled && (
+                <SalePaymentCommission {...pricing} />
+              )}
+              {locked && pricing?.finance?.payments && (
+                <CombinedSalePaymentSummary
+                  payments={pricing.finance.payments}
+                  showCommission
+                />
+              )}
+              {pricing?.finance?.cardPayment && (
+                <Row
+                  label="Tarjeta"
+                  value={formatCardPayment(pricing.finance.cardPayment)}
+                />
+              )}
               {pricing?.finance?.paymentTerms === "DirectInstallments" ? (
                 <p className="text-xs text-muted-foreground">
                   {pricing.finance.installments.length} cuotas mensuales ·
@@ -1472,13 +1675,13 @@ export function NuevaVenta() {
                   · {pricing.finance.cardPlan.processor}
                 </p>
               ) : null}
-              {pricing?.cashReceived != null && (
+              {locked && pricing?.cashReceived != null && (
                 <Row
                   label="Dinero recibido"
                   value={formatARS(pricing.cashReceived)}
                 />
               )}
-              {pricing?.change != null && (
+              {locked && pricing?.change != null && (
                 <Row label="Vuelto" value={formatARS(pricing.change)} />
               )}
             </div>
@@ -1486,13 +1689,11 @@ export function NuevaVenta() {
             {!locked ? (
               <section
                 className="mt-5 space-y-4 border-t border-border pt-4"
-                aria-labelledby="sale-payment-title"
+                aria-labelledby="sale-customer-title"
               >
-                <div>
-                  <h3 id="sale-payment-title" className="text-sm font-semibold">
-                    Cliente y forma de pago
-                  </h3>
-                </div>
+                <h3 id="sale-customer-title" className="text-sm font-semibold">
+                  Cliente
+                </h3>
                 <SaleCustomerFields
                   key={customerFieldsKey}
                   customerId={customerId}
@@ -1512,99 +1713,6 @@ export function NuevaVenta() {
                     setCustomerPhone(phone);
                   }}
                 />
-                <div className="space-y-3 border-t border-border pt-4">
-                  <h3 className="text-sm font-medium">Medio de pago</h3>
-                  {availablePaymentMethods.length === 0 ? (
-                    <p className="rounded-md bg-warning/10 p-3 text-sm">
-                      Activá al menos un medio de pago en Configuración.
-                    </p>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {availablePaymentMethods.map((method) => (
-                        <PagoBtn
-                          key={method.id}
-                          icon={getPaymentMethodIcon(method.name)}
-                          label={method.name}
-                          active={paymentMethodId === method.id}
-                          onClick={() => {
-                            if (paymentMethodId === method.id) return;
-                            setPaymentMethodId(method.id);
-                            setCashReceivedInput("");
-                            setSaleError(null);
-                          }}
-                          disabled={createSaleMutation.isPending}
-                        />
-                      ))}
-                    </div>
-                  )}
-                  {selectedPaymentMethod?.cashHandling && (
-                    <div className="space-y-1.5 pt-2">
-                      <Label
-                        htmlFor="cash-received"
-                        className="text-xs text-muted-foreground"
-                      >
-                        Dinero recibido
-                      </Label>
-                      <Input
-                        id="cash-received"
-                        inputMode="decimal"
-                        value={cashReceivedInput}
-                        onChange={(event) => {
-                          setCashReceivedInput(event.target.value);
-                          setSaleError(null);
-                        }}
-                        placeholder="Ej. $10.000"
-                      />
-                      {cashInputMissing && lines.length > 0 && (
-                        <p className="text-xs text-muted-foreground">
-                          Ingresá el importe para habilitar la confirmación.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <fieldset className="min-w-0">
-                  <legend className="mb-2 text-sm font-medium">
-                    Comprobante
-                  </legend>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <label className="flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm has-checked:border-accent has-checked:bg-accent/10">
-                      <input
-                        type="radio"
-                        name="sale-receipt"
-                        className="accent-primary"
-                        checked={!reviewInvoice}
-                        onChange={() => setReviewInvoice(false)}
-                      />
-                      comprobante
-                    </label>
-                    <label className="flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm has-checked:border-accent has-checked:bg-accent/10 has-disabled:opacity-60">
-                      <input
-                        type="radio"
-                        name="sale-receipt"
-                        className="accent-primary"
-                        checked={reviewInvoice}
-                        disabled={!billingEnabled}
-                        onChange={() => setReviewInvoice(true)}
-                      />
-                      Facturar
-                    </label>
-                  </div>
-                  {!billingEnabled && (
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {fiscalSettings.isPending
-                        ? "Consultando la configuración fiscal…"
-                        : fiscalSettings.isError
-                          ? "No se pudo consultar la configuración fiscal."
-                          : "Habilitá la emisión en Configuración → Facturación."}
-                    </p>
-                  )}
-                  {!reviewInvoice && fiscalSettings.data?.automatic && (
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      La facturación automática sigue activa.
-                    </p>
-                  )}
-                </fieldset>
               </section>
             ) : null}
 
@@ -1693,13 +1801,13 @@ export function NuevaVenta() {
               </div>
             )}
 
-            {!locked && quoteBlockingMessage ? (
+            {!locked && paymentEntryIssue ? (
               <div
                 id="sale-confirmation-issue"
                 role="status"
                 className="mt-4 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
               >
-                {quoteBlockingMessage}
+                {paymentEntryIssue}
               </div>
             ) : null}
             {!locked && priceQuery.isFetching && lines.length > 0 ? (
@@ -1708,7 +1816,7 @@ export function NuevaVenta() {
                 Actualizando total...
               </p>
             ) : null}
-            {saleError && (
+            {saleError && !paymentDialogOpen && (
               <div
                 role="alert"
                 className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
@@ -1720,22 +1828,18 @@ export function NuevaVenta() {
             <div className="mt-5 space-y-2">
               {!locked && (
                 <Button
+                  ref={paymentButtonRef}
+                  type="button"
                   className="w-full"
+                  aria-haspopup="dialog"
+                  aria-expanded={paymentDialogOpen}
                   aria-describedby={
-                    quoteBlockingMessage ? "sale-confirmation-issue" : undefined
+                    paymentEntryIssue ? "sale-confirmation-issue" : undefined
                   }
-                  onClick={() => void confirmSale()}
-                  disabled={
-                    !canSubmitQuotedSale ||
-                    reviewUnavailable ||
-                    createSaleMutation.isPending
-                  }
+                  onClick={() => setPaymentDialogOpen(true)}
+                  disabled={Boolean(paymentEntryIssue)}
                 >
-                  {createSaleMutation.isPending
-                    ? "Confirmando..."
-                    : reviewInvoice
-                      ? "Confirmar y revisar factura"
-                      : "Confirmar venta"}
+                  <Wallet /> Elegir medio de pago
                 </Button>
               )}
               {locked && !cancelled && (
@@ -1883,11 +1987,9 @@ export function NuevaVenta() {
                 {(pricing?.surcharge ?? 0) > 0 && (
                   <div className="flex justify-between gap-2">
                     <span className="truncate">
-                      Recargo{" "}
-                      {basisPointsToPercentInput(
-                        pricing?.surchargeBasisPoints ?? 0,
-                      )}
-                      %
+                      {pricing?.finance?.payments
+                        ? "Recargo"
+                        : `Recargo ${basisPointsToPercentInput(pricing?.surchargeBasisPoints ?? 0)}%`}
                     </span>
                     <span className="tabular-nums">
                       {formatARS(pricing?.surcharge ?? 0)}
@@ -1908,6 +2010,11 @@ export function NuevaVenta() {
                   <span>Pago</span>
                   <span>{paymentLabel || "Sin método"}</span>
                 </div>
+                {pricing?.finance?.payments && (
+                  <CombinedSalePaymentSummary
+                    payments={pricing.finance.payments}
+                  />
+                )}
                 {pricing?.finance?.paymentTerms === "DirectInstallments" ? (
                   <div className="my-2 border-y border-dashed border-border py-2">
                     <div>
@@ -2005,6 +2112,366 @@ export function NuevaVenta() {
           </Button>
         </div>
       ) : null}
+
+      <SaleCatalogDialog
+        open={catalogDialogOpen && !locked}
+        onOpenChange={setCatalogDialogOpen}
+        returnFocus={() => inputRef.current?.focus()}
+        search={search}
+        onSearchChange={(value) => {
+          setSearch(value);
+          setCatalogPage(0);
+        }}
+        onSearchSubmit={() => {
+          if (!search.trim()) return;
+          const item =
+            findCatalogItemByBarcode(catalogMatches, search)?.item ??
+            (catalogMatches.length === 1 ? catalogMatches[0] : undefined);
+          if (item) selectCatalogItem(item);
+        }}
+        categories={categories}
+        categoryId={categoryId}
+        onCategoryChange={(id) => {
+          setCategoryId(id);
+          setSubcategoryId(undefined);
+          setCatalogPage(0);
+        }}
+        subcategories={subcategories}
+        subcategoryId={subcategoryId}
+        onSubcategoryChange={(id) => {
+          setSubcategoryId(id);
+          setCatalogPage(0);
+        }}
+        items={visibleCatalogItems}
+        prices={catalogPreviewQuery.data?.catalogPrices}
+        pricesLoading={catalogPreviewQuery.isPending}
+        pricesError={catalogPreviewQuery.isError}
+        onSelect={selectCatalogItem}
+        page={currentCatalogPage}
+        offset={catalogOffset}
+        total={catalogMatches.length}
+        hasNextPage={currentCatalogPage < lastCatalogPage}
+        onPageChange={setCatalogPage}
+      />
+
+      <Dialog
+        open={paymentDialogOpen}
+        onOpenChange={(open) => {
+          if (!createSaleMutation.isPending) setPaymentDialogOpen(open);
+        }}
+      >
+        <DialogContent
+          className="sm:max-w-lg"
+          onCloseAutoFocus={(event) => {
+            if (paymentButtonRef.current) {
+              event.preventDefault();
+              paymentButtonRef.current.focus();
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Medio de pago</DialogTitle>
+            <DialogDescription>Elegí cómo se cobró la venta.</DialogDescription>
+          </DialogHeader>
+
+          <fieldset
+            className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3"
+            aria-label="Métodos habilitados"
+            disabled={createSaleMutation.isPending}
+          >
+            {availablePaymentMethods.map((method) => (
+              <PagoBtn
+                key={method.id}
+                icon={getPaymentMethodIcon(method)}
+                label={method.name}
+                active={!combinedPayment && paymentMethodId === method.id}
+                onClick={() => {
+                  setCombinedPayment(undefined);
+                  setSaleError(null);
+                  if (paymentMethodId === method.id) return;
+                  setPaymentMethodId(method.id);
+                  setCashReceivedInput("");
+                  setCardNameInput("");
+                  setCardInstallmentsInput("");
+                  setPaymentCardId("");
+                  setCardPaymentPlanId("");
+                  setSaleError(null);
+                }}
+              />
+            ))}
+            {availablePaymentMethods.length > 1 && (
+              <PagoBtn
+                icon={<Wallet className="h-4 w-4" />}
+                label="Combinado"
+                active={Boolean(combinedPayment)}
+                onClick={() => {
+                  setCombinedPayment(
+                    (previous) =>
+                      previous ?? {
+                        firstAmount: "",
+                        methods: [
+                          emptyCombinedMethod(paymentMethodId),
+                          emptyCombinedMethod(),
+                        ],
+                      },
+                  );
+                  setSaleError(null);
+                }}
+              />
+            )}
+          </fieldset>
+
+          {combinedPayment && (
+            <CombinedSalePaymentFields
+              value={combinedPayment}
+              methods={availablePaymentMethods}
+              cards={configuredCards}
+              netAmountCents={netToSplit}
+              firstAmountCents={combined?.firstAmountCents}
+              disabled={createSaleMutation.isPending}
+              onChange={(next) => {
+                setCombinedPayment(next);
+                setSaleError(null);
+              }}
+            />
+          )}
+
+          {!combinedPayment &&
+            useConfiguredCardPlans &&
+            availableCards.length > 0 && (
+              <fieldset
+                className="grid min-w-0 gap-3 sm:grid-cols-2"
+                aria-label="Tarjeta y plan"
+              >
+                <div className="space-y-2">
+                  <Label htmlFor="sale-payment-card">Tarjeta</Label>
+                  <Select
+                    value={selectedCard?.id ?? ""}
+                    disabled={createSaleMutation.isPending}
+                    onValueChange={(id) => {
+                      setPaymentCardId(id);
+                      setCardPaymentPlanId("");
+                      setSaleError(null);
+                    }}
+                  >
+                    <SelectTrigger id="sale-payment-card" className="w-full">
+                      <SelectValue placeholder="Elegir tarjeta" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableCards.map((card) => (
+                        <SelectItem key={card.id} value={card.id}>
+                          {card.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="sale-card-plan">Plan de cuotas</Label>
+                  <Select
+                    value={selectedCardPlan?.id ?? ""}
+                    disabled={!selectedCard || createSaleMutation.isPending}
+                    onValueChange={(id) => {
+                      setCardPaymentPlanId(id);
+                      setSaleError(null);
+                    }}
+                  >
+                    <SelectTrigger id="sale-card-plan" className="w-full">
+                      <SelectValue placeholder="Elegir plan" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableCardPlans.map((plan) => (
+                        <SelectItem key={plan.id} value={plan.id}>
+                          {plan.installmentCount}{" "}
+                          {plan.installmentCount === 1 ? "cuota" : "cuotas"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </fieldset>
+            )}
+
+          {!combinedPayment && recordCardPayment && !useConfiguredCardPlans && (
+            <fieldset
+              className="grid min-w-0 gap-3 sm:grid-cols-[1fr_9rem]"
+              aria-label="Datos de la tarjeta"
+              disabled={createSaleMutation.isPending}
+            >
+              <div className="space-y-2">
+                <Label htmlFor="sale-card-name">Tarjeta</Label>
+                <Input
+                  id="sale-card-name"
+                  value={cardNameInput}
+                  placeholder="Ej. Tuya o Visa"
+                  maxLength={100}
+                  required
+                  onChange={(event) => {
+                    setCardNameInput(event.target.value);
+                    setSaleError(null);
+                  }}
+                />
+              </div>
+              {selectedPaymentMethod?.supportsInstallments && (
+                <div className="space-y-2">
+                  <Label htmlFor="sale-card-installments">
+                    Cantidad de cuotas
+                  </Label>
+                  <Input
+                    id="sale-card-installments"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={120}
+                    step={1}
+                    placeholder="Ej. 6"
+                    required
+                    value={cardInstallmentsInput}
+                    onChange={(event) => {
+                      setCardInstallmentsInput(event.target.value);
+                      setSaleError(null);
+                    }}
+                  />
+                </div>
+              )}
+            </fieldset>
+          )}
+
+          <div className="space-y-2 rounded-md border border-border p-3 text-sm">
+            {!combinedPayment && (paymentDialogPricing?.surcharge ?? 0) > 0 && (
+              <Row
+                label="Recargo al cliente"
+                value={formatARS(paymentDialogPricing?.surcharge ?? 0)}
+              />
+            )}
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <span>Total a cobrar</span>
+              <output className="text-lg tabular-nums">
+                {paymentDialogPricing
+                  ? formatARS(paymentDialogPricing.total)
+                  : "—"}
+              </output>
+            </div>
+            {paymentDialogPricing && (
+              <SalePaymentCommission {...paymentDialogPricing} />
+            )}
+            {paymentDialogPricing?.finance?.payments && (
+              <CombinedSalePaymentSummary
+                payments={paymentDialogPricing.finance.payments}
+                showCommission
+              />
+            )}
+          </div>
+
+          {!combinedPayment && selectedPaymentMethod?.cashHandling && (
+            <div className="space-y-2">
+              <Label htmlFor="cash-received">Dinero recibido</Label>
+              <Input
+                id="cash-received"
+                inputMode="decimal"
+                value={cashReceivedInput}
+                onChange={(event) => {
+                  setCashReceivedInput(event.target.value);
+                  setSaleError(null);
+                }}
+                placeholder="Ej. $10.000"
+                disabled={createSaleMutation.isPending}
+              />
+              {pricing?.change != null && (
+                <Row label="Vuelto" value={formatARS(pricing.change)} />
+              )}
+            </div>
+          )}
+
+          <fieldset className="min-w-0" disabled={createSaleMutation.isPending}>
+            <legend className="mb-2 text-sm font-medium">Comprobante</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm has-checked:border-accent has-checked:bg-accent/10">
+                <input
+                  type="radio"
+                  name="sale-receipt"
+                  className="accent-primary"
+                  checked={!reviewInvoice}
+                  onChange={() => setReviewInvoice(false)}
+                />
+                comprobante
+              </label>
+              <label className="flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm has-checked:border-accent has-checked:bg-accent/10 has-disabled:opacity-60">
+                <input
+                  type="radio"
+                  name="sale-receipt"
+                  className="accent-primary"
+                  checked={reviewInvoice}
+                  disabled={!billingEnabled}
+                  onChange={() => setReviewInvoice(true)}
+                />
+                Facturar
+              </label>
+            </div>
+            {!billingEnabled && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {fiscalSettings.isPending
+                  ? "Consultando la configuración fiscal…"
+                  : fiscalSettings.isError
+                    ? "No se pudo consultar la configuración fiscal."
+                    : "Habilitá la emisión en Configuración → Facturación."}
+              </p>
+            )}
+            {!reviewInvoice && fiscalSettings.data?.automatic && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                La facturación automática sigue activa.
+              </p>
+            )}
+          </fieldset>
+
+          {quoteBlockingMessage && !saleError && (
+            <p
+              id="payment-confirmation-issue"
+              role="status"
+              className="text-sm text-muted-foreground"
+            >
+              {quoteBlockingMessage}
+            </p>
+          )}
+          {saleError && (
+            <p role="alert" className="text-sm text-destructive">
+              {saleError}
+            </p>
+          )}
+
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={createSaleMutation.isPending}
+              >
+                Volver
+              </Button>
+            </DialogClose>
+            <Button
+              type="button"
+              aria-describedby={
+                quoteBlockingMessage && !saleError
+                  ? "payment-confirmation-issue"
+                  : undefined
+              }
+              onClick={() => void confirmSale()}
+              disabled={
+                !canSubmitQuotedSale ||
+                reviewUnavailable ||
+                createSaleMutation.isPending
+              }
+            >
+              {createSaleMutation.isPending
+                ? "Confirmando..."
+                : reviewInvoice
+                  ? "Confirmar y revisar factura"
+                  : "Confirmar venta"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {confirmedSale && fiscalDialog === "review" && (
         <SaleFiscalDialog
@@ -2177,20 +2644,12 @@ function findCatalogItemByBarcode(
     : { itemType: "Product", item };
 }
 
-function getPaymentMethodIcon(name: string) {
-  const normalized = name.toLowerCase();
-
-  if (normalized.includes("efectivo")) {
+function getPaymentMethodIcon(method: PaymentMethodSetting) {
+  if (method.cashHandling || /efectivo/i.test(method.name)) {
     return <Banknote className="h-4 w-4" />;
   }
 
-  if (
-    normalized.includes("tarjeta") ||
-    normalized.includes("credito") ||
-    normalized.includes("crédito") ||
-    normalized.includes("debito") ||
-    normalized.includes("débito")
-  ) {
+  if (isCardPaymentMethod(method)) {
     return <CreditCard className="h-4 w-4" />;
   }
 

@@ -1,5 +1,5 @@
 import type { Customer } from "@/lib/collections";
-import type { PaymentMethodSetting } from "@/lib/contracts";
+import type { PaymentCardSetting, PaymentMethodSetting } from "@/lib/contracts";
 import type { PriceList } from "@/lib/price-lists";
 import type { ApiProduct } from "@/lib/repositories/products-repository";
 
@@ -17,6 +17,7 @@ export type CommerceCatalog = {
   customers: Customer[];
   settings: {
     paymentMethods: PaymentMethodSetting[];
+    paymentCards?: PaymentCardSetting[];
     wholesaleEnabled?: boolean;
   };
   priceLists?: PriceList[];

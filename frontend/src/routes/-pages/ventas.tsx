@@ -66,8 +66,13 @@ import {
   settingsRepository,
   type DeliveryFilter,
 } from "@/lib/repositories";
-import { getPaymentFilterOptions } from "@/lib/payment-methods";
+import {
+  formatCardPayment,
+  getPaymentFilterOptions,
+} from "@/lib/payment-methods";
 import { basisPointsToPercentInput } from "@/lib/payment-pricing";
+import { SalePaymentCommission } from "@/components/sale-payment-commission";
+import { CombinedSalePaymentSummary } from "@/components/combined-sale-payment";
 import {
   RECEIPT_FINAL_RULE,
   buildReceiptHeaderLines,
@@ -628,6 +633,18 @@ export function VentasPage() {
                           </td>
                           <td className="px-5 py-3">
                             <StatusBadge tone="muted">{s.payment}</StatusBadge>
+                            {s.finance?.payments && (
+                              <div className="mt-1 text-xs text-muted-foreground">
+                                {s.finance.payments
+                                  .map((part) => part.paymentMethodName)
+                                  .join(" + ")}
+                              </div>
+                            )}
+                            {s.finance?.cardPayment && (
+                              <div className="mt-1 text-xs text-muted-foreground">
+                                {formatCardPayment(s.finance.cardPayment)}
+                              </div>
+                            )}
                             {settingsQuery.data?.wholesaleEnabled === true && (
                               <div className="text-xs text-muted-foreground">
                                 {pricingContextLabel(s.pricingSnapshot)}
@@ -952,11 +969,9 @@ export function VentasPage() {
                     {(viewing.surcharge ?? 0) > 0 && (
                       <div className="flex justify-between gap-2">
                         <span className="truncate">
-                          Recargo{" "}
-                          {basisPointsToPercentInput(
-                            viewing.surchargeBasisPoints ?? 0,
-                          )}
-                          %
+                          {viewing.finance?.payments
+                            ? "Recargo"
+                            : `Recargo ${basisPointsToPercentInput(viewing.surchargeBasisPoints ?? 0)}%`}
                         </span>
                         <span className="tabular-nums">
                           {formatARS(viewing.surcharge ?? 0)}
@@ -979,7 +994,15 @@ export function VentasPage() {
                       <span>Pago</span>
                       <span>{viewing.payment}</span>
                     </div>
-                    {viewing.finance ? (
+                    {viewing.finance?.payments ? null : viewing.finance
+                        ?.cardPayment ? (
+                      <div className="flex justify-between gap-2">
+                        <span>Tarjeta</span>
+                        <span className="text-right">
+                          {formatCardPayment(viewing.finance.cardPayment)}
+                        </span>
+                      </div>
+                    ) : viewing.finance ? (
                       <div className="flex flex-col gap-1 text-xs text-muted-foreground">
                         <p>
                           Anticipo:{" "}
@@ -1039,6 +1062,15 @@ export function VentasPage() {
                     </div>
                   </div>
                 )}
+                {viewing &&
+                  (viewing.finance?.payments ? (
+                    <CombinedSalePaymentSummary
+                      payments={viewing.finance.payments}
+                      showCommission={viewing.status !== "Anulada"}
+                    />
+                  ) : viewing.status !== "Anulada" ? (
+                    <SalePaymentCommission {...viewing} />
+                  ) : null)}
                 <DialogFooter className="grid grid-cols-1 sm:justify-normal">
                   <Button
                     variant="outline"

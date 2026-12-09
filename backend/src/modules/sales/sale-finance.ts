@@ -6,7 +6,8 @@ import {
   monthlySchedule,
   validateBusinessDate,
 } from "../collections/finance-rules";
-import { CardSettlementDto, CreateSaleDto } from "./dto/sale.dto";
+import { CardPaymentDto, CardSettlementDto, CreateSaleDto } from "./dto/sale.dto";
+import type { SalePaymentPart } from "./combined-payment";
 
 export type SaleFinance = {
   paymentTerms: "Immediate" | "DirectInstallments" | "CardInstallments";
@@ -20,6 +21,8 @@ export type SaleFinance = {
     paidAmountCents?: number;
     remainingAmountCents?: number;
   }>;
+  cardPayment?: CardPaymentDto & { planId?: string };
+  payments?: SalePaymentPart[];
   cardPlan?: {
     installmentCount: number;
     processor: string;
@@ -67,7 +70,13 @@ export async function prepareSaleFinance(
   tx: Prisma.TransactionClient,
   dto: CreateSaleDto,
   total: number,
+  cardPayment: SaleFinance["cardPayment"] = dto.cardPayment,
 ): Promise<SaleFinance | undefined> {
+  if (cardPayment && dto.paymentTerms !== "Immediate") {
+    throw new BadRequestException(
+      "El registro de tarjeta solo está disponible para un cobro de la venta.",
+    );
+  }
   if (!dto.paymentTerms) {
     if (dto.directPlan || dto.cardPlan)
       throw new BadRequestException("Seleccione la modalidad de pago.");
@@ -183,6 +192,7 @@ export async function prepareSaleFinance(
     upfrontAmountCents: total,
     financedAmountCents: 0,
     installments: [],
+    ...(cardPayment ? { cardPayment: { ...cardPayment, cardName: cardPayment.cardName.trim() } } : {}),
   };
 }
 
@@ -269,6 +279,21 @@ export async function persistSaleFinance(
       settlements.push({ ...s, id: saved.id });
     }
     card.settlements = settlements;
+  } else if (finance.payments) {
+    await tx.collection.createMany({
+      data: finance.payments.map((payment) => ({
+        saleId: sale.id,
+        customerId: sale.customerId,
+        customerName: sale.customerName,
+        kind: "Immediate",
+        date: businessToday(),
+        paymentMethodId: payment.paymentMethodId,
+        paymentMethodName: payment.paymentMethodName,
+        amountCents: payment.amountCents,
+        cashReceivedAmountCents: payment.cashReceivedAmountCents,
+        changeAmountCents: payment.changeAmountCents,
+      })),
+    });
   } else {
     await tx.collection.create({
       data: {

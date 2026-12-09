@@ -13,6 +13,8 @@ import { pricedSubcategorySelect, serializePricedSubcategory } from "../products
 import {
   CreateCategoryDto,
   CreatePaymentMethodDto,
+  SavePaymentCardDto,
+  SavePaymentCardPlanDto,
   SaveSubcategoryDto,
   UpdateBusinessSettingsDto,
   UpdateCategoryDto,
@@ -21,6 +23,10 @@ import {
   UpdatePaymentMethodDto,
   UpdateReceiptSettingsDto,
 } from "./dto/settings.dto";
+
+const paymentCardInclude = {
+  plans: { orderBy: { installmentCount: "asc" } },
+} satisfies Prisma.PaymentCardInclude;
 
 export type SettingsResponse = {
   wholesaleEnabled: boolean;
@@ -48,10 +54,14 @@ export type SettingsResponse = {
     name: string;
     enabled: boolean;
     surchargeBasisPoints: number;
+    commissionBasisPoints: number;
     cashHandling: boolean;
     supportsInstallments: boolean;
     collectionEligible: boolean;
   }>;
+  paymentCards: Prisma.PaymentCardGetPayload<{
+    include: typeof paymentCardInclude;
+  }>[];
 };
 
 @Injectable()
@@ -59,13 +69,17 @@ export class SettingsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getSettings(): Promise<SettingsResponse> {
-    const [business, receipt, app, categories, paymentMethods] =
+    const [business, receipt, app, categories, paymentMethods, paymentCards] =
       await Promise.all([
         this.prisma.businessSettings.findUnique({ where: { id: "default" } }),
         this.prisma.receiptSettings.findUnique({ where: { id: "default" } }),
         this.prisma.appSettings.findUnique({ where: { id: "default" } }),
         this.findCategories(),
         this.findPaymentMethods(),
+        this.prisma.paymentCard.findMany({
+          include: paymentCardInclude,
+          orderBy: { name: "asc" },
+        }),
       ]);
 
     if (!business || !receipt || !app) {
@@ -89,6 +103,7 @@ export class SettingsService {
       comboTicketMode: this.toComboTicketMode(app.comboTicketMode),
       categories,
       paymentMethods,
+      paymentCards,
     };
   }
 
@@ -310,6 +325,7 @@ export class SettingsService {
         name: true,
         enabled: true,
         surchargeBasisPoints: true,
+        commissionBasisPoints: true,
         cashHandling: true,
         supportsInstallments: true,
         collectionEligible: true,
@@ -325,6 +341,7 @@ export class SettingsService {
           name: dto.name,
           enabled: dto.enabled ?? true,
           surchargeBasisPoints: dto.surchargeBasisPoints ?? 0,
+          commissionBasisPoints: dto.commissionBasisPoints ?? 0,
           cashHandling: dto.cashHandling ?? false,
           supportsInstallments: dto.supportsInstallments ?? false,
           collectionEligible: dto.collectionEligible ?? false,
@@ -334,6 +351,7 @@ export class SettingsService {
           name: true,
           enabled: true,
           surchargeBasisPoints: true,
+          commissionBasisPoints: true,
           cashHandling: true,
           supportsInstallments: true,
           collectionEligible: true,
@@ -360,6 +378,7 @@ export class SettingsService {
           name: true,
           enabled: true,
           surchargeBasisPoints: true,
+          commissionBasisPoints: true,
           cashHandling: true,
           supportsInstallments: true,
           collectionEligible: true,
@@ -394,6 +413,41 @@ export class SettingsService {
     await this.prisma.paymentMethod.delete({ where: { id } });
 
     return { id, deleted: true };
+  }
+
+  async savePaymentCard(dto: SavePaymentCardDto, id?: string) {
+    try {
+      const data = { ...dto, name: dto.name.trim() };
+      return id
+        ? await this.prisma.paymentCard.update({
+            where: { id },
+            data,
+            include: paymentCardInclude,
+          })
+        : await this.prisma.paymentCard.create({ data, include: paymentCardInclude });
+    } catch (error) {
+      this.handleUniqueError(error, "Ya existe una tarjeta con ese nombre.");
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw new NotFoundException("Tarjeta no encontrada.");
+      }
+      throw error;
+    }
+  }
+
+  async savePaymentCardPlan(cardId: string, dto: SavePaymentCardPlanDto, id?: string) {
+    try {
+      return id
+        ? await this.prisma.paymentCardPlan.update({ where: { id, cardId }, data: dto })
+        : await this.prisma.paymentCardPlan.create({
+            data: { ...dto, card: { connect: { id: cardId } } },
+          });
+    } catch (error) {
+      this.handleUniqueError(error, "La tarjeta ya tiene un plan con esa cantidad de cuotas.");
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw new NotFoundException(id ? "Plan de tarjeta no encontrado." : "Tarjeta no encontrada.");
+      }
+      throw error;
+    }
   }
 
   private async assertCategoryExists(id: string): Promise<void> {

@@ -157,35 +157,40 @@ describe("SettingsService", () => {
     );
   });
 
-  it("persists payment surcharge and cash-handling configuration", async () => {
-    const created = await service.createPaymentMethod({
+  it("persists payment commission separately from the surcharge and cash settings", async () => {
+    const input = {
       name: "Pago local",
       surchargeBasisPoints: 175,
+      commissionBasisPoints: 325,
       cashHandling: true,
       supportsInstallments: false,
       collectionEligible: true,
-    });
+    };
+    const created = await service.createPaymentMethod(input);
 
     expect(created).toMatchObject({
       surchargeBasisPoints: 175,
+      commissionBasisPoints: 325,
       cashHandling: true,
       supportsInstallments: false,
       collectionEligible: true,
     });
 
-    await expect(
-      service.updatePaymentMethod(created.id, {
-        surchargeBasisPoints: 250,
-        cashHandling: false,
-        supportsInstallments: true,
-        collectionEligible: false,
-      }),
-    ).resolves.toMatchObject({
+    const changes = {
       surchargeBasisPoints: 250,
+      commissionBasisPoints: 0,
       cashHandling: false,
       supportsInstallments: true,
       collectionEligible: false,
-    });
+    };
+    await expect(
+      service.updatePaymentMethod(created.id, changes),
+    ).resolves.toMatchObject(changes);
+    await expect(service.findPaymentMethods()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: created.id, ...changes }),
+      ]),
+    );
   });
 });
 
