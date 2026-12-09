@@ -3,8 +3,12 @@ import type {
   CombinedPaymentMethodInput,
 } from "@/lib/collections";
 import type { PaymentCardSetting, PaymentMethodSetting } from "@/lib/contracts";
-import { parsePesosToAmountCents } from "@/lib/money";
-import { isCardPaymentMethod } from "@/lib/payment-methods";
+import { formatAmountCentsAsARS, parsePesosToAmountCents } from "@/lib/money";
+import {
+  checkoutPaymentMethodLabel,
+  getSinglePaymentCardPlan,
+  isCardPaymentMethod,
+} from "@/lib/payment-methods";
 
 export type CombinedMethodDraft = {
   methodId: string;
@@ -30,12 +34,9 @@ export function emptyCombinedMethod(methodId = ""): CombinedMethodDraft {
   };
 }
 
-export function getCombinedCardOptions(
-  method: PaymentMethodSetting,
-  cards: PaymentCardSetting[],
-) {
+export function getInstallmentCardOptions(cards: PaymentCardSetting[]) {
   const compatible = ({ installmentCount }: { installmentCount: number }) =>
-    method.supportsInstallments === true || installmentCount === 1;
+    installmentCount > 1;
   return {
     configured: cards.some((card) => card.plans.some(compatible)),
     options: cards
@@ -56,14 +57,23 @@ export function prepareCombinedPayment(
 ): { input?: CombinedPaymentInput; issue?: string; firstAmountCents?: number } {
   if (netAmountCents === undefined)
     return { issue: "Calculando el importe de la venta..." };
+  if (netAmountCents < 2)
+    return {
+      issue: "El importe de la venta es demasiado bajo para dividirlo.",
+    };
   let firstAmountCents: number;
   try {
     firstAmountCents = parsePesosToAmountCents(draft.firstAmount);
   } catch {
     return { issue: "Ingresá el importe asignado al primer medio." };
   }
-  if (firstAmountCents <= 0 || firstAmountCents >= netAmountCents) {
-    return { issue: "Asigná un importe mayor a cero a cada medio." };
+  if (firstAmountCents <= 0) {
+    return { issue: "Ingresá un importe mayor a cero para el primer medio." };
+  }
+  if (firstAmountCents >= netAmountCents) {
+    return {
+      issue: `Ingresá un importe menor a ${formatAmountCentsAsARS(netAmountCents)} para dejar saldo al segundo medio.`,
+    };
   }
   const inputs: CombinedPaymentMethodInput[] = [];
   for (const entry of draft.methods) {
@@ -88,8 +98,8 @@ export function prepareCombinedPayment(
         };
       }
     }
-    if (isCardPaymentMethod(method)) {
-      const { configured, options } = getCombinedCardOptions(method, cards);
+    if (method.supportsInstallments && isCardPaymentMethod(method)) {
+      const { configured, options } = getInstallmentCardOptions(cards);
       if (configured) {
         const plan = options
           .find((card) => card.id === entry.cardId)
@@ -97,22 +107,20 @@ export function prepareCombinedPayment(
         if (!plan)
           return {
             firstAmountCents,
-            issue: `Elegí la tarjeta y el plan de ${method.name}.`,
+            issue: `Elegí la tarjeta y el plan de ${checkoutPaymentMethodLabel(method)}.`,
           };
         input.cardPaymentPlanId = plan.id;
       } else {
-        const installmentCount = method.supportsInstallments
-          ? Number(entry.installments)
-          : 1;
+        const installmentCount = Number(entry.installments);
         if (
           !entry.cardName.trim() ||
           !Number.isInteger(installmentCount) ||
-          installmentCount < 1 ||
+          installmentCount < 2 ||
           installmentCount > 120
         ) {
           return {
             firstAmountCents,
-            issue: `Completá la tarjeta y las cuotas de ${method.name}.`,
+            issue: `Completá la tarjeta y las cuotas de ${checkoutPaymentMethodLabel(method)}.`,
           };
         }
         input.cardPayment = {
@@ -120,6 +128,14 @@ export function prepareCombinedPayment(
           installmentCount,
         };
       }
+    } else if (isCardPaymentMethod(method) && entry.cardName.trim()) {
+      const plan = getSinglePaymentCardPlan(cards, entry.cardName);
+      if (plan) input.cardPaymentPlanId = plan.id;
+      else
+        input.cardPayment = {
+          cardName: entry.cardName.trim(),
+          installmentCount: 1,
+        };
     }
     inputs.push(input);
   }

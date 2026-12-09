@@ -15,8 +15,14 @@ import {
 } from "@/components/combined-sale-payment";
 import {
   emptyCombinedMethod,
+  getInstallmentCardOptions,
   prepareCombinedPayment,
 } from "@/lib/combined-sale-payment";
+import {
+  PaymentSegments,
+  SalePaymentMethodPicker,
+  SinglePaymentCardField,
+} from "@/components/sale-payment-method-picker";
 import { SaleCutModelFields } from "@/components/sale-cut-model-fields";
 import { ProductCatalogDialog } from "@/components/product-catalog-dialog";
 import { useProductCatalog } from "@/lib/use-product-catalog";
@@ -34,10 +40,8 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -63,7 +67,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   type Combo,
-  type PaymentMethodSetting,
   type Product,
   type Sale,
   type SaleCatalogItem,
@@ -99,8 +102,11 @@ import { buildSaleQuoteKey, parseOptionalCashInput } from "@/lib/sale-checkout";
 import { basisPointsToPercentInput } from "@/lib/payment-pricing";
 import { SalePaymentCommission } from "@/components/sale-payment-commission";
 import {
+  checkoutPaymentMethodLabel,
   formatCardPayment,
+  formatPaymentPlanOption,
   getAvailablePaymentMethods,
+  getSinglePaymentCardPlan,
   isCardPaymentMethod,
   resolveSelectedPaymentMethodId,
 } from "@/lib/payment-methods";
@@ -117,10 +123,8 @@ import {
 import { isScannerSubmitKey } from "@/lib/scanner-input";
 import { printReceiptBySaleId } from "@/lib/desktop-printer";
 import {
-  Banknote,
   CheckCircle2,
   Clock,
-  CreditCard,
   FilePlus2,
   LoaderCircle,
   Printer,
@@ -315,34 +319,27 @@ export function NuevaVenta() {
     (method) => method.id === paymentMethodId,
   );
   const paymentLabel =
-    confirmedSale?.payment ?? selectedPaymentMethod?.name ?? "";
+    confirmedSale?.payment ??
+    (selectedPaymentMethod
+      ? checkoutPaymentMethodLabel(selectedPaymentMethod)
+      : "");
   const recordCardPayment =
     selectedPaymentMethod !== undefined &&
     isCardPaymentMethod(selectedPaymentMethod);
   const supportsInstallments =
     selectedPaymentMethod?.supportsInstallments === true;
   const configuredCards = settingsQuery.data?.paymentCards ?? [];
-  const compatiblePlan = (plan: { installmentCount: number }) =>
-    supportsInstallments || plan.installmentCount === 1;
+  const installmentCards = getInstallmentCardOptions(configuredCards);
   const useConfiguredCardPlans =
-    recordCardPayment &&
-    configuredCards.some((card) => card.plans.some(compatiblePlan));
-  const availableCards = useConfiguredCardPlans
-    ? configuredCards.filter(
-        (card) =>
-          card.enabled &&
-          card.plans.some((plan) => plan.enabled && compatiblePlan(plan)),
-      )
-    : [];
+    recordCardPayment && supportsInstallments && installmentCards.configured;
+  const availableCards = useConfiguredCardPlans ? installmentCards.options : [];
   const selectedCard = availableCards.find((card) => card.id === paymentCardId);
-  const availableCardPlans =
-    selectedCard?.plans.filter(
-      (plan) => plan.enabled && compatiblePlan(plan),
-    ) ?? [];
-  const selectedCardPlan = availableCardPlans.find(
-    (plan) => plan.id === cardPaymentPlanId,
-  );
+  const availableCardPlans = selectedCard?.plans ?? [];
   const cardName = cardNameInput.trim();
+  const selectedCardPlan =
+    recordCardPayment && !supportsInstallments
+      ? getSinglePaymentCardPlan(configuredCards, cardName)
+      : availableCardPlans.find((plan) => plan.id === cardPaymentPlanId);
   const cardInstallmentCount = supportsInstallments
     ? Number(cardInstallmentsInput)
     : 1;
@@ -355,19 +352,19 @@ export function NuevaVenta() {
     } else if (!selectedCardPlan) {
       cardPaymentIssue = "Elegí el plan de cuotas.";
     }
-  } else if (recordCardPayment) {
+  } else if (recordCardPayment && supportsInstallments) {
     if (!cardName) {
       cardPaymentIssue = "Ingresá el nombre de la tarjeta.";
     } else if (
       !Number.isInteger(cardInstallmentCount) ||
-      cardInstallmentCount < 1 ||
+      cardInstallmentCount < 2 ||
       cardInstallmentCount > 120
     ) {
-      cardPaymentIssue = "Ingresá una cantidad de cuotas entre 1 y 120.";
+      cardPaymentIssue = "Ingresá una cantidad de cuotas entre 2 y 120.";
     }
   }
   const cardPayment =
-    recordCardPayment && !useConfiguredCardPlans && !cardPaymentIssue
+    recordCardPayment && !selectedCardPlan && cardName && !cardPaymentIssue
       ? { cardName, installmentCount: cardInstallmentCount }
       : undefined;
   const negativeStockWarnings = useMemo(
@@ -2090,7 +2087,7 @@ export function NuevaVenta() {
         }}
       >
         <DialogContent
-          className="sm:max-w-lg"
+          className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
           onCloseAutoFocus={(event) => {
             if (paymentButtonRef.current) {
               event.preventDefault();
@@ -2098,307 +2095,303 @@ export function NuevaVenta() {
             }
           }}
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0 border-b border-border px-4 py-3 pr-10 sm:px-5 sm:pr-10">
             <DialogTitle>Medio de pago</DialogTitle>
-            <DialogDescription>Elegí cómo se cobró la venta.</DialogDescription>
+            <DialogDescription className="sr-only">
+              Elegí el medio de pago y el comprobante de la venta.
+            </DialogDescription>
           </DialogHeader>
-
-          <fieldset
-            className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3"
-            aria-label="Métodos habilitados"
-            disabled={createSaleMutation.isPending}
-          >
-            {availablePaymentMethods.map((method) => (
-              <PagoBtn
-                key={method.id}
-                icon={getPaymentMethodIcon(method)}
-                label={method.name}
-                active={!combinedPayment && paymentMethodId === method.id}
-                onClick={() => {
-                  setCombinedPayment(undefined);
-                  setSaleError(null);
-                  if (paymentMethodId === method.id) return;
-                  setPaymentMethodId(method.id);
-                  setCashReceivedInput("");
-                  setCardNameInput("");
-                  setCardInstallmentsInput("");
-                  setPaymentCardId("");
-                  setCardPaymentPlanId("");
-                  setSaleError(null);
-                }}
-              />
-            ))}
-            {availablePaymentMethods.length > 1 && (
-              <PagoBtn
-                icon={<Wallet className="h-4 w-4" />}
-                label="Combinado"
-                active={Boolean(combinedPayment)}
-                onClick={() => {
-                  setCombinedPayment(
-                    (previous) =>
-                      previous ?? {
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5">
+            <SalePaymentMethodPicker
+              methods={availablePaymentMethods}
+              value={paymentMethodId}
+              combined={Boolean(combinedPayment)}
+              disabled={createSaleMutation.isPending}
+              onSelect={(id) => {
+                setCombinedPayment(undefined);
+                setSaleError(null);
+                if (paymentMethodId === id) return;
+                setPaymentMethodId(id);
+                setCashReceivedInput("");
+                setCardNameInput("");
+                setCardInstallmentsInput("");
+                setPaymentCardId("");
+                setCardPaymentPlanId("");
+              }}
+              onToggleCombined={() => {
+                setCombinedPayment((previous) =>
+                  previous
+                    ? undefined
+                    : {
                         firstAmount: "",
                         methods: [
                           emptyCombinedMethod(paymentMethodId),
                           emptyCombinedMethod(),
                         ],
                       },
-                  );
-                  setSaleError(null);
-                }}
-              />
-            )}
-          </fieldset>
-
-          {combinedPayment && (
-            <CombinedSalePaymentFields
-              value={combinedPayment}
-              methods={availablePaymentMethods}
-              cards={configuredCards}
-              netAmountCents={netToSplit}
-              firstAmountCents={combined?.firstAmountCents}
-              disabled={createSaleMutation.isPending}
-              onChange={(next) => {
-                setCombinedPayment(next);
+                );
                 setSaleError(null);
               }}
             />
-          )}
 
-          {!combinedPayment &&
-            useConfiguredCardPlans &&
-            availableCards.length > 0 && (
-              <fieldset
-                className="grid min-w-0 gap-3 sm:grid-cols-2"
-                aria-label="Tarjeta y plan"
-              >
-                <div className="space-y-2">
-                  <Label htmlFor="sale-payment-card">Tarjeta</Label>
-                  <Select
-                    value={selectedCard?.id ?? ""}
-                    disabled={createSaleMutation.isPending}
-                    onValueChange={(id) => {
-                      setPaymentCardId(id);
-                      setCardPaymentPlanId("");
-                      setSaleError(null);
-                    }}
-                  >
-                    <SelectTrigger id="sale-payment-card" className="w-full">
-                      <SelectValue placeholder="Elegir tarjeta" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {availableCards.map((card) => (
-                        <SelectItem key={card.id} value={card.id}>
-                          {card.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="sale-card-plan">Plan de cuotas</Label>
-                  <Select
-                    value={selectedCardPlan?.id ?? ""}
-                    disabled={!selectedCard || createSaleMutation.isPending}
-                    onValueChange={(id) => {
-                      setCardPaymentPlanId(id);
-                      setSaleError(null);
-                    }}
-                  >
-                    <SelectTrigger id="sale-card-plan" className="w-full">
-                      <SelectValue placeholder="Elegir plan" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {availableCardPlans.map((plan) => (
-                        <SelectItem key={plan.id} value={plan.id}>
-                          {plan.installmentCount}{" "}
-                          {plan.installmentCount === 1 ? "cuota" : "cuotas"}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </fieldset>
-            )}
-
-          {!combinedPayment && recordCardPayment && !useConfiguredCardPlans && (
-            <fieldset
-              className="grid min-w-0 gap-3 sm:grid-cols-[1fr_9rem]"
-              aria-label="Datos de la tarjeta"
-              disabled={createSaleMutation.isPending}
-            >
-              <div className="space-y-2">
-                <Label htmlFor="sale-card-name">Tarjeta</Label>
-                <Input
-                  id="sale-card-name"
-                  value={cardNameInput}
-                  placeholder="Ej. Tuya o Visa"
-                  maxLength={100}
-                  required
-                  onChange={(event) => {
-                    setCardNameInput(event.target.value);
-                    setSaleError(null);
-                  }}
-                />
-              </div>
-              {selectedPaymentMethod?.supportsInstallments && (
-                <div className="space-y-2">
-                  <Label htmlFor="sale-card-installments">
-                    Cantidad de cuotas
-                  </Label>
-                  <Input
-                    id="sale-card-installments"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={120}
-                    step={1}
-                    placeholder="Ej. 6"
-                    required
-                    value={cardInstallmentsInput}
-                    onChange={(event) => {
-                      setCardInstallmentsInput(event.target.value);
-                      setSaleError(null);
-                    }}
-                  />
-                </div>
-              )}
-            </fieldset>
-          )}
-
-          <div className="space-y-2 rounded-md border border-border p-3 text-sm">
-            {!combinedPayment && (paymentDialogPricing?.surcharge ?? 0) > 0 && (
-              <Row
-                label="Recargo al cliente"
-                value={formatARS(paymentDialogPricing?.surcharge ?? 0)}
-              />
-            )}
-            <div className="flex items-center justify-between gap-2 font-semibold">
-              <span>Total a cobrar</span>
-              <output className="text-lg tabular-nums">
-                {paymentDialogPricing
-                  ? formatARS(paymentDialogPricing.total)
-                  : "—"}
-              </output>
-            </div>
-            {paymentDialogPricing && (
-              <SalePaymentCommission {...paymentDialogPricing} />
-            )}
-            {paymentDialogPricing?.finance?.payments && (
-              <CombinedSalePaymentSummary
-                payments={paymentDialogPricing.finance.payments}
-                showCommission
-              />
-            )}
-          </div>
-
-          {!combinedPayment && selectedPaymentMethod?.cashHandling && (
-            <div className="space-y-2">
-              <Label htmlFor="cash-received">Dinero recibido</Label>
-              <Input
-                id="cash-received"
-                inputMode="decimal"
-                value={cashReceivedInput}
-                onChange={(event) => {
-                  setCashReceivedInput(event.target.value);
+            {combinedPayment && (
+              <CombinedSalePaymentFields
+                value={combinedPayment}
+                methods={availablePaymentMethods}
+                cards={configuredCards}
+                netAmountCents={netToSplit}
+                firstAmountCents={combined?.firstAmountCents}
+                disabled={createSaleMutation.isPending}
+                onChange={(next) => {
+                  setCombinedPayment(next);
                   setSaleError(null);
                 }}
-                placeholder="Ej. $10.000"
-                disabled={createSaleMutation.isPending}
               />
-              {pricing?.change != null && (
-                <Row label="Vuelto" value={formatARS(pricing.change)} />
+            )}
+
+            {!combinedPayment && recordCardPayment && !supportsInstallments && (
+              <SinglePaymentCardField
+                id="checkout-single-card"
+                value={cardNameInput}
+                cards={configuredCards}
+                disabled={createSaleMutation.isPending}
+                onChange={(name) => {
+                  setCardNameInput(name);
+                  setSaleError(null);
+                }}
+              />
+            )}
+
+            {!combinedPayment &&
+              useConfiguredCardPlans &&
+              availableCards.length > 0 && (
+                <fieldset
+                  className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2"
+                  aria-label="Tarjeta y plan"
+                  disabled={createSaleMutation.isPending}
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="sale-payment-card">Tarjeta</Label>
+                    <Select
+                      value={selectedCard?.id ?? ""}
+                      disabled={createSaleMutation.isPending}
+                      onValueChange={(id) => {
+                        setPaymentCardId(id);
+                        setCardPaymentPlanId("");
+                        setSaleError(null);
+                      }}
+                    >
+                      <SelectTrigger id="sale-payment-card" className="w-full">
+                        <SelectValue placeholder="Elegir tarjeta" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableCards.map((card) => (
+                          <SelectItem key={card.id} value={card.id}>
+                            {card.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="sale-card-plan">Plan de cuotas</Label>
+                    <Select
+                      value={selectedCardPlan?.id ?? ""}
+                      disabled={!selectedCard || createSaleMutation.isPending}
+                      onValueChange={(id) => {
+                        setCardPaymentPlanId(id);
+                        setSaleError(null);
+                      }}
+                    >
+                      <SelectTrigger id="sale-card-plan" className="w-full">
+                        <SelectValue placeholder="Elegir plan" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableCardPlans.map((plan) => (
+                          <SelectItem key={plan.id} value={plan.id}>
+                            {formatPaymentPlanOption(plan)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </fieldset>
+              )}
+
+            {!combinedPayment &&
+              recordCardPayment &&
+              supportsInstallments &&
+              !useConfiguredCardPlans && (
+                <fieldset
+                  className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[1fr_9rem]"
+                  aria-label="Datos de la tarjeta"
+                  disabled={createSaleMutation.isPending}
+                >
+                  <div className="space-y-1.5">
+                    <Label htmlFor="sale-card-name">Tarjeta</Label>
+                    <Input
+                      id="sale-card-name"
+                      value={cardNameInput}
+                      placeholder="Ej. Tuya o Visa"
+                      maxLength={100}
+                      required
+                      onChange={(event) => {
+                        setCardNameInput(event.target.value);
+                        setSaleError(null);
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="sale-card-installments">
+                      Cantidad de cuotas
+                    </Label>
+                    <Input
+                      id="sale-card-installments"
+                      type="number"
+                      inputMode="numeric"
+                      min={2}
+                      max={120}
+                      step={1}
+                      placeholder="Ej. 6"
+                      required
+                      value={cardInstallmentsInput}
+                      onChange={(event) => {
+                        setCardInstallmentsInput(event.target.value);
+                        setSaleError(null);
+                      }}
+                    />
+                  </div>
+                </fieldset>
+              )}
+
+            {!combinedPayment && selectedPaymentMethod?.cashHandling && (
+              <div className="space-y-1.5">
+                <Label htmlFor="cash-received">Dinero recibido</Label>
+                <Input
+                  id="cash-received"
+                  inputMode="decimal"
+                  value={cashReceivedInput}
+                  onChange={(event) => {
+                    setCashReceivedInput(event.target.value);
+                    setSaleError(null);
+                  }}
+                  placeholder="Ej. $10.000"
+                  disabled={createSaleMutation.isPending}
+                />
+                {pricing?.change != null && (
+                  <Row label="Vuelto" value={formatARS(pricing.change)} />
+                )}
+              </div>
+            )}
+
+            {paymentDialogPricing && (
+              <div className="space-y-1">
+                {paymentDialogPricing.surcharge > 0 && (
+                  <Row
+                    label="Recargo al cliente"
+                    value={formatARS(paymentDialogPricing.surcharge)}
+                  />
+                )}
+                <SalePaymentCommission {...paymentDialogPricing} inline />
+                {paymentDialogPricing.finance?.payments && (
+                  <details className="text-xs text-muted-foreground">
+                    <summary className="cursor-pointer">
+                      Ver detalle del reparto
+                    </summary>
+                    <div className="mt-1.5">
+                      <CombinedSalePaymentSummary
+                        payments={paymentDialogPricing.finance.payments}
+                        showCommission
+                      />
+                    </div>
+                  </details>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <PaymentSegments
+                name="sale-receipt"
+                label="Comprobante"
+                value={reviewInvoice ? "invoice" : "ticket"}
+                disabled={createSaleMutation.isPending}
+                options={[
+                  { id: "ticket", label: "Ticket interno" },
+                  {
+                    id: "invoice",
+                    label: "Factura",
+                    disabled: !billingEnabled,
+                  },
+                ]}
+                onChange={(kind) => setReviewInvoice(kind === "invoice")}
+              />
+              {!billingEnabled && (
+                <p className="text-xs text-muted-foreground">
+                  {fiscalSettings.isPending
+                    ? "Consultando la configuración fiscal…"
+                    : fiscalSettings.isError
+                      ? "No se pudo consultar la configuración fiscal."
+                      : "Habilitá la emisión en Configuración → Facturación."}
+                </p>
+              )}
+              {!reviewInvoice && fiscalSettings.data?.automatic && (
+                <p className="text-xs text-muted-foreground">
+                  Facturación automática activa.
+                </p>
               )}
             </div>
-          )}
+          </div>
 
-          <fieldset className="min-w-0" disabled={createSaleMutation.isPending}>
-            <legend className="mb-2 text-sm font-medium">Comprobante</legend>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <label className="flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm has-checked:border-accent has-checked:bg-accent/10">
-                <input
-                  type="radio"
-                  name="sale-receipt"
-                  className="accent-primary"
-                  checked={!reviewInvoice}
-                  onChange={() => setReviewInvoice(false)}
-                />
-                comprobante
-              </label>
-              <label className="flex min-h-10 items-center gap-2 rounded-md border px-3 py-2 text-sm has-checked:border-accent has-checked:bg-accent/10 has-disabled:opacity-60">
-                <input
-                  type="radio"
-                  name="sale-receipt"
-                  className="accent-primary"
-                  checked={reviewInvoice}
-                  disabled={!billingEnabled}
-                  onChange={() => setReviewInvoice(true)}
-                />
-                Facturar
-              </label>
-            </div>
-            {!billingEnabled && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                {fiscalSettings.isPending
-                  ? "Consultando la configuración fiscal…"
-                  : fiscalSettings.isError
-                    ? "No se pudo consultar la configuración fiscal."
-                    : "Habilitá la emisión en Configuración → Facturación."}
+          <div className="shrink-0 space-y-2 border-t border-border bg-card px-4 py-3 sm:px-5">
+            {(saleError || quoteBlockingMessage) && (
+              <p
+                id="payment-confirmation-issue"
+                role={saleError ? "alert" : "status"}
+                className={cn(
+                  "text-xs",
+                  saleError ? "text-destructive" : "text-muted-foreground",
+                )}
+              >
+                {saleError || quoteBlockingMessage}
               </p>
             )}
-            {!reviewInvoice && fiscalSettings.data?.automatic && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                La facturación automática sigue activa.
-              </p>
-            )}
-          </fieldset>
-
-          {quoteBlockingMessage && !saleError && (
-            <p
-              id="payment-confirmation-issue"
-              role="status"
-              className="text-sm text-muted-foreground"
-            >
-              {quoteBlockingMessage}
-            </p>
-          )}
-          {saleError && (
-            <p role="alert" className="text-sm text-destructive">
-              {saleError}
-            </p>
-          )}
-
-          <DialogFooter>
-            <DialogClose asChild>
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Total a cobrar
+                </p>
+                <output
+                  aria-live="polite"
+                  className="block break-words text-lg font-semibold tabular-nums sm:text-xl"
+                >
+                  {paymentDialogPricing
+                    ? formatARS(paymentDialogPricing.total)
+                    : "—"}
+                </output>
+              </div>
               <Button
                 type="button"
-                variant="outline"
-                disabled={createSaleMutation.isPending}
+                className="shrink-0"
+                aria-describedby={
+                  saleError || quoteBlockingMessage
+                    ? "payment-confirmation-issue"
+                    : undefined
+                }
+                onClick={() => void confirmSale()}
+                disabled={
+                  !canSubmitQuotedSale ||
+                  reviewUnavailable ||
+                  createSaleMutation.isPending
+                }
               >
-                Volver
+                {createSaleMutation.isPending
+                  ? "Confirmando…"
+                  : reviewInvoice
+                    ? "Confirmar y revisar"
+                    : "Confirmar venta"}
               </Button>
-            </DialogClose>
-            <Button
-              type="button"
-              aria-describedby={
-                quoteBlockingMessage && !saleError
-                  ? "payment-confirmation-issue"
-                  : undefined
-              }
-              onClick={() => void confirmSale()}
-              disabled={
-                !canSubmitQuotedSale ||
-                reviewUnavailable ||
-                createSaleMutation.isPending
-              }
-            >
-              {createSaleMutation.isPending
-                ? "Confirmando..."
-                : reviewInvoice
-                  ? "Confirmar y revisar factura"
-                  : "Confirmar venta"}
-            </Button>
-          </DialogFooter>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -2571,18 +2564,6 @@ function findCatalogItemByBarcode(
   return item.itemType === "Combo"
     ? { itemType: "Combo", item }
     : { itemType: "Product", item };
-}
-
-function getPaymentMethodIcon(method: PaymentMethodSetting) {
-  if (method.cashHandling || /efectivo/i.test(method.name)) {
-    return <Banknote className="h-4 w-4" />;
-  }
-
-  if (isCardPaymentMethod(method)) {
-    return <CreditCard className="h-4 w-4" />;
-  }
-
-  return <Wallet className="h-4 w-4" />;
 }
 
 function PagoBtn({

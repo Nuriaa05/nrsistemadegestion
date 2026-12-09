@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { SinglePaymentCardField } from "@/components/sale-payment-method-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -7,16 +9,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import type { SalePaymentPart } from "@/lib/collections";
 import {
   emptyCombinedMethod,
-  getCombinedCardOptions,
+  getInstallmentCardOptions,
   type CombinedMethodDraft,
   type CombinedPaymentDraft,
 } from "@/lib/combined-sale-payment";
 import type { PaymentCardSetting, PaymentMethodSetting } from "@/lib/contracts";
 import { formatAmountCentsAsARS } from "@/lib/money";
-import { formatCardPayment, isCardPaymentMethod } from "@/lib/payment-methods";
+import {
+  checkoutPaymentMethodLabel,
+  formatCardPayment,
+  formatPaymentPlanOption,
+  isCardPaymentMethod,
+} from "@/lib/payment-methods";
 
 export function CombinedSalePaymentFields({
   value,
@@ -42,11 +50,11 @@ export function CombinedSalePaymentFields({
   };
 
   return (
-    <fieldset disabled={disabled} className="space-y-3">
-      <legend className="mb-2 text-sm font-medium">
+    <fieldset disabled={disabled} className="space-y-2">
+      <legend className="mb-1.5 text-sm font-medium">
         Reparto antes de recargos
       </legend>
-      <div className="flex justify-between gap-2 rounded-md bg-muted/50 p-3 text-sm">
+      <div className="flex justify-between gap-2 text-sm">
         <span>Importe a repartir</span>
         <span className="font-semibold tabular-nums">
           {netAmountCents === undefined
@@ -60,10 +68,7 @@ export function CombinedSalePaymentFields({
         const otherMethodId = value.methods[1 - index].methodId;
         const id = `combined-method-${index}`;
         return (
-          <section
-            className="space-y-3 rounded-md border border-border p-3"
-            key={id}
-          >
+          <section className="space-y-2 border-t border-border pt-2" key={id}>
             <div className="grid items-start gap-3 sm:grid-cols-2">
               <div className="min-w-0 space-y-2">
                 <Label htmlFor={id}>{title}</Label>
@@ -82,7 +87,7 @@ export function CombinedSalePaymentFields({
                         value={option.id}
                         disabled={option.id === otherMethodId}
                       >
-                        {option.name}
+                        {checkoutPaymentMethodLabel(option)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -96,7 +101,7 @@ export function CombinedSalePaymentFields({
                   <Input
                     id="combined-first-amount"
                     inputMode="decimal"
-                    placeholder="Ej. 10000"
+                    placeholder="Importe a asignar"
                     value={value.firstAmount}
                     onChange={(event) =>
                       onChange({ ...value, firstAmount: event.target.value })
@@ -118,34 +123,35 @@ export function CombinedSalePaymentFields({
               )}
             </div>
             {method?.cashHandling && (
-              <div className="space-y-2">
-                <Label htmlFor={`${id}-cash`}>
-                  Dinero recibido en {method.name}
-                </Label>
-                <Input
-                  id={`${id}-cash`}
-                  inputMode="decimal"
-                  placeholder="Importe exacto si queda vacío"
-                  value={entry.cashReceived}
-                  onChange={(event) =>
-                    update(index, {
-                      ...entry,
-                      cashReceived: event.target.value,
-                    })
-                  }
-                />
-              </div>
-            )}
-            {method && isCardPaymentMethod(method) && (
-              <CombinedCardFields
+              <CombinedCashChange
+                key={method.id}
                 id={id}
-                method={method}
-                cards={cards}
-                entry={entry}
+                value={entry.cashReceived}
                 disabled={disabled}
-                onChange={(next) => update(index, next)}
+                onChange={(cashReceived) =>
+                  update(index, { ...entry, cashReceived })
+                }
               />
             )}
+            {method &&
+              isCardPaymentMethod(method) &&
+              (method.supportsInstallments ? (
+                <CombinedCardFields
+                  id={id}
+                  cards={cards}
+                  entry={entry}
+                  disabled={disabled}
+                  onChange={(next) => update(index, next)}
+                />
+              ) : (
+                <SinglePaymentCardField
+                  id={`${id}-card`}
+                  value={entry.cardName}
+                  cards={cards}
+                  disabled={disabled}
+                  onChange={(cardName) => update(index, { ...entry, cardName })}
+                />
+              ))}
           </section>
         );
       })}
@@ -153,22 +159,63 @@ export function CombinedSalePaymentFields({
   );
 }
 
+function CombinedCashChange({
+  id,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [calculateChange, setCalculateChange] = useState(Boolean(value.trim()));
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <Switch
+          id={`${id}-change`}
+          checked={calculateChange}
+          disabled={disabled}
+          onCheckedChange={(checked) => {
+            setCalculateChange(checked);
+            if (!checked) onChange("");
+          }}
+        />
+        <Label htmlFor={`${id}-change`}>Calcular vuelto</Label>
+      </div>
+      {calculateChange && (
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-cash`}>Efectivo entregado</Label>
+          <Input
+            id={`${id}-cash`}
+            inputMode="decimal"
+            placeholder="Importe exacto si queda vacío"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CombinedCardFields({
   id,
-  method,
   cards,
   entry,
   disabled,
   onChange,
 }: {
   id: string;
-  method: PaymentMethodSetting;
   cards: PaymentCardSetting[];
   entry: CombinedMethodDraft;
   disabled: boolean;
   onChange: (next: CombinedMethodDraft) => void;
 }) {
-  const { configured, options } = getCombinedCardOptions(method, cards);
+  const { configured, options } = getInstallmentCardOptions(cards);
   const plans = options.find((card) => card.id === entry.cardId)?.plans ?? [];
   if (configured && options.length === 0) {
     return (
@@ -226,22 +273,21 @@ function CombinedCardFields({
             <SelectContent>
               {plans.map((plan) => (
                 <SelectItem key={plan.id} value={plan.id}>
-                  {plan.installmentCount}{" "}
-                  {plan.installmentCount === 1 ? "cuota" : "cuotas"}
+                  {formatPaymentPlanOption(plan)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
       )}
-      {!configured && method.supportsInstallments && (
+      {!configured && (
         <div className="space-y-2">
           <Label htmlFor={`${id}-installments`}>Cantidad de cuotas</Label>
           <Input
             id={`${id}-installments`}
             type="number"
             inputMode="numeric"
-            min={1}
+            min={2}
             max={120}
             step={1}
             value={entry.installments}
