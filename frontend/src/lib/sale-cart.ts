@@ -40,14 +40,14 @@ export function clearAppliedCoupon(): string {
   return "";
 }
 
-export function filterSaleCatalogItems(
-  items: SaleCatalogItem[],
+export function filterSaleCatalogItems<Item extends SaleCatalogItem>(
+  items: Item[],
   query: string,
   {
     categoryId,
     subcategoryId,
   }: { categoryId?: string; subcategoryId?: string } = {},
-): SaleCatalogItem[] {
+): Item[] {
   const normalizedQuery = query.trim().toLocaleLowerCase("es-AR");
   if (!normalizedQuery && !categoryId && !subcategoryId) return [];
 

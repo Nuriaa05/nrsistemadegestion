@@ -18,7 +18,8 @@ import {
   prepareCombinedPayment,
 } from "@/lib/combined-sale-payment";
 import { SaleCutModelFields } from "@/components/sale-cut-model-fields";
-import { SaleCatalogDialog } from "@/components/sale-catalog-dialog";
+import { ProductCatalogDialog } from "@/components/product-catalog-dialog";
+import { useProductCatalog } from "@/lib/use-product-catalog";
 import { SaleItemPriceEditor } from "@/components/sale-item-price-editor";
 import { Card, CardToolbar } from "@/components/ui/card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -86,7 +87,6 @@ import {
   applyCouponCode,
   canConfirmQuotedSale,
   clearAppliedCoupon,
-  filterSaleCatalogItems,
   getCartItemKey,
   getLineCutModels,
   getNegativeStockWarnings,
@@ -134,8 +134,6 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-
-const CATALOG_PAGE_SIZE = 25;
 
 export function NuevaVenta() {
   const queryClient = useQueryClient();
@@ -218,39 +216,13 @@ export function NuevaVenta() {
     () => [...saleProducts, ...saleCombos],
     [saleProducts, saleCombos],
   );
-  const [search, setSearch] = useState(draft.search);
   const [catalogDialogOpen, setCatalogDialogOpen] = useState(false);
-  const [catalogPage, setCatalogPage] = useState(0);
-  const [categoryId, setCategoryId] = useState<string>();
-  const [subcategoryId, setSubcategoryId] = useState<string>();
-  const { categories, subcategories } = useMemo(() => {
-    const categoryOptions = new Map<string, string>();
-    const subcategoryOptions = new Map<string, string>();
-
-    for (const product of saleProducts) {
-      if (!product.categoryId) continue;
-      categoryOptions.set(product.categoryId, product.category);
-      if (
-        product.subcategoryId &&
-        product.subcategory &&
-        (!categoryId || product.categoryId === categoryId)
-      ) {
-        subcategoryOptions.set(
-          product.subcategoryId,
-          categoryId
-            ? product.subcategory
-            : `${product.category} / ${product.subcategory}`,
-        );
-      }
-    }
-
-    const compareLabels = ([, a]: [string, string], [, b]: [string, string]) =>
-      a.localeCompare(b, "es-AR");
-    return {
-      categories: [...categoryOptions].sort(compareLabels),
-      subcategories: [...subcategoryOptions].sort(compareLabels),
-    };
-  }, [saleProducts, categoryId]);
+  const catalog = useProductCatalog(
+    saleCatalogItems,
+    catalogDialogOpen,
+    draft.search,
+  );
+  const { search, setSearch } = catalog;
   const [lines, setLines] = useState<Line[]>(draft.lines);
   const [activeLineProductId, setActiveLineProductId] = useState<string | null>(
     draft.activeLineProductId,
@@ -414,32 +386,7 @@ export function NuevaVenta() {
       })),
     [lines],
   );
-  const catalogMatches = useMemo(() => {
-    if (!catalogDialogOpen) return [];
-    if (!search.trim() && !categoryId && !subcategoryId) {
-      return saleCatalogItems;
-    }
-    const matches = filterSaleCatalogItems(saleCatalogItems, search, {
-      categoryId,
-      subcategoryId,
-    });
-    const exact = search.trim()
-      ? findCatalogItemByBarcode(matches, search)?.item
-      : undefined;
-    return exact
-      ? [exact, ...matches.filter((item) => item !== exact)]
-      : matches;
-  }, [catalogDialogOpen, saleCatalogItems, search, categoryId, subcategoryId]);
-  const lastCatalogPage = Math.max(
-    0,
-    Math.ceil(catalogMatches.length / CATALOG_PAGE_SIZE) - 1,
-  );
-  const currentCatalogPage = Math.min(catalogPage, lastCatalogPage);
-  const catalogOffset = currentCatalogPage * CATALOG_PAGE_SIZE;
-  const visibleCatalogItems = catalogMatches.slice(
-    catalogOffset,
-    catalogOffset + CATALOG_PAGE_SIZE,
-  );
+  const visibleCatalogItems = catalog.dialogProps.items;
   const previewInput = {
     customerId: checkoutTerms.customerId,
     items: catalogLines,
@@ -855,7 +802,7 @@ export function NuevaVenta() {
     );
     setSearch("");
     setCatalogDialogOpen(false);
-    setCatalogPage(0);
+    catalog.resetPage();
     inputRef.current?.focus();
   };
 
@@ -1133,7 +1080,7 @@ export function NuevaVenta() {
   };
 
   const openCatalog = () => {
-    setCatalogPage(0);
+    catalog.resetPage();
     setCatalogDialogOpen(true);
   };
 
@@ -2113,45 +2060,27 @@ export function NuevaVenta() {
         </div>
       ) : null}
 
-      <SaleCatalogDialog
+      <ProductCatalogDialog
+        {...catalog.dialogProps}
         open={catalogDialogOpen && !locked}
         onOpenChange={setCatalogDialogOpen}
         returnFocus={() => inputRef.current?.focus()}
-        search={search}
-        onSearchChange={(value) => {
-          setSearch(value);
-          setCatalogPage(0);
-        }}
         onSearchSubmit={() => {
-          if (!search.trim()) return;
-          const item =
-            findCatalogItemByBarcode(catalogMatches, search)?.item ??
-            (catalogMatches.length === 1 ? catalogMatches[0] : undefined);
-          if (item) selectCatalogItem(item);
+          if (catalog.submitItem) selectCatalogItem(catalog.submitItem);
         }}
-        categories={categories}
-        categoryId={categoryId}
-        onCategoryChange={(id) => {
-          setCategoryId(id);
-          setSubcategoryId(undefined);
-          setCatalogPage(0);
-        }}
-        subcategories={subcategories}
-        subcategoryId={subcategoryId}
-        onSubcategoryChange={(id) => {
-          setSubcategoryId(id);
-          setCatalogPage(0);
-        }}
-        items={visibleCatalogItems}
-        prices={catalogPreviewQuery.data?.catalogPrices}
+        description="Seleccioná un producto para agregarlo al carrito."
+        amountHeading="Precio c/IVA"
+        getAmount={(item) =>
+          getResolvedItemPrice(
+            catalogPreviewQuery.data?.catalogPrices,
+            item.itemType,
+            item.id,
+            true,
+          )?.price
+        }
         pricesLoading={catalogPreviewQuery.isPending}
         pricesError={catalogPreviewQuery.isError}
         onSelect={selectCatalogItem}
-        page={currentCatalogPage}
-        offset={catalogOffset}
-        total={catalogMatches.length}
-        hasNextPage={currentCatalogPage < lastCatalogPage}
-        onPageChange={setCatalogPage}
       />
 
       <Dialog

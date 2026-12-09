@@ -1,5 +1,8 @@
 import { useSearch } from "@tanstack/react-router";
 import { PurchaseFinanceFields } from "@/components/purchase-finance-fields";
+import { ProductCatalogDialog } from "@/components/product-catalog-dialog";
+import { PurchaseSupplierInput } from "@/components/purchase-supplier-input";
+import { useProductCatalog } from "@/lib/use-product-catalog";
 import {
   emptyPurchaseFinance,
   purchaseFinanceError,
@@ -16,13 +19,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell, StatusBadge } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -79,7 +75,7 @@ import {
   TrendingUp,
   Undo2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { amountCentsToPesos, parsePesosToAmountCents } from "@/lib/money";
 import { toast } from "sonner";
@@ -91,6 +87,7 @@ import {
 
 type Item = {
   productId: string;
+  name?: string;
   qty: number;
   cost: string;
 };
@@ -364,18 +361,12 @@ export function ComprasPage() {
               >
                 Proveedor
               </Label>
-              <Select value={supplier} onValueChange={setSupplier}>
-                <SelectTrigger id="new-purchase-supplier">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {purchaseSuppliers.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <PurchaseSupplierInput
+                id="new-purchase-supplier"
+                value={supplier}
+                onChange={setSupplier}
+                suppliers={purchaseSuppliers}
+              />
             </div>
             <div className="space-y-1.5">
               <Label
@@ -393,31 +384,11 @@ export function ComprasPage() {
             </div>
           </CardBody>
 
-          <CardBody className="pb-2 pt-0 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">Productos</h3>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!purchaseProducts[0]}
-              onClick={() =>
-                setItems([
-                  ...items,
-                  {
-                    productId: purchaseProducts[0]?.id ?? "",
-                    qty: 1,
-                    cost: costInputFromProduct(purchaseProducts[0]),
-                  },
-                ])
-              }
-            >
-              <Plus /> Agregar producto
-            </Button>
-          </CardBody>
-
           <ItemsEditor
             items={items}
             products={purchaseProducts}
             onChange={setItems}
+            disabled={createPurchaseMutation.isPending}
           />
 
           <CardFooter className="flex flex-wrap items-center justify-between gap-4 bg-muted/30">
@@ -714,117 +685,179 @@ function ItemsEditor({
   items,
   products,
   onChange,
+  disabled,
+  insideDialog = false,
 }: {
   items: Item[];
   products: Product[];
   onChange: (i: Item[]) => void;
+  disabled?: boolean;
+  insideDialog?: boolean;
 }) {
+  const [catalogTarget, setCatalogTarget] = useState<"add" | number | null>(
+    null,
+  );
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const catalog = useProductCatalog(products, catalogTarget !== null);
+  const productsById = useMemo(
+    () => new Map(products.map((product) => [product.id, product])),
+    [products],
+  );
+  const openCatalog = (target: "add" | number, button: HTMLButtonElement) => {
+    trigger.current = button;
+    catalog.setSearch("");
+    catalog.resetPage();
+    setCatalogTarget(target);
+  };
+  const selectProduct = (product: Product) => {
+    const line = {
+      productId: product.id,
+      name: product.name,
+      cost: costInputFromProduct(product),
+    };
+    if (catalogTarget === "add") onChange([...items, { ...line, qty: 1 }]);
+    else if (catalogTarget !== null) {
+      onChange(
+        items.map((item, index) =>
+          index === catalogTarget && item.productId !== product.id
+            ? { ...item, ...line }
+            : item,
+        ),
+      );
+    }
+    setCatalogTarget(null);
+  };
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[560px] text-sm">
-        <thead className="text-left text-sm text-foreground border-y border-border bg-card">
-          <tr>
-            <th className="app-table-heading font-medium">Producto</th>
-            <th className="app-table-heading font-medium text-right w-24">
-              Cantidad
-            </th>
-            <th className="app-table-heading font-medium text-right w-36">
-              Costo unit.
-            </th>
-            <th className="app-table-heading font-medium text-right w-36">
-              Subtotal
-            </th>
-            <th className="w-10"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.length === 0 && (
+    <>
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-2",
+          insideDialog
+            ? "border-b border-border bg-muted/30 px-3 py-2"
+            : "app-card-body pb-2 pt-0",
+        )}
+      >
+        <h3 className="text-sm font-semibold">Productos</h3>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled || !products.length}
+          aria-haspopup="dialog"
+          onClick={(event) => openCatalog("add", event.currentTarget)}
+        >
+          <Plus /> Agregar producto
+        </Button>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-sm">
+          <thead className="text-left text-sm text-foreground border-y border-border bg-card">
             <tr>
-              <td
-                colSpan={5}
-                className="px-5 py-6 text-center text-muted-foreground text-sm"
-              >
-                Sin productos cargados.
-              </td>
+              <th className="app-table-heading font-medium">Producto</th>
+              <th className="app-table-heading font-medium text-right w-24">
+                Cantidad
+              </th>
+              <th className="app-table-heading font-medium text-right w-36">
+                Costo unit.
+              </th>
+              <th className="app-table-heading font-medium text-right w-36">
+                Subtotal
+              </th>
+              <th className="w-10"></th>
             </tr>
-          )}
-          {items.map((it, i) => (
-            <tr key={i} className="border-b border-border/60 last:border-0">
-              <td className="px-5 py-2.5">
-                <Select
-                  value={it.productId}
-                  onValueChange={(v) =>
-                    onChange(
-                      items.map((x, j) =>
-                        j === i
-                          ? {
-                              ...x,
-                              productId: v,
-                              cost: costInputFromProduct(
-                                products.find((p) => p.id === v),
-                              ),
-                            }
-                          : x,
-                      ),
-                    )
-                  }
+          </thead>
+          <tbody>
+            {items.length === 0 && (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="px-5 py-6 text-center text-muted-foreground text-sm"
                 >
-                  <SelectTrigger className="h-8 border-none shadow-none -mx-2">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {products.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </td>
-              <td className="px-5 py-2.5">
-                <Input
-                  className="h-8 text-right"
-                  type="number"
-                  value={it.qty}
-                  onChange={(e) =>
-                    onChange(
-                      items.map((x, j) =>
-                        j === i ? { ...x, qty: Number(e.target.value) } : x,
-                      ),
-                    )
-                  }
-                />
-              </td>
-              <td className="px-5 py-2.5">
-                <Input
-                  className="h-8 text-right"
-                  inputMode="decimal"
-                  value={it.cost}
-                  onChange={(e) =>
-                    onChange(
-                      items.map((x, j) =>
-                        j === i ? { ...x, cost: e.target.value } : x,
-                      ),
-                    )
-                  }
-                />
-              </td>
-              <td className="px-5 py-2.5 text-right tabular-nums font-medium">
-                {formatARS(it.qty * parseCostInput(it.cost))}
-              </td>
-              <td className="px-2">
-                <button
-                  onClick={() => onChange(items.filter((_, j) => j !== i))}
-                  className="h-7 w-7 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 inline-flex items-center justify-center"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+                  Sin productos cargados.
+                </td>
+              </tr>
+            )}
+            {items.map((it, i) => (
+              <tr key={i} className="border-b border-border/60 last:border-0">
+                <td className="px-5 py-2.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="-mx-2 h-8 max-w-full justify-start px-2"
+                    aria-haspopup="dialog"
+                    disabled={disabled || !products.length}
+                    onClick={(event) => openCatalog(i, event.currentTarget)}
+                  >
+                    <span className="truncate">
+                      {productsById.get(it.productId)?.name ??
+                        it.name ??
+                        "Producto"}
+                    </span>
+                  </Button>
+                </td>
+                <td className="px-5 py-2.5">
+                  <Input
+                    className="h-8 text-right"
+                    type="number"
+                    value={it.qty}
+                    onChange={(e) =>
+                      onChange(
+                        items.map((x, j) =>
+                          j === i ? { ...x, qty: Number(e.target.value) } : x,
+                        ),
+                      )
+                    }
+                  />
+                </td>
+                <td className="px-5 py-2.5">
+                  <Input
+                    className="h-8 text-right"
+                    inputMode="decimal"
+                    value={it.cost}
+                    onChange={(e) =>
+                      onChange(
+                        items.map((x, j) =>
+                          j === i ? { ...x, cost: e.target.value } : x,
+                        ),
+                      )
+                    }
+                  />
+                </td>
+                <td className="px-5 py-2.5 text-right tabular-nums font-medium">
+                  {formatARS(it.qty * parseCostInput(it.cost))}
+                </td>
+                <td className="px-2">
+                  <button
+                    onClick={() => onChange(items.filter((_, j) => j !== i))}
+                    className="h-7 w-7 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 inline-flex items-center justify-center"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ProductCatalogDialog
+        {...catalog.dialogProps}
+        open={catalogTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setCatalogTarget(null);
+        }}
+        returnFocus={() => trigger.current?.focus()}
+        onSearchSubmit={() => {
+          if (catalog.submitItem) selectProduct(catalog.submitItem);
+        }}
+        description="Seleccioná un producto para la compra."
+        amountHeading="Costo unit."
+        getAmount={(product) => product.cost}
+        getStock={(product) => product.stock}
+        onSelect={selectProduct}
+      />
+    </>
   );
 }
 
@@ -863,6 +896,7 @@ function EditPurchaseDialog({
       setItems(
         purchase.items.map((i) => ({
           productId: i.productId,
+          name: i.name,
           qty: i.qty,
           cost: formatPurchaseCostInput(i.cost),
         })),
@@ -903,15 +937,15 @@ function EditPurchaseDialog({
       ...(tracksPayment ? finance : {}),
       supplierId,
       date,
-      items: items.map((it) => {
-        const p = products.find((x) => x.id === it.productId)!;
-        return {
-          productId: p.id,
-          name: p.name,
-          qty: it.qty,
-          cost: parseCostInput(it.cost),
-        };
-      }),
+      items: items.map((it) => ({
+        productId: it.productId,
+        name:
+          products.find((product) => product.id === it.productId)?.name ??
+          it.name ??
+          "",
+        qty: it.qty,
+        cost: parseCostInput(it.cost),
+      })),
       total,
       status,
     });
@@ -934,19 +968,18 @@ function EditPurchaseDialog({
         </DialogHeader>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-2">
           <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Proveedor</Label>
-            <Select value={supplierId} onValueChange={setSupplierId}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {suppliers.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label
+              htmlFor="edit-purchase-supplier"
+              className="text-xs text-muted-foreground"
+            >
+              Proveedor
+            </Label>
+            <PurchaseSupplierInput
+              id="edit-purchase-supplier"
+              value={supplierId}
+              onChange={setSupplierId}
+              suppliers={suppliers}
+            />
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs text-muted-foreground">Fecha</Label>
@@ -961,27 +994,13 @@ function EditPurchaseDialog({
           <PurchaseFinanceFields value={finance} onChange={setFinance} />
         )}
         <div className="border border-border rounded-md overflow-hidden">
-          <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-muted/30">
-            <span className="text-sm font-medium">Productos</span>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!products[0]}
-              onClick={() =>
-                setItems([
-                  ...items,
-                  {
-                    productId: products[0]?.id ?? "",
-                    qty: 1,
-                    cost: costInputFromProduct(products[0]),
-                  },
-                ])
-              }
-            >
-              <Plus /> Agregar
-            </Button>
-          </div>
-          <ItemsEditor items={items} products={products} onChange={setItems} />
+          <ItemsEditor
+            items={items}
+            products={products}
+            onChange={setItems}
+            disabled={saving}
+            insideDialog
+          />
         </div>
         <div className="flex items-center justify-between mt-2">
           <div className="text-xs text-muted-foreground">Total</div>

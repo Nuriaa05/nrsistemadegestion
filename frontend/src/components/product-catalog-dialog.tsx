@@ -18,15 +18,13 @@ import {
 } from "@/components/ui/select";
 import type { SaleCatalogItem } from "@/lib/contracts";
 import { formatARS } from "@/lib/formatters";
-import type { PricingLine } from "@/lib/price-lists";
 import { stockRepository } from "@/lib/repositories";
 import { getCartItemKey } from "@/lib/sale-cart";
-import { getResolvedItemPrice } from "@/lib/sale-wholesale";
 import { cn } from "@/lib/utils";
 
 type CatalogFilterOption = [id: string, name: string];
 
-type SaleCatalogDialogProps = {
+type ProductCatalogDialogProps<Item extends SaleCatalogItem> = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   returnFocus: () => void;
@@ -39,11 +37,14 @@ type SaleCatalogDialogProps = {
   subcategories: CatalogFilterOption[];
   subcategoryId?: string;
   onSubcategoryChange: (id?: string) => void;
-  items: SaleCatalogItem[];
-  prices?: PricingLine[];
-  pricesLoading: boolean;
-  pricesError: boolean;
-  onSelect: (item: SaleCatalogItem) => void;
+  items: Item[];
+  description: string;
+  amountHeading: string;
+  getAmount: (item: Item) => number | undefined;
+  getStock?: (item: Item) => number;
+  pricesLoading?: boolean;
+  pricesError?: boolean;
+  onSelect: (item: Item) => void;
   page: number;
   offset: number;
   total: number;
@@ -51,7 +52,7 @@ type SaleCatalogDialogProps = {
   onPageChange: (page: number) => void;
 };
 
-export function SaleCatalogDialog({
+export function ProductCatalogDialog<Item extends SaleCatalogItem>({
   open,
   onOpenChange,
   returnFocus,
@@ -65,7 +66,10 @@ export function SaleCatalogDialog({
   subcategoryId,
   onSubcategoryChange,
   items,
-  prices,
+  description,
+  amountHeading,
+  getAmount,
+  getStock = getCatalogStock,
   pricesLoading,
   pricesError,
   onSelect,
@@ -74,7 +78,7 @@ export function SaleCatalogDialog({
   total,
   hasNextPage,
   onPageChange,
-}: SaleCatalogDialogProps) {
+}: ProductCatalogDialogProps<Item>) {
   const searchRef = useRef<HTMLInputElement>(null);
 
   return (
@@ -93,7 +97,7 @@ export function SaleCatalogDialog({
         <DialogHeader className="pr-6">
           <DialogTitle>Buscar productos</DialogTitle>
           <DialogDescription className="sr-only">
-            Seleccioná un producto para agregarlo al carrito.
+            {description}
           </DialogDescription>
         </DialogHeader>
 
@@ -144,7 +148,7 @@ export function SaleCatalogDialog({
         >
           <table
             className="w-full text-sm"
-            aria-busy={items.length > 0 && pricesLoading}
+            aria-busy={items.length > 0 && Boolean(pricesLoading)}
           >
             <thead className="sticky top-0 z-10 bg-muted text-left">
               <tr className="border-b border-border">
@@ -164,19 +168,14 @@ export function SaleCatalogDialog({
                   scope="col"
                   className="whitespace-nowrap px-2 py-2 text-right font-medium sm:px-3"
                 >
-                  Precio c/IVA
+                  {amountHeading}
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {items.map((item) => {
-                const stock = getCatalogStock(item);
-                const price = getResolvedItemPrice(
-                  prices,
-                  item.itemType,
-                  item.id,
-                  true,
-                );
+                const stock = getStock(item);
+                const amount = getAmount(item);
                 return (
                   <tr
                     key={getCartItemKey(item)}
@@ -207,7 +206,7 @@ export function SaleCatalogDialog({
                       {stock}
                     </td>
                     <td className="whitespace-nowrap px-2 py-2 text-right align-middle tabular-nums sm:px-3">
-                      {price ? formatARS(price.price) : "—"}
+                      {amount === undefined ? "—" : formatARS(amount)}
                     </td>
                   </tr>
                 );
