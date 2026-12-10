@@ -18,12 +18,10 @@ import {
   Banknote,
   Landmark,
   List,
-  LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useContext, useState, type ReactNode } from "react";
-import { AppearanceControl } from "./appearance-control";
-import { OnlineAccessContext } from "./online-access-context";
+import { useState, type ReactNode } from "react";
+import { SidebarUserMenu } from "./sidebar-user-menu";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -127,7 +125,6 @@ export function AppShell({
   className?: string;
 }) {
   const router = useRouter();
-  const onlineAccess = useContext(OnlineAccessContext);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [menuOpen, setMenuOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<
@@ -287,23 +284,7 @@ export function AppShell({
           );
         })}
       </nav>
-      <div className="mt-auto flex items-center gap-2.5 rounded-lg border border-sidebar-border bg-card p-2.5">
-        <img
-          src="/brand/nr-logo.png?v=2"
-          alt=""
-          width={32}
-          height={32}
-          className="size-8 shrink-0 object-contain"
-        />
-        <div className="min-w-0 leading-tight">
-          <div className="text-sm font-semibold text-sidebar-foreground">
-            NR Sistema de Gestión
-          </div>
-          <div className="text-xs text-sidebar-muted">
-            {onlineAccess ? "Acceso privado" : "Uso local"}
-          </div>
-        </div>
-      </div>
+      <SidebarUserMenu />
     </>
   );
 
@@ -358,25 +339,11 @@ export function AppShell({
               <h1 className="truncate font-medium text-foreground">{title}</h1>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 print:hidden">
-            {pathname === "/" ? <AppearanceControl /> : null}
-            {actions && (
-              <div className="flex flex-wrap items-center gap-2 [&>div]:flex-wrap">
-                {actions}
-              </div>
-            )}
-            {onlineAccess && (
-              <Button
-                variant="outline"
-                type="button"
-                disabled={onlineAccess.loggingOut}
-                onClick={() => void onlineAccess.logout()}
-              >
-                <LogOut />
-                Cerrar sesión
-              </Button>
-            )}
-          </div>
+          {actions && (
+            <div className="flex flex-wrap items-center gap-2 [&>div]:flex-wrap print:hidden">
+              {actions}
+            </div>
+          )}
         </header>
         <main className="app-content w-full flex-1 px-4 pb-8 pt-4 sm:px-6 print:px-0">
           {subtitle && (
