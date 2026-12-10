@@ -12,6 +12,7 @@ import {
 import {
   CancelPurchaseDto,
   CreatePurchaseDto,
+  PurchaseDocumentDto,
   UpdatePurchaseDto,
 } from "./dto/purchase.dto";
 import { PurchasesService } from "./purchases.service";
@@ -38,6 +39,11 @@ export class PurchasesController {
   @Patch(":id")
   update(@Param("id") id: string, @Body() dto: UpdatePurchaseDto) {
     return this.purchasesService.update(id, dto);
+  }
+
+  @Patch(":id/document-number")
+  updateDocumentNumber(@Param("id") id: string, @Body() dto: PurchaseDocumentDto) {
+    return this.purchasesService.updateDocumentNumber(id, dto.documentNumber);
   }
 
   @Post(":id/register")

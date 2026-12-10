@@ -46,6 +46,7 @@ type DemoPurchase = {
   supplierId: string;
   supplier: DemoSupplier;
   date: string;
+  documentNumber?: string | null;
   status: PurchaseStatus;
   items: PurchaseItem[];
   totalAmountCents: number;
@@ -715,6 +716,13 @@ function catalogStorageRequest(
     const current = id
       ? demoFind(catalog.purchases, id, "Compra no encontrada.")
       : undefined;
+    if (current && method === "PATCH" && action === "document-number") {
+      if (current.status !== "Registrada")
+        throw new DemoError(409, "La compra debe estar registrada.");
+      if (body.documentNumber !== undefined)
+        current.documentNumber = demoText(body.documentNumber).trim() || null;
+      return current;
+    }
     if (
       current &&
       (method === "DELETE" || action === "register" || action === "cancel")
@@ -777,6 +785,10 @@ function catalogStorageRequest(
         supplierId: supplier.id,
         supplier,
         date: demoText(body.date) || formatDateInputAR(new Date()),
+        documentNumber:
+          body.documentNumber === undefined
+            ? (current?.documentNumber ?? null)
+            : demoText(body.documentNumber).trim() || null,
         status: body.status === "Registrada" ? "Registrada" : "Pendiente",
         items,
         totalAmountCents: items.reduce(

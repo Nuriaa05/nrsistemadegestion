@@ -13,6 +13,7 @@ type ApiPurchase = Partial<PurchaseFinance> & {
     name: string;
   };
   date: string;
+  documentNumber?: string | null;
   status: PurchaseStatus;
   items: Array<{
     id: string;
@@ -33,6 +34,7 @@ export type SavePurchaseInput = Partial<PurchaseFinance> & {
   id?: string;
   supplierId: string;
   date: string;
+  documentNumber?: string | null;
   status?: PurchaseStatus;
   items: Array<{ productId: string; qty: number; cost: number }>;
 };
@@ -44,7 +46,10 @@ function toPurchase(purchase: ApiPurchase): Purchase {
     payable: purchase.payable,
     id: purchase.id,
     supplierId: purchase.supplierId,
-    date: formatDateInputAR(purchase.date),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(purchase.date)
+      ? purchase.date
+      : formatDateInputAR(purchase.date),
+    documentNumber: purchase.documentNumber ?? null,
     items: purchase.items.map((item) => ({
       productId: item.productId,
       name: item.name || item.productName,
@@ -88,6 +93,9 @@ function toPayload(purchase: SavePurchaseInput) {
     ...(purchase.operationId ? { operationId: purchase.operationId } : {}),
     supplierId: purchase.supplierId,
     date: purchase.date,
+    ...(purchase.documentNumber !== undefined && {
+      documentNumber: purchase.documentNumber?.trim() || null,
+    }),
     status: purchase.status ?? "Pendiente",
     items: purchase.items.map((item) => ({
       productId: item.productId,
@@ -168,6 +176,17 @@ export const purchasesRepository = {
   async register(id: string): Promise<Purchase> {
     return toPurchase(
       await apiClient.post<ApiPurchase>(`/purchases/${id}/register`),
+    );
+  },
+
+  async updateDocumentNumber(
+    id: string,
+    documentNumber: string,
+  ): Promise<Purchase> {
+    return toPurchase(
+      await apiClient.patch<ApiPurchase>(`/purchases/${id}/document-number`, {
+        documentNumber: documentNumber.trim() || null,
+      }),
     );
   },
 

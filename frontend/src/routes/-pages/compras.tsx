@@ -1,6 +1,7 @@
 import { useSearch } from "@tanstack/react-router";
 import { PurchaseFinanceFields } from "@/components/purchase-finance-fields";
 import { ProductCatalogDialog } from "@/components/product-catalog-dialog";
+import { PurchaseHistory } from "@/components/purchase-history";
 import { PurchaseSupplierInput } from "@/components/purchase-supplier-input";
 import { useProductCatalog } from "@/lib/use-product-catalog";
 import {
@@ -8,15 +9,9 @@ import {
   purchaseFinanceError,
 } from "@/lib/supplier-credit";
 import { invalidateInventoryQueries } from "@/lib/inventory-cache";
-import {
-  Card,
-  CardBody,
-  CardHeader,
-  CardToolbar,
-  CardFooter,
-} from "@/components/ui/card";
+import { Card, CardBody, CardToolbar, CardFooter } from "@/components/ui/card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AppShell, StatusBadge } from "@/components/app-shell";
+import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,13 +35,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
+  type LocalSettings,
   type Product,
   type Purchase,
   type PurchaseStatus,
@@ -58,23 +47,9 @@ import {
   suppliersRepository,
 } from "@/lib/repositories";
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
+import { openPurchaseOrderPrint } from "@/lib/purchase-order-print";
 import { getPurchaseSupplierOptions } from "@/lib/purchase-suppliers";
-import {
-  canShowLess,
-  canShowMore,
-  getNextVisibleCount,
-  getVisibleItems,
-  PAGE_LIST_INCREMENT,
-} from "@/lib/visible-items";
-import {
-  ArrowDown,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Trash2,
-  TrendingUp,
-  Undo2,
-} from "lucide-react";
+import { ArrowDown, Plus, Trash2, TrendingUp } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { amountCentsToPesos, parsePesosToAmountCents } from "@/lib/money";
@@ -141,6 +116,16 @@ export function ComprasPage() {
     mutationFn: purchasesRepository.update,
     onSuccess: invalidateOperationalQueries,
   });
+  const updateDocumentMutation = useMutation({
+    mutationFn: ({
+      id,
+      documentNumber,
+    }: {
+      id: string;
+      documentNumber: string;
+    }) => purchasesRepository.updateDocumentNumber(id, documentNumber),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["purchases"] }),
+  });
   const registerPurchaseMutation = useMutation({
     mutationFn: (id: string) => purchasesRepository.register(id),
     onSuccess: invalidateOperationalQueries,
@@ -172,25 +157,21 @@ export function ComprasPage() {
   const purchaseSearch = useSearch({ from: "/compras" });
   const [supplier, setSupplier] = useState(purchaseSearch.proveedor ?? "");
   const [date, setDate] = useState(formatDateInputAR());
+  const [documentNumber, setDocumentNumber] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [clearOpen, setClearOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   // History interactions
   const [editing, setEditing] = useState<Purchase | null>(null);
+  const [editingDocument, setEditingDocument] = useState<Purchase | null>(null);
   const [cancelling, setCancelling] = useState<Purchase | null>(null);
   const [deleting, setDeleting] = useState<Purchase | null>(null);
-  const [visiblePurchasesCount, setVisiblePurchasesCount] =
-    useState(PAGE_LIST_INCREMENT);
   const editSupplierOptions = useMemo(
     () => getPurchaseSupplierOptions(suppliers, editing?.supplierId),
     [editing?.supplierId, suppliers],
   );
 
-  const visiblePurchases = useMemo(
-    () => getVisibleItems(list, visiblePurchasesCount),
-    [list, visiblePurchasesCount],
-  );
   const isLoading =
     productsQuery.isLoading ||
     suppliersQuery.isLoading ||
@@ -203,12 +184,43 @@ export function ComprasPage() {
   const monthlyPurchases = purchasesRepository.findByMonth(list);
   const monthTotal = purchasesRepository.getActiveTotal(monthlyPurchases);
   const monthCount = purchasesRepository.getActiveCount(monthlyPurchases);
+  const printOrder = (purchase: Purchase) => {
+    const productsById = new Map(
+      purchaseProducts.map((product) => [product.id, product]),
+    );
+    try {
+      openPurchaseOrderPrint({
+        supplierName:
+          suppliers.find(({ id }) => id === purchase.supplierId)?.name ?? "—",
+        businessName: queryClient.getQueryData<LocalSettings>(["settings"])
+          ?.business?.name,
+        date: purchase.date,
+        documentNumber: purchase.documentNumber,
+        status: purchase.status === "Pendiente" ? "Borrador" : "Registrada",
+        items: purchase.items.map((item) => {
+          const product = productsById.get(item.productId);
+          return {
+            code: product?.barcode,
+            name: item.name || product?.name || "Producto",
+            qty: item.qty,
+          };
+        }),
+      });
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "No se pudo abrir la orden de compra.",
+      );
+    }
+  };
 
   const resetDraft = () => {
     const draft = createEmptyPurchaseDraft();
 
     setSupplier(draft.supplierId);
     setDate(formatDateInputAR());
+    setDocumentNumber("");
     setItems(draft.items);
   };
 
@@ -216,6 +228,7 @@ export function ComprasPage() {
     const draft = discardPurchaseDraft();
     setSupplier(draft.supplierId);
     setDate(formatDateInputAR());
+    setDocumentNumber("");
     setItems(draft.items);
   };
 
@@ -238,6 +251,7 @@ export function ComprasPage() {
       await createPurchaseMutation.mutateAsync({
         supplierId: supplier,
         date,
+        documentNumber,
         items: items.map((it) => ({
           productId: it.productId,
           qty: it.qty,
@@ -300,6 +314,18 @@ export function ComprasPage() {
     }
   };
 
+  const saveDocumentNumber = async (id: string, documentNumber: string) => {
+    try {
+      await updateDocumentMutation.mutateAsync({ id, documentNumber });
+      setEditingDocument(null);
+      toast.success("Comprobante actualizado.");
+    } catch (error) {
+      toast.error(
+        getMutationErrorMessage(error, "No se pudo actualizar el comprobante."),
+      );
+    }
+  };
+
   const cancelPurchase = async (p: Purchase, reason: string) => {
     try {
       await cancelPurchaseMutation.mutateAsync({ id: p.id, reason });
@@ -339,7 +365,7 @@ export function ComprasPage() {
 
   return (
     <AppShell title="Compras" subtitle="Registro de mercadería recibida">
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-5">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Card>
           <CardToolbar className="flex items-center justify-between">
             <h2 className="font-semibold app-card-title">Nueva compra</h2>
@@ -382,6 +408,12 @@ export function ComprasPage() {
                 onChange={(e) => setDate(e.target.value)}
               />
             </div>
+            <PurchaseDocumentNumberField
+              id="new-purchase-document"
+              value={documentNumber}
+              onChange={setDocumentNumber}
+              disabled={createPurchaseMutation.isPending}
+            />
           </CardBody>
 
           <ItemsEditor
@@ -454,164 +486,27 @@ export function ComprasPage() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader
-          title="Historial de compras"
-          className="border-b border-border"
+      <PurchaseHistory
+        purchases={list}
+        suppliers={suppliers}
+        registering={registerPurchaseMutation.isPending}
+        onPrint={printOrder}
+        onEdit={setEditing}
+        onEditDocument={setEditingDocument}
+        onRegister={(purchase) => void registerSavedDraft(purchase)}
+        onCancel={setCancelling}
+        onDelete={setDeleting}
+      />
+
+      {editingDocument && (
+        <EditPurchaseDocumentDialog
+          key={editingDocument.id}
+          purchase={editingDocument}
+          onClose={() => setEditingDocument(null)}
+          onSave={saveDocumentNumber}
+          saving={updateDocumentMutation.isPending}
         />
-        <div
-          role="region"
-          aria-label="Historial de compras"
-          tabIndex={0}
-          className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        >
-          <table className="w-full min-w-[560px] text-sm">
-            <thead className="text-left text-sm text-foreground border-b border-border bg-card">
-              <tr>
-                <th className="app-table-heading font-medium">Fecha</th>
-                <th className="app-table-heading font-medium">Proveedor</th>
-                <th className="app-table-heading font-medium">Productos</th>
-                <th className="app-table-heading font-medium">Estado</th>
-                <th className="app-table-heading font-medium text-right">
-                  Total
-                </th>
-                <th className="app-table-heading font-medium w-10"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {visiblePurchases.map((c) => {
-                const status = c.status ?? "Registrada";
-                const tone =
-                  status === "Registrada"
-                    ? "success"
-                    : status === "Pendiente"
-                      ? "warning"
-                      : "destructive";
-                return (
-                  <tr
-                    key={c.id}
-                    className={cn(
-                      "border-b border-border/60 last:border-0 hover:bg-muted/30",
-                      status === "Anulada" && "opacity-60",
-                    )}
-                  >
-                    <td className="px-5 py-3 text-muted-foreground">
-                      {c.date}
-                    </td>
-                    <td className="px-5 py-3 font-medium">
-                      {suppliers.find((s) => s.id === c.supplierId)?.name}
-                    </td>
-                    <td className="px-5 py-3 text-muted-foreground">
-                      {c.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}
-                      {status === "Anulada" && c.cancelReason && (
-                        <div className="text-xs text-destructive mt-0.5">
-                          Anulada: {c.cancelReason}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-5 py-3">
-                      <StatusBadge tone={tone}>{status}</StatusBadge>
-                    </td>
-                    <td className="px-5 py-3 text-right tabular-nums font-medium">
-                      {formatARS(c.total)}
-                    </td>
-                    <td className="px-2 py-3">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-8 w-8"
-                            aria-label="Acciones"
-                          >
-                            <MoreHorizontal />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          {status === "Pendiente" && (
-                            <>
-                              <DropdownMenuItem onClick={() => setEditing(c)}>
-                                <Pencil /> Editar
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                disabled={registerPurchaseMutation.isPending}
-                                onClick={() => void registerSavedDraft(c)}
-                              >
-                                <ArrowDown /> Registrar (ingresa stock)
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                className="text-destructive focus:text-destructive"
-                                onClick={() => setDeleting(c)}
-                              >
-                                <Trash2 /> Eliminar borrador
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                          {status === "Registrada" && (
-                            <DropdownMenuItem
-                              className="text-destructive focus:text-destructive"
-                              onClick={() => setCancelling(c)}
-                            >
-                              <Undo2 /> Anular compra
-                            </DropdownMenuItem>
-                          )}
-                          {status === "Anulada" && (
-                            <DropdownMenuItem disabled>
-                              Sin acciones
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        {(canShowMore(visiblePurchasesCount, list.length) ||
-          canShowLess(
-            visiblePurchasesCount,
-            PAGE_LIST_INCREMENT,
-            list.length,
-          )) && (
-          <div className="border-t border-border px-5 py-3 flex justify-center gap-2">
-            {canShowMore(visiblePurchasesCount, list.length) && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setVisiblePurchasesCount((current) =>
-                    getNextVisibleCount(
-                      current,
-                      PAGE_LIST_INCREMENT,
-                      list.length,
-                    ),
-                  )
-                }
-              >
-                Ver más
-              </Button>
-            )}
-            {canShowLess(
-              visiblePurchasesCount,
-              PAGE_LIST_INCREMENT,
-              list.length,
-            ) && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setVisiblePurchasesCount(PAGE_LIST_INCREMENT)}
-              >
-                Ver menos
-              </Button>
-            )}
-          </div>
-        )}
-      </Card>
+      )}
 
       <AlertDialog open={clearOpen} onOpenChange={setClearOpen}>
         <AlertDialogContent>
@@ -750,9 +645,14 @@ function ItemsEditor({
           <Plus /> Agregar producto
         </Button>
       </div>
-      <div className="overflow-x-auto">
+      <div
+        role="region"
+        aria-label="Productos de la compra"
+        tabIndex={0}
+        className="max-h-[min(45dvh,22rem)] overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
         <table className="w-full min-w-[560px] text-sm">
-          <thead className="text-left text-sm text-foreground border-y border-border bg-card">
+          <thead className="sticky top-0 z-10 bg-card text-left text-sm text-foreground shadow-[inset_0_-1px_0_var(--border)]">
             <tr>
               <th className="app-table-heading font-medium">Producto</th>
               <th className="app-table-heading font-medium text-right w-24">
@@ -861,6 +761,92 @@ function ItemsEditor({
   );
 }
 
+function PurchaseDocumentNumberField({
+  id,
+  value,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-xs text-muted-foreground">
+        N° de comprobante (opcional)
+      </Label>
+      <Input
+        id={id}
+        maxLength={80}
+        placeholder="Factura o remito"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  );
+}
+
+function EditPurchaseDocumentDialog({
+  purchase,
+  onClose,
+  onSave,
+  saving,
+}: {
+  purchase: Purchase;
+  onClose: () => void;
+  onSave: (id: string, documentNumber: string) => Promise<void>;
+  saving: boolean;
+}) {
+  const [value, setValue] = useState(purchase.documentNumber ?? "");
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Editar N° de comprobante</DialogTitle>
+          <DialogDescription>
+            Ingresá el número de factura o remito del proveedor.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!saving) void onSave(purchase.id, value);
+          }}
+        >
+          <PurchaseDocumentNumberField
+            id="purchase-document-number"
+            value={value}
+            onChange={setValue}
+            disabled={saving}
+          />
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={saving}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              Guardar
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function EditPurchaseDialog({
   purchase,
   products,
@@ -878,6 +864,7 @@ function EditPurchaseDialog({
 }) {
   const [supplierId, setSupplierId] = useState("");
   const [date, setDate] = useState("");
+  const [documentNumber, setDocumentNumber] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [finance, setFinance] = useState(emptyPurchaseFinance);
 
@@ -893,6 +880,7 @@ function EditPurchaseDialog({
         paymentReference: purchase.paymentReference,
       });
       setDate(purchase.date);
+      setDocumentNumber(purchase.documentNumber ?? "");
       setItems(
         purchase.items.map((i) => ({
           productId: i.productId,
@@ -937,6 +925,7 @@ function EditPurchaseDialog({
       ...(tracksPayment ? finance : {}),
       supplierId,
       date,
+      documentNumber,
       items: items.map((it) => ({
         productId: it.productId,
         name:
@@ -989,6 +978,12 @@ function EditPurchaseDialog({
               onChange={(e) => setDate(e.target.value)}
             />
           </div>
+          <PurchaseDocumentNumberField
+            id="edit-purchase-document"
+            value={documentNumber}
+            onChange={setDocumentNumber}
+            disabled={saving}
+          />
         </div>
         {tracksPayment && (
           <PurchaseFinanceFields value={finance} onChange={setFinance} />

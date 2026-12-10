@@ -51,6 +51,7 @@ export type PurchaseResponse = {
     name: string;
   };
   date: string;
+  documentNumber: string | null;
   status: string;
   items: Array<{
     id: string;
@@ -144,6 +145,7 @@ export class PurchasesService {
         data: {
           supplierId: dto.supplierId,
           date: resolvePurchaseDate(dto.date),
+          documentNumber: dto.documentNumber?.trim() || null,
           status: dto.status,
           totalAmountCents,
           ...this.financeData(dto),
@@ -216,6 +218,10 @@ export class PurchasesService {
           supplierId: dto.supplierId,
           ...this.financeData(dto),
           date: dto.date ? resolvePurchaseDate(dto.date) : undefined,
+          documentNumber:
+            dto.documentNumber === undefined
+              ? undefined
+              : dto.documentNumber?.trim() || null,
           totalAmountCents: items
             ? this.calculateTotalAmountCents(items)
             : undefined,
@@ -230,6 +236,25 @@ export class PurchasesService {
         include: purchaseInclude,
       });
 
+      return this.serializePurchase(updated);
+    });
+  }
+
+  async updateDocumentNumber(
+    id: string,
+    documentNumber: string | null | undefined,
+  ): Promise<PurchaseResponse> {
+    return this.prisma.$transaction(async (tx) => {
+      const purchase = await this.loadPurchaseInTransaction(tx, id);
+      if (purchase.status !== "Registrada") {
+        throw new ConflictException("La compra debe estar registrada.");
+      }
+      if (documentNumber === undefined) return this.serializePurchase(purchase);
+      const updated = await tx.purchase.update({
+        where: { id },
+        data: { documentNumber: documentNumber?.trim() || null },
+        include: purchaseInclude,
+      });
       return this.serializePurchase(updated);
     });
   }
@@ -688,6 +713,7 @@ export class PurchasesService {
         name: purchase.supplier.name,
       },
       date: purchase.date.toISOString(),
+      documentNumber: purchase.documentNumber,
       status: purchase.status,
       items: purchase.items.map((item) => ({
         id: item.id,

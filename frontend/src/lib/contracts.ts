@@ -173,6 +173,7 @@ export interface Purchase extends Partial<PurchaseFinance> {
   id: string;
   supplierId: string;
   date: string;
+  documentNumber?: string | null;
   items: { productId: string; name: string; qty: number; cost: number }[];
   total: number;
   status?: PurchaseStatus;

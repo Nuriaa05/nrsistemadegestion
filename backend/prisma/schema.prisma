@@ -396,6 +396,7 @@ model Purchase {
   id               String         @id @default(cuid())
   supplierId       String
   date             DateTime
+  documentNumber   String?
   status           String
   totalAmountCents Int
   paymentCondition String        @default("SinSeguimiento")

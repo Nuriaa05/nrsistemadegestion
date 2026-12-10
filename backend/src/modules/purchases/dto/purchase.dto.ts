@@ -8,6 +8,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   ValidateNested,
 } from "class-validator";
@@ -26,7 +27,14 @@ export class CreatePurchaseItemDto {
   unitCostAmountCents!: number;
 }
 
-export class PurchaseFinancingDto {
+export class PurchaseDocumentDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  documentNumber?: string | null;
+}
+
+class PurchaseDetailsDto extends PurchaseDocumentDto {
   @IsOptional()
   @IsString()
   operationId?: string;
@@ -52,7 +60,7 @@ export class PurchaseFinancingDto {
   paymentReference?: string | null;
 }
 
-export class CreatePurchaseDto extends PurchaseFinancingDto {
+export class CreatePurchaseDto extends PurchaseDetailsDto {
   @IsString()
   @IsNotEmpty()
   supplierId!: string;
@@ -71,7 +79,7 @@ export class CreatePurchaseDto extends PurchaseFinancingDto {
   items!: CreatePurchaseItemDto[];
 }
 
-export class UpdatePurchaseDto extends PurchaseFinancingDto {
+export class UpdatePurchaseDto extends PurchaseDetailsDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()

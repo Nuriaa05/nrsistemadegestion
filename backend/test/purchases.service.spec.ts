@@ -38,12 +38,14 @@ describe("PurchasesService", () => {
     const purchase = await service.create({
       supplierId: "s1",
       status: "Pendiente",
+      documentNumber: " 0001-00000004 ",
       items: [{ productId: "p1", qty: 4, unitCostAmountCents: 185000 }],
     });
 
     expect(purchase).toMatchObject({
       supplierId: "s1",
       status: "Pendiente",
+      documentNumber: "0001-00000004",
       totalAmountCents: 740000,
     });
     expect(purchase.items).toEqual([
@@ -54,6 +56,9 @@ describe("PurchasesService", () => {
         lineTotalAmountCents: 740000,
       }),
     ]);
+    await expect(service.update(purchase.id, { date: "2026-12-09" })).resolves.toMatchObject({
+      documentNumber: "0001-00000004",
+    });
     await expect(
       db.prisma.product.findUniqueOrThrow({ where: { id: "p1" } }),
     ).resolves.toMatchObject({ physicalStock: 24 });
@@ -75,6 +80,15 @@ describe("PurchasesService", () => {
       supplierId: "s2",
       status: "Registrada",
       items: [{ productId: "p3", qty: 6, unitCostAmountCents: 145000 }],
+    });
+
+    await expect(service.updateDocumentNumber(purchase.id, " 0001-00000083 ")).resolves.toMatchObject({
+      documentNumber: "0001-00000083",
+      status: "Registrada",
+      totalAmountCents: purchase.totalAmountCents,
+    });
+    await expect(service.findById(purchase.id)).resolves.toMatchObject({
+      documentNumber: "0001-00000083",
     });
 
     await expect(
