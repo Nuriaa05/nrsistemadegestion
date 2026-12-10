@@ -179,6 +179,7 @@ describe("settings data exports", () => {
               supplierId: "supplier-1",
               date,
               status: "Anulada",
+              documentNumber: "0001-00000042",
               totalAmountCents: 240050,
               cancelReason: "Error de carga",
               items: [
@@ -198,12 +199,40 @@ describe("settings data exports", () => {
       const cell = (column: string) => rows[1][rows[0].indexOf(column)];
       expect(cell("Fecha")).toBe(expectedDay);
       expect(cell("Estado")).toBe("Anulada");
+      expect(cell("N° de comprobante")).toBe("0001-00000042");
       expect(cell("Producto")).toBe("Nombre al comprar");
       expect(cell("Costo unitario ARS")).toBe(1200.25);
       expect(cell("Subtotal del ítem ARS")).toBe(2400.5);
       expect(rows[0]).not.toContain("Total ARS");
     },
   );
+
+  it("exports purchase document numbers as text and leaves old purchases blank", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input) =>
+        respond(
+          String(input).endsWith("/suppliers")
+            ? []
+            : ["00000042", null].map((documentNumber, index) => ({
+                id: `purchase-${index}`,
+                supplierId: "supplier-1",
+                date: "2026-12-09T03:00:00.000Z",
+                status: "Registrada",
+                documentNumber,
+                totalAmountCents: 100,
+                items: [],
+              })),
+        ),
+      ),
+    );
+    const [columns, first, second] = await loadDataExport("purchases");
+    const index = columns.indexOf("N° de comprobante");
+    expect(first[index]).toBe("00000042");
+    expect(second[index]).toBeNull();
+    expect(first).toHaveLength(columns.length);
+    expect(second).toHaveLength(columns.length);
+  });
 
   it.each(
     dataExportOptions.filter(

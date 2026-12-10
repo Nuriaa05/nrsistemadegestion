@@ -321,6 +321,7 @@ describe("Database import", () => {
       .send({
         operationId: "import-credit",
         supplierId: "s1",
+        documentNumber: "0001-00000042",
         status: "Registrada",
         paymentCondition: "Credito",
         dueDate: "2026-12-31",
@@ -333,6 +334,10 @@ describe("Database import", () => {
       .expect(201);
     const snapshot = await app.get(BackupsService).createBackup();
     const bytes = readFileSync(join(backupDir, snapshot.filename));
+    await db.prisma.purchase.update({
+      where: { id: purchase.body.id },
+      data: { documentNumber: null },
+    });
     const preview = await upload(bytes);
     expect(preview.body.counts).toMatchObject({
       supplierPayables: 1,
@@ -342,6 +347,9 @@ describe("Database import", () => {
       .post(`/api/backups/import/${preview.body.id}/confirm`)
       .send({ confirmed: true })
       .expect(201);
+    await expect(
+      db.prisma.purchase.findUnique({ where: { id: purchase.body.id } }),
+    ).resolves.toMatchObject({ documentNumber: "0001-00000042" });
     expect(
       await db.prisma.supplierPayable.findUnique({
         where: { id: purchase.body.payable.id },

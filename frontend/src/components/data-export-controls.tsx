@@ -32,6 +32,8 @@ const excelSections: DataExportSection[] = [
   "customers",
   "products",
   "suppliers",
+  "purchases",
+  "purchase-items",
 ];
 const serverSections = new Set<DataExportSection>([
   "sale-profits",

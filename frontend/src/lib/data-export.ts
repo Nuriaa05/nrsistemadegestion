@@ -92,7 +92,7 @@ export const dataExportOptions: Array<{
     label: "Compras",
     filename: "compras",
     description:
-      "Una fila por compra, con registro, condición de pago, deuda y pagos efectivos separados.",
+      "Una fila por compra, con comprobante, estado, deuda y pagos efectivos.",
   },
   {
     id: "purchase-items",
@@ -556,6 +556,7 @@ export async function loadDataExport(
           "Fecha",
           "ID proveedor",
           "Proveedor",
+          "N° de comprobante",
           "Estado",
           "Unidades",
           "Total ARS",
@@ -574,6 +575,7 @@ export async function loadDataExport(
           calendarDate(purchase.date),
           purchase.supplierId,
           supplierNames.get(purchase.supplierId) ?? "",
+          purchase.documentNumber ?? null,
           purchase.status ?? "Pendiente",
           purchase.items.reduce((sum, item) => sum + item.qty, 0),
           purchase.total,
@@ -610,6 +612,7 @@ export async function loadDataExport(
         [
           "ID compra",
           "Fecha",
+          "N° de comprobante",
           "Estado",
           "ID producto",
           "Producto",
@@ -621,6 +624,7 @@ export async function loadDataExport(
           purchase.items.map((item) => [
             purchase.id,
             calendarDate(purchase.date),
+            purchase.documentNumber ?? null,
             purchase.status ?? "Pendiente",
             item.productId,
             item.name,
