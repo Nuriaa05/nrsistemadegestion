@@ -846,10 +846,7 @@ function ProductDialog({
             placeholder="Nombre del producto"
           />
         </Field>
-        <Field
-          label={isEdit ? "Código (opcional)" : "Código (obligatorio)"}
-          htmlFor="product-code"
-        >
+        <Field label="Código" htmlFor="product-code">
           <Input
             id="product-code"
             value={barcode}
@@ -898,25 +895,20 @@ function ProductDialog({
           />
         </Field>
         <Field label="Subrubro (opcional)" htmlFor="product-subcategory">
-          <Select
-            value={selectedSubcategory?.id ?? "none"}
-            onValueChange={(value) =>
-              setSubcategoryId(value === "none" ? "" : value)
-            }
+          <Combobox
+            id="product-subcategory"
+            value={selectedSubcategory?.id ?? ""}
+            onChange={setSubcategoryId}
             disabled={subcategories.length === 0}
-          >
-            <SelectTrigger id="product-subcategory" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Sin subrubro</SelectItem>
-              {subcategories.map((subcategory) => (
-                <SelectItem key={subcategory.id} value={subcategory.id}>
-                  {subcategory.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            options={[
+              { value: "", label: "Sin subrubro" },
+              ...subcategories.map(({ id, name }) => ({
+                value: id,
+                label: name,
+              })),
+            ]}
+            placeholder="Buscar subrubro"
+          />
         </Field>
         {!isFilmModel && (
           <Field label="Precio de costo">
@@ -1083,15 +1075,19 @@ interface ComboboxOption {
   label: string;
 }
 interface ComboboxProps {
+  id?: string;
+  disabled?: boolean;
   value: string;
   onChange: (v: string) => void;
   options: ComboboxOption[];
-  onCreate: (name: string) => void | Promise<void>;
+  onCreate?: (name: string) => void | Promise<void>;
   placeholder?: string;
   createLabel?: string;
 }
 
 function Combobox({
+  id,
+  disabled,
   value,
   onChange,
   options,
@@ -1109,7 +1105,7 @@ function Combobox({
     ? options.filter((o) => o.label.toLowerCase().includes(q))
     : options;
   const exact = options.some((o) => o.label.toLowerCase() === q);
-  const canCreate = q.length > 0 && !exact;
+  const canCreate = !!onCreate && q.length > 0 && !exact;
 
   useEffect(() => {
     if (!open) setQuery("");
@@ -1120,8 +1116,10 @@ function Combobox({
       <PopoverTrigger asChild>
         <button
           ref={triggerRef}
+          id={id}
           type="button"
-          className="flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          disabled={disabled}
+          className="flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
         >
           <span className={cn(!selected && "text-muted-foreground")}>
             {selected?.label ?? placeholder}
@@ -1143,7 +1141,7 @@ function Combobox({
             onKeyDown={(e) => {
               if (e.key === "Enter" && canCreate) {
                 e.preventDefault();
-                void onCreate(query);
+                void onCreate?.(query);
                 setQuery("");
                 setOpen(false);
               }
@@ -1182,7 +1180,7 @@ function Combobox({
             <button
               type="button"
               onClick={() => {
-                void onCreate(query);
+                void onCreate?.(query);
                 setQuery("");
                 setOpen(false);
               }}
