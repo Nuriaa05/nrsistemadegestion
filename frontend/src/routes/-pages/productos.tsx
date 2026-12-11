@@ -709,9 +709,6 @@ function ProductDialog({
   );
   const [initialStockInput, setInitialStockInput] = useState("");
   const [minStock, setMinStock] = useState(initial?.minStock ?? 5);
-  const [requiresCutModel, setRequiresCutModel] = useState(
-    initial?.requiresCutModel ?? false,
-  );
   const initialStock = Number(initialStockInput);
   const validInitialStock =
     initialStockInput.trim() !== "" &&
@@ -824,7 +821,6 @@ function ProductDialog({
       }),
       stock: initial?.stock ?? initialStock,
       minStock,
-      requiresCutModel,
       archived: initial?.archived ?? false,
     });
   };
@@ -1031,27 +1027,6 @@ function ProductDialog({
             onCheckedChange={setSaleEnabled}
           />
           Habilitado para vender
-        </label>
-      )}
-      {!isFilmModel && !isFilmPack && (
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            className="mt-0.5 size-4 accent-primary"
-            type="checkbox"
-            checked={requiresCutModel}
-            onChange={(event) => setRequiresCutModel(event.target.checked)}
-            aria-describedby="product-cut-model-help"
-          />
-          <span>
-            Requiere modelo de celular al vender
-            <span
-              id="product-cut-model-help"
-              className="block text-xs text-muted-foreground"
-            >
-              Activá esta opción para láminas que se cortan en el momento de la
-              venta.
-            </span>
-          </span>
         </label>
       )}
       {isEdit && (
