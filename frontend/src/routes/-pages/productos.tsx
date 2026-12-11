@@ -65,11 +65,13 @@ import {
   stockRepository,
   suppliersRepository,
 } from "@/lib/repositories";
+import type { ProductSaveInput } from "@/lib/repositories/products-repository";
 import {
   Archive,
   ArchiveRestore,
   Check,
   ChevronsUpDown,
+  Copy,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -94,13 +96,12 @@ import { toast } from "sonner";
 const MIN_PHYSICAL_STOCK = -2_147_483_648;
 const MAX_PHYSICAL_STOCK = 2_147_483_647;
 
-type Editing =
+type ProductEditor =
   | { mode: "create" }
   | {
-      mode: "edit";
+      mode: "edit" | "duplicate";
       product: Product;
-    }
-  | null;
+    };
 
 export function ProductosPage() {
   const queryClient = useQueryClient();
@@ -117,8 +118,7 @@ export function ProductosPage() {
     queryFn: () => suppliersRepository.findAll(),
   });
   const saveProductMutation = useMutation({
-    mutationFn: (product: Parameters<typeof productsRepository.save>[0]) =>
-      productsRepository.save(product),
+    mutationFn: (product: ProductSaveInput) => productsRepository.save(product),
     onSuccess: (_, product) => {
       invalidateInventoryQueries(queryClient);
       if (product.filmPackId) {
@@ -159,7 +159,7 @@ export function ProductosPage() {
   const [cat, setCat] = useState("Todas");
   const [subcategoryFilterId, setSubcategoryFilterId] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [editing, setEditing] = useState<Editing>(null);
+  const [editing, setEditing] = useState<ProductEditor | null>(null);
   const [archiving, setArchiving] = useState<Product | null>(null);
   const [visibleProductsCount, setVisibleProductsCount] =
     useState(PAGE_LIST_INCREMENT);
@@ -211,9 +211,7 @@ export function ProductosPage() {
     [filtered, visibleProductsCount],
   );
 
-  const handleSave = async (
-    data: Omit<Product, "id" | "itemType"> & { id?: string },
-  ) => {
+  const handleSave = async (data: ProductSaveInput) => {
     try {
       await saveProductMutation.mutateAsync(data);
       setEditing(null);
@@ -520,6 +518,21 @@ export function ProductosPage() {
                             >
                               <Pencil /> Editar
                             </DropdownMenuItem>
+                            {!p.isFilmPack &&
+                              (p.filmPackId ||
+                                !p.duxProductType ||
+                                p.duxProductType === "SIMPLE") && (
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    setEditing({
+                                      mode: "duplicate",
+                                      product: p,
+                                    })
+                                  }
+                                >
+                                  <Copy /> Duplicar producto
+                                </DropdownMenuItem>
+                              )}
                             <DropdownMenuSeparator />
                             {p.archived ? (
                               <DropdownMenuItem
@@ -604,7 +617,7 @@ export function ProductosPage() {
       >
         {editing && (
           <ProductDialog
-            initial={editing.mode === "edit" ? editing.product : undefined}
+            editing={editing}
             defaultMargin={settingsQuery.data?.defaultMargin ?? 45}
             catOptions={catOptions}
             supplierOptions={supplierOptions}
@@ -651,21 +664,19 @@ export function ProductosPage() {
 }
 
 interface ProductDialogProps {
-  initial?: Product;
+  editing: ProductEditor;
   defaultMargin: number;
   catOptions: CategorySetting[];
   supplierOptions: { id: string; name: string }[];
   onCreateCategory: (name: string) => Promise<CategorySetting>;
   onCreateSupplier: (name: string) => Promise<{ id: string; name: string }>;
   onCancel: () => void;
-  onSave: (
-    p: Omit<Product, "id" | "itemType"> & { id?: string },
-  ) => Promise<void>;
+  onSave: (product: ProductSaveInput) => Promise<void>;
   saving: boolean;
 }
 
 function ProductDialog({
-  initial,
+  editing,
   defaultMargin,
   catOptions,
   supplierOptions,
@@ -675,7 +686,9 @@ function ProductDialog({
   onSave,
   saving,
 }: ProductDialogProps) {
-  const isEdit = !!initial;
+  const isEdit = editing.mode === "edit";
+  const isDuplicate = editing.mode === "duplicate";
+  const initial = editing.mode === "create" ? undefined : editing.product;
   const isFilmModel = Boolean(initial?.filmPackId);
   const isFilmPack = initial?.isFilmPack === true;
   const initialCost = initial?.cost ?? 1500;
@@ -687,7 +700,12 @@ function ProductDialog({
   const [saleEnabled, setSaleEnabled] = useState(
     (initial?.configuredSaleEnabled ?? initial?.saleEnabled) !== false,
   );
-  const [barcode, setBarcode] = useState(initial?.barcode ?? "");
+  const [barcode, setBarcode] = useState(
+    isEdit ? (initial?.barcode ?? "") : "",
+  );
+  const [phoneModel, setPhoneModel] = useState(
+    initial?.compatiblePhoneModel ?? "",
+  );
   const [categoryId, setCategoryId] = useState<string>(
     initial?.categoryId ?? catOptions[0]?.id ?? "",
   );
@@ -707,8 +725,14 @@ function ProductDialog({
           amountCentsToPesos(initial.filmPriceOverrideAmountCents),
         ),
   );
-  const [initialStockInput, setInitialStockInput] = useState("");
+  const [initialStockInput, setInitialStockInput] = useState(
+    isDuplicate ? "0" : "",
+  );
   const [minStock, setMinStock] = useState(initial?.minStock ?? 5);
+  const [idealStockInput, setIdealStockInput] = useState(
+    initial?.idealStock?.toString() ?? "",
+  );
+  const idealStock = idealStockInput === "" ? null : Number(idealStockInput);
   const initialStock = Number(initialStockInput);
   const validInitialStock =
     initialStockInput.trim() !== "" &&
@@ -763,7 +787,14 @@ function ProductDialog({
     (isFilmModel
       ? !Number.isNaN(filmPriceOverrideAmountCents)
       : priceAmountCents >= (saleEnabled && !isFilmPack ? 1 : 0)) &&
-    (isEdit || validInitialStock);
+    (isEdit || isFilmModel || validInitialStock) &&
+    (!isDuplicate || !isFilmModel || phoneModel.trim().length > 0) &&
+    (!isDuplicate ||
+      isFilmModel ||
+      idealStock === null ||
+      (Number.isInteger(idealStock) &&
+        idealStock >= 0 &&
+        idealStock <= MAX_PHYSICAL_STOCK));
 
   const handleCostChange = (value: string) => {
     setCostInput(value);
@@ -804,7 +835,7 @@ function ProductDialog({
     if (!canSave || !category) return;
 
     await onSave({
-      id: initial?.id,
+      id: isEdit ? initial?.id : undefined,
       name: name.trim(),
       description: description.trim() || null,
       saleEnabled,
@@ -820,9 +851,15 @@ function ProductDialog({
         filmPackId: initial?.filmPackId,
         filmPriceOverrideAmountCents,
       }),
-      stock: initial?.stock ?? initialStock,
-      minStock,
-      archived: initial?.archived ?? false,
+      ...(isDuplicate && {
+        ...(isFilmModel && { sourceFilmProductId: initial?.id }),
+        ...(!isFilmModel && { idealStock }),
+        requiresCutModel: initial?.requiresCutModel,
+        compatiblePhoneModel: phoneModel.trim() || undefined,
+      }),
+      stock: isEdit ? (initial?.stock ?? 0) : initialStock,
+      minStock: isDuplicate && isFilmModel ? 0 : minStock,
+      archived: isEdit && (initial?.archived ?? false),
     });
   };
 
@@ -830,12 +867,20 @@ function ProductDialog({
     <DialogContent className="max-w-2xl">
       <DialogHeader>
         <DialogTitle>
-          {isEdit ? "Editar producto" : "Nuevo producto"}
+          {isEdit
+            ? "Editar producto"
+            : isDuplicate
+              ? "Duplicar producto"
+              : "Nuevo producto"}
         </DialogTitle>
         <DialogDescription>
           {isEdit
             ? "Actualizá los datos del producto. Los cambios afectan al catálogo, no al historial."
-            : "Ingresá el stock inicial. Si todavía no tenés unidades, ingresá 0."}
+            : isDuplicate
+              ? isFilmModel
+                ? "Ingresá un código para la copia y elegí su modelo. La lámina usa el stock del mismo pack."
+                : "Revisá los datos de la copia e ingresá un código nuevo. El stock inicial empieza en 0."
+              : "Ingresá el stock inicial. Si todavía no tenés unidades, ingresá 0."}
         </DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-2">
@@ -940,15 +985,20 @@ function ProductDialog({
             </Field>
           </>
         )}
+        {(isFilmModel || (isDuplicate && initial?.compatiblePhoneModel)) && (
+          <Field label="Modelo de celular" htmlFor="product-film-model">
+            <Input
+              id="product-film-model"
+              value={phoneModel}
+              readOnly={isEdit}
+              required={isDuplicate && isFilmModel}
+              maxLength={100}
+              onChange={(event) => setPhoneModel(event.target.value)}
+            />
+          </Field>
+        )}
         {isFilmModel && (
           <>
-            <Field label="Modelo de celular" htmlFor="product-film-model">
-              <Input
-                id="product-film-model"
-                value={initial?.compatiblePhoneModel ?? ""}
-                readOnly
-              />
-            </Field>
             <Field label="Pack de láminas" htmlFor="product-film-pack">
               <Input
                 id="product-film-pack"
@@ -981,7 +1031,7 @@ function ProductDialog({
             </Field>
           </>
         )}
-        {isFilmModel ? null : initial ? (
+        {isFilmModel ? null : isEdit && initial ? (
           <Field label="Stock actual">
             <Input type="number" value={initial.stock} disabled />
           </Field>
@@ -1005,6 +1055,19 @@ function ProductDialog({
               type="number"
               value={minStock}
               onChange={(e) => setMinStock(Number(e.target.value))}
+            />
+          </Field>
+        )}
+        {isDuplicate && !isFilmModel && (
+          <Field label="Stock ideal (opcional)" htmlFor="product-ideal-stock">
+            <Input
+              id="product-ideal-stock"
+              type="number"
+              min={0}
+              max={MAX_PHYSICAL_STOCK}
+              step={1}
+              value={idealStockInput}
+              onChange={(event) => setIdealStockInput(event.target.value)}
             />
           </Field>
         )}

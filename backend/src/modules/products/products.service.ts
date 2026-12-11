@@ -166,7 +166,18 @@ export class ProductsService {
           this.barcodeService.normalize(dto.barcode),
           { client: tx },
         );
-        return this.insertProduct(tx, dto);
+        const source = dto.sourceFilmProductId
+          ? await tx.product.findUnique({
+              where: { id: dto.sourceFilmProductId },
+              select: { filmPack: { select: filmPackSelect } },
+            })
+          : null;
+        const pack = source?.filmPack;
+        if (dto.sourceFilmProductId && (!pack?.isFilmPack || pack.archived))
+          throw new BadRequestException(
+            "Elegí una lámina vinculada a un pack activo.",
+          );
+        return this.insertProduct(tx, dto, pack?.id);
       });
     } catch (error) {
       this.handleKnownPrismaError(error);
@@ -177,10 +188,21 @@ export class ProductsService {
   async insertProduct(
     tx: Prisma.TransactionClient,
     dto: CreateProductDto,
+    filmPackId?: string,
   ): Promise<ProductResponse> {
     const barcode = this.barcodeService.normalize(dto.barcode);
     if (!barcode)
       throw new BadRequestException("Ingresá un código para el producto.");
+    const compatiblePhoneModel =
+      dto.compatiblePhoneModel?.trim().replace(/\s+/g, " ") || null;
+    if (filmPackId && !compatiblePhoneModel)
+      throw new BadRequestException("Ingresá el modelo de celular.");
+    if (filmPackId && dto.physicalStock !== 0)
+      throw new BadRequestException("El stock de la lámina se toma del pack.");
+    if (!filmPackId && dto.filmPriceOverrideAmountCents != null)
+      throw new BadRequestException(
+        "El precio por modelo se aplica a láminas con pack.",
+      );
 
     const productId = randomUUID();
     const product = await tx.product.create({
@@ -196,9 +218,12 @@ export class ProductsService {
         minStock: dto.minStock,
         idealStock: dto.idealStock,
         saleEnabled: dto.saleEnabled ?? true,
-        requiresCutModel: dto.requiresCutModel ?? false,
-        compatiblePhoneModel:
-          dto.compatiblePhoneModel?.trim().replace(/\s+/g, " ") || null,
+        requiresCutModel: !!filmPackId || (dto.requiresCutModel ?? false),
+        compatiblePhoneModel,
+        ...(filmPackId && {
+          filmPack: { connect: { id: filmPackId } },
+          filmPriceOverrideAmountCents: dto.filmPriceOverrideAmountCents,
+        }),
         archived: false,
         category: { connect: { id: dto.categoryId } },
         subcategory: dto.subcategoryId

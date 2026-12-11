@@ -204,12 +204,12 @@ describe("phase 9 repository integration", () => {
     );
   });
 
-  it("saves products with optional barcode and negative initial stock", async () => {
+  it("saves new products with a code, editable stock levels and sale status", async () => {
     const fetchMock = vi.mocked(globalThis.fetch);
     fetchMock.mockImplementationOnce(() =>
       mockJsonResponse({
         id: "p-new",
-        barcode: null,
+        barcode: "00042",
         name: "Producto propio",
         category: { id: "c1", name: "Hamburguesas" },
         supplier: { id: "s-local", name: "Local" },
@@ -218,12 +218,14 @@ describe("phase 9 repository integration", () => {
         marginPct: 50,
         physicalStock: -3,
         minStock: 1,
+        idealStock: 8,
+        saleEnabled: false,
         archived: false,
       }),
     );
 
     const product = await productsRepository.save({
-      barcode: "",
+      barcode: "00042",
       name: "Producto propio",
       categoryId: "c1",
       category: "Hamburguesas",
@@ -233,16 +235,18 @@ describe("phase 9 repository integration", () => {
       marginPct: 50,
       stock: -3,
       minStock: 1,
+      idealStock: 8,
+      saleEnabled: false,
     });
 
-    expect(product.barcode).toBe("");
+    expect(product.barcode).toBe("00042");
     expect(product.stock).toBe(-3);
     expect(fetchMock).toHaveBeenCalledWith(
       "http://127.0.0.1:3003/api/products",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
-          barcode: null,
+          barcode: "00042",
           name: "Producto propio",
           categoryId: "c1",
           supplierId: "s-local",
@@ -251,9 +255,57 @@ describe("phase 9 repository integration", () => {
           marginPct: 50,
           physicalStock: -3,
           minStock: 1,
+          idealStock: 8,
+          saleEnabled: false,
         }),
       }),
     );
+  });
+
+  it("creates a film variant with its new model and the source product", async () => {
+    const fetchMock = vi.mocked(globalThis.fetch);
+    fetchMock.mockImplementationOnce(() =>
+      mockJsonResponse({
+        id: "new-film",
+        barcode: "QA-FILM",
+        name: "Lámina mate",
+        category: { id: "c1", name: "Hamburguesas" },
+        supplier: null,
+        filmPackId: "film-pack",
+        costAmountCents: 0,
+        priceAmountCents: 10000,
+        marginPct: 0,
+        physicalStock: 0,
+        minStock: 0,
+        archived: false,
+      }),
+    );
+
+    await productsRepository.save({
+      barcode: "QA-FILM",
+      name: "Lámina mate",
+      categoryId: "c1",
+      category: "Hamburguesas",
+      supplierId: "",
+      cost: 0,
+      price: 100,
+      marginPct: 0,
+      stock: 0,
+      minStock: 0,
+      sourceFilmProductId: "old-film",
+      compatiblePhoneModel: "Modelo nuevo",
+      filmPriceOverrideAmountCents: null,
+    });
+
+    const [url, request] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://127.0.0.1:3003/api/products");
+    expect(request?.method).toBe("POST");
+    expect(JSON.parse(request?.body as string)).toMatchObject({
+      sourceFilmProductId: "old-film",
+      compatiblePhoneModel: "Modelo nuevo",
+      filmPriceOverrideAmountCents: null,
+      physicalStock: 0,
+    });
   });
 
   it("sends explicit negative stock confirmation when creating sales", async () => {

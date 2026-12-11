@@ -72,6 +72,17 @@ export class CreateProductDto {
   @IsString()
   @MaxLength(100)
   compatiblePhoneModel?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  sourceFilmProductId?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  filmPriceOverrideAmountCents?: number | null;
 }
 
 export class UpdateProductDto {

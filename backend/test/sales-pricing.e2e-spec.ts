@@ -455,24 +455,67 @@ describe("Authoritative sale pricing endpoints", () => {
     const { body: pack } = await http.post("/api/products")
       .send({ ...base, name: "Pack mate de prueba", barcode: "QA-PACK-MATE", physicalStock: 3 }).expect(201);
     await db.prisma.$executeRaw`UPDATE Product SET isFilmPack=1,saleEnabled=0 WHERE id=${pack.id}`;
-    const ids: string[] = [];
-    for (const [model, price] of [["Moto G54", null], ["iPhone 15", 20_000]] as const) {
-      const { body: modelProduct } = await http.post("/api/products")
-        .send({ ...base, name: `Mate ${model}`, barcode: `QA-MATE-${ids.length + 1}`, compatiblePhoneModel: model, physicalStock: 0 })
-        .expect(201);
-      await db.prisma.$executeRaw`UPDATE Product SET filmPackId=${pack.id},requiresCutModel=1 WHERE id=${modelProduct.id}`;
-      await http.patch(`/api/products/${modelProduct.id}`)
-        .send({ filmPriceOverrideAmountCents: price })
-        .expect(200)
-        .expect(({ body }) => {
-          expect(body).toMatchObject({
-            filmPackId: pack.id,
-            saleEnabled: true,
-            priceAmountCents: price ?? 10_000,
-          });
-        });
-      ids.push(modelProduct.id);
-    }
+    const { body: original } = await http
+      .post("/api/products")
+      .send({
+        ...base,
+        name: "Mate Moto G54",
+        barcode: "QA-MATE-1",
+        compatiblePhoneModel: "Moto G54",
+        physicalStock: 0,
+      })
+      .expect(201);
+    await db.prisma.product.update({
+      where: { id: original.id },
+      data: { filmPackId: pack.id, requiresCutModel: true },
+    });
+    const copy = {
+      ...base,
+      name: "Lámina mate",
+      barcode: "QA-MATE-2",
+      sourceFilmProductId: original.id,
+      compatiblePhoneModel: "  iPhone   15  ",
+      filmPriceOverrideAmountCents: 20_000,
+      physicalStock: 0,
+    };
+    await http
+      .post("/api/products")
+      .send({ ...copy, compatiblePhoneModel: " " })
+      .expect(400);
+    await http
+      .post("/api/products")
+      .send({ ...copy, physicalStock: 1 })
+      .expect(400);
+    await http
+      .post("/api/products")
+      .send({ ...copy, sourceFilmProductId: "p1" })
+      .expect(400);
+    await http
+      .post("/api/products")
+      .send({ ...copy, barcode: original.barcode })
+      .expect(409);
+    const { body: duplicate } = await http
+      .post("/api/products")
+      .send(copy)
+      .expect(201);
+    expect(duplicate).toMatchObject({
+      filmPackId: pack.id,
+      compatiblePhoneModel: "iPhone 15",
+      requiresCutModel: true,
+      saleEnabled: true,
+      priceAmountCents: 20_000,
+      physicalStock: 0,
+    });
+    await http
+      .get("/api/products")
+      .query({ q: "iPhone 15" })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.map(({ id }: { id: string }) => id)).toEqual([duplicate.id]);
+      });
+    await expect(db.prisma.product.findUnique({ where: { id: original.id } }))
+      .resolves.toMatchObject({ barcode: "QA-MATE-1", compatiblePhoneModel: "Moto G54" });
+    const ids = [original.id, duplicate.id];
     const items = ids.map((productId) => ({ productId, qty: 1 }));
     const input = { items, deliveryStatus: "Entregado", paymentMethodId: "pm2", applyRetailPricing: true };
     const { body: quote } = await http.post("/api/sales/quote").send(input).expect(200);

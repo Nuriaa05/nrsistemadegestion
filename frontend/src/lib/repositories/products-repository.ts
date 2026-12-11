@@ -32,6 +32,7 @@ export type ApiProduct = {
 
 export type ProductSaveInput = Omit<Product, "id" | "itemType"> & {
   id?: string;
+  sourceFilmProductId?: string;
 };
 
 export type StockLevelsUpdate = Partial<
@@ -211,7 +212,16 @@ export const productsRepository = {
   async save(product: ProductSaveInput): Promise<Product> {
     const payload = product.id
       ? toProductUpdatePayload(product)
-      : toProductPayload(product);
+      : {
+          ...toProductPayload(product),
+          idealStock: product.idealStock,
+          saleEnabled: product.saleEnabled,
+          compatiblePhoneModel: product.compatiblePhoneModel,
+          ...(product.sourceFilmProductId && {
+            sourceFilmProductId: product.sourceFilmProductId,
+            filmPriceOverrideAmountCents: product.filmPriceOverrideAmountCents,
+          }),
+        };
     const saved = product.id
       ? await apiClient.patch<ApiProduct>(`/products/${product.id}`, payload)
       : await apiClient.post<ApiProduct>("/products", payload);
