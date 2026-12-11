@@ -129,7 +129,7 @@ export function ProductImportDialog({
           <DialogDescription>
             Editá los productos de la planilla y elegí Sí o No en Habilitado
             para vender. Conservá la referencia de edición de cada ficha. Usá
-            Stock inicial solo para productos nuevos.
+            Código y Stock inicial al cargar productos nuevos.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-end gap-3">

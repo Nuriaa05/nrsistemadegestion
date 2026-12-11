@@ -144,10 +144,10 @@ describe("ProductsService", () => {
     });
   });
 
-  it("creates products without barcode and allows negative initial stock with audit movement", async () => {
+  it("allows negative initial stock with audit movement", async () => {
     const product = await service.create({
-      barcode: "",
-      name: "Producto sin codigo",
+      barcode: "QA-STOCK-NEGATIVO",
+      name: "Producto con stock negativo",
       categoryId: "c0",
       supplierId: "s1",
       costAmountCents: 100000,
@@ -158,7 +158,7 @@ describe("ProductsService", () => {
     });
 
     expect(product).toMatchObject({
-      barcode: null,
+      barcode: "QA-STOCK-NEGATIVO",
       physicalStock: -3,
     });
     await expect(

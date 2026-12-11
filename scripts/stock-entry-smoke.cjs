@@ -9,6 +9,7 @@ module.exports = async ({ page, url, request, prisma, evidence }) => {
   let dialog = page.getByRole("dialog");
   assert.equal(await dialog.getByText("Stock inicial", { exact: true }).count(), 0, "New product must not allow initial stock");
   await dialog.getByPlaceholder("Nombre del producto", { exact: true }).fill("Producto sin stock inicial QA");
+  await dialog.getByLabel("Código (obligatorio)", { exact: true }).fill("QA-INGRESO-STOCK");
   const createdResponse = page.waitForResponse(response => response.url().endsWith("/api/products") && response.request().method() === "POST");
   await dialog.getByRole("button", { name: "Guardar producto", exact: true }).click();
   const product = await (await createdResponse).json();

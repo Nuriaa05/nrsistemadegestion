@@ -489,6 +489,8 @@ function saveProduct(
   };
   if (!product.name)
     throw new DemoError(400, "Ingresá el nombre del producto.");
+  if (!current && !product.barcode)
+    throw new DemoError(400, "Ingresá un código para el producto.");
   if (
     product.barcode &&
     catalog.products.some(

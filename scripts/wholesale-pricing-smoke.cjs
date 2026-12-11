@@ -15,9 +15,10 @@ module.exports = async function wholesalePricingSmoke({
     phone: "123456789",
     email: "",
   });
-  async function product(name, priceAmountCents) {
+  async function product(name, barcode, priceAmountCents) {
     return request("/api/products", "POST", {
       name,
+      barcode,
       categoryId: category.id,
       supplierId: supplier.id,
       costAmountCents: priceAmountCents / 2,
@@ -27,8 +28,8 @@ module.exports = async function wholesalePricingSmoke({
       minStock: 0,
     });
   }
-  const a = await product("Aroma mayorista A", 100_000);
-  const b = await product("Aroma mayorista B", 200_000);
+  const a = await product("Aroma mayorista A", "QA-MAYORISTA-A", 100_000);
+  const b = await product("Aroma mayorista B", "QA-MAYORISTA-B", 200_000);
   const combo = await request("/api/combos", "POST", {
     name: "Pack aromas mayorista",
     priceAmountCents: 250_000,

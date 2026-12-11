@@ -34,10 +34,12 @@ describe("supplier credit and physical inventory together", () => {
     await db?.cleanup();
   });
   async function product(stock = 0) {
+    const code = operation();
     const result = await request(server())
       .post("/api/products")
       .send({
-        name: `Stock financiado ${operation()}`,
+        name: `Stock financiado ${code}`,
+        barcode: code,
         categoryId: "c0",
         supplierId: "s1",
         costAmountCents: 10001,

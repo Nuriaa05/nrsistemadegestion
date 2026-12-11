@@ -285,6 +285,8 @@ export class ProductImportService {
       }
       const name = text(0, true);
       const barcode = text(1, false);
+      if (!current && !barcode && !hasCell(cells[1]))
+        issue(1, "Ingresá un código para el producto.");
       const category = text(2, true);
       const subcategory = text(3, false);
       const supplier = text(4, false);
@@ -473,7 +475,7 @@ export class ProductImportService {
           data: {
             name,
             description,
-            barcode: barcode || null,
+            barcode,
             categoryId: categoryEntry.id,
             subcategoryId: subcategoryEntry?.id,
             supplierId: supplierEntry?.id,

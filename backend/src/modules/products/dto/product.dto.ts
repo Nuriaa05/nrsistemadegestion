@@ -10,9 +10,8 @@ import {
 } from "class-validator";
 
 export class CreateProductDto {
-  @IsOptional()
-  @IsString()
-  barcode?: string | null;
+  @IsString({ message: "Ingresá un código para el producto." })
+  barcode!: string;
 
   @IsString()
   @IsNotEmpty()

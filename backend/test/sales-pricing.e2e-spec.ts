@@ -202,13 +202,14 @@ describe("Authoritative sale pricing endpoints", () => {
     };
     const { body: sheet } = await http
       .post("/api/products")
-      .send({ ...sheetInput, name: "Hidrogel mate" })
+      .send({ ...sheetInput, name: "Hidrogel mate", barcode: "QA-HIDROGEL-MATE" })
       .expect(201);
     const { body: uv } = await http
       .post("/api/products")
       .send({
         ...sheetInput,
         name: "Hidrogel UV",
+        barcode: "QA-HIDROGEL-UV",
         physicalStock: 3,
         priceAmountCents: 3_000,
       })
@@ -452,12 +453,12 @@ describe("Authoritative sale pricing endpoints", () => {
       minStock: 0,
     };
     const { body: pack } = await http.post("/api/products")
-      .send({ ...base, name: "Pack mate de prueba", physicalStock: 3 }).expect(201);
+      .send({ ...base, name: "Pack mate de prueba", barcode: "QA-PACK-MATE", physicalStock: 3 }).expect(201);
     await db.prisma.$executeRaw`UPDATE Product SET isFilmPack=1,saleEnabled=0 WHERE id=${pack.id}`;
     const ids: string[] = [];
     for (const [model, price] of [["Moto G54", null], ["iPhone 15", 20_000]] as const) {
       const { body: modelProduct } = await http.post("/api/products")
-        .send({ ...base, name: `Mate ${model}`, compatiblePhoneModel: model, physicalStock: 0 })
+        .send({ ...base, name: `Mate ${model}`, barcode: `QA-MATE-${ids.length + 1}`, compatiblePhoneModel: model, physicalStock: 0 })
         .expect(201);
       await db.prisma.$executeRaw`UPDATE Product SET filmPackId=${pack.id},requiresCutModel=1 WHERE id=${modelProduct.id}`;
       await http.patch(`/api/products/${modelProduct.id}`)

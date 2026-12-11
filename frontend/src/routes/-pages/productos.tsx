@@ -757,6 +757,7 @@ function ProductDialog({
   const canSave =
     !saving &&
     name.trim().length > 0 &&
+    (isEdit || barcode.trim().length > 0) &&
     !!category &&
     costAmountCents >= 0 &&
     (isFilmModel
@@ -845,11 +846,15 @@ function ProductDialog({
             placeholder="Nombre del producto"
           />
         </Field>
-        <Field label="Código (opcional)">
+        <Field
+          label={isEdit ? "Código (opcional)" : "Código (obligatorio)"}
+          htmlFor="product-code"
+        >
           <Input
+            id="product-code"
             value={barcode}
             onChange={(e) => setBarcode(e.target.value)}
-            placeholder="Puede quedar vacío"
+            required={!isEdit}
           />
         </Field>
         <Field label="Descripción (opcional)">

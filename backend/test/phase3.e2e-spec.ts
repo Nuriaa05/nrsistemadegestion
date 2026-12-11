@@ -194,6 +194,7 @@ describe("Phase 3 endpoints", () => {
         -2,
         "Tal vez",
       ],
+      ["Producto nuevo sin código", "", ...valid.slice(2)],
     ]);
     const before = await db.prisma.product.count();
     const { body: bad } = await http
@@ -201,7 +202,7 @@ describe("Phase 3 endpoints", () => {
       .type(excelMime)
       .send(badFile)
       .expect(200);
-    expect(bad.rows.map(({ row }: { row: number }) => row)).toEqual([2, 4]);
+    expect(bad.rows.map(({ row }: { row: number }) => row)).toEqual([2, 4, 5]);
     expect(
       bad.rows[1].errors.map(({ field }: { field: string }) => field),
     ).toEqual(
@@ -213,6 +214,10 @@ describe("Phase 3 endpoints", () => {
         "Habilitado para vender",
       ]),
     );
+    expect(bad.rows[2].errors).toContainEqual({
+      field: "Código",
+      message: "Ingresá un código para el producto.",
+    });
     expect(await db.prisma.product.count()).toBe(before);
 
     const file = withIdealStock([valid]);
@@ -300,9 +305,16 @@ describe("Phase 3 endpoints", () => {
         orderBy: { id: "desc" },
       }),
     ).toMatchObject({ rowCount: downloadedRows.length });
+    await http
+      .patch(`/api/products/${existing.id}`)
+      .send({ barcode: null, minStock: 2 })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ barcode: null, minStock: 2 });
+      });
     const row = [
       "Ficha actualizada",
-      "00000042",
+      "",
       existing.category.name,
       "",
       "",
@@ -336,7 +348,7 @@ describe("Phase 3 endpoints", () => {
       await db.prisma.product.findUnique({ where: { id: existing.id } }),
     ).toMatchObject({
       name: "Ficha actualizada",
-      barcode: "00000042",
+      barcode: null,
       priceAmountCents: 14000,
       physicalStock: 7,
       minStock: 2,
@@ -410,6 +422,35 @@ describe("Phase 3 endpoints", () => {
         unexpected: true,
       })
       .expect(400);
+  });
+
+  it("requires a nonblank code when creating a product", async () => {
+    const http = request(app.getHttpServer());
+    const payload = {
+      name: "Producto con código obligatorio",
+      categoryId: "c0",
+      costAmountCents: 100,
+      priceAmountCents: 200,
+      marginPct: 100,
+      physicalStock: 0,
+      minStock: 0,
+    };
+    for (const barcode of [undefined, null, "", "   "]) {
+      await http
+        .post("/api/products")
+        .send({ ...payload, barcode })
+        .expect(400);
+    }
+    expect(
+      await db.prisma.product.count({ where: { name: payload.name } }),
+    ).toBe(0);
+    await http
+      .post("/api/products")
+      .send({ ...payload, barcode: "  00000042  " })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body.barcode).toBe("00000042");
+      });
   });
 
   it("does not allow product update to mutate physical stock directly", async () => {
@@ -512,6 +553,7 @@ describe("Phase 3 endpoints", () => {
 
     const payload = {
       name: "Funda de prueba",
+      barcode: "QA-FUNDA-1",
       categoryId: parent.id,
       subcategoryId: subcategory.id,
       costAmountCents: 1000,

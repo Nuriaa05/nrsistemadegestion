@@ -4,7 +4,7 @@ const {join} = require("node:path");
 module.exports = async ({page,url,request,prisma,category,supplier,evidence}) => {
   const {expect} = require("../frontend/node_modules/playwright/test");
   const product = await request("/api/products", "POST", {
-    name:"Mercadería financiada",categoryId:category.id,supplierId:supplier.id,
+    name:"Mercadería financiada",barcode:"QA-CREDITO-MERCADERIA",categoryId:category.id,supplierId:supplier.id,
     costAmountCents:10001,priceAmountCents:20000,marginPct:100,physicalStock:0,minStock:1,
   });
   const today = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Argentina/Buenos_Aires",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -86,7 +86,7 @@ module.exports = async ({page,url,request,prisma,category,supplier,evidence}) =>
   await dialog.getByLabel("Vencimiento",{exact:true}).fill("2026-12-31");
   await dialog.getByRole("button",{name:"Cargar deuda anterior",exact:true}).click();
   await expect(dialog.getByRole("heading",{name:"Saldo anterior de mercadería",exact:true})).toBeVisible();
-  const oldProduct=await request("/api/products","POST",{name:"Mercadería anterior",categoryId:category.id,supplierId:supplier.id,costAmountCents:10000,priceAmountCents:15000,marginPct:50,physicalStock:3,minStock:0});
+  const oldProduct=await request("/api/products","POST",{name:"Mercadería anterior",barcode:"QA-CREDITO-ANTERIOR",categoryId:category.id,supplierId:supplier.id,costAmountCents:10000,priceAmountCents:15000,marginPct:50,physicalStock:3,minStock:0});
   await go("/stock");
   const oldRow=page.getByRole("row").filter({hasText:"Mercadería anterior"});
   await oldRow.getByRole("button").last().click();
@@ -105,7 +105,7 @@ module.exports = async ({page,url,request,prisma,category,supplier,evidence}) =>
   assert.equal((await request("/api/stock")).find(p=>p.productId===oldProduct.id).physicalStock,3,"Classifying must not add stock");
 
   const newSupplier=await request("/api/suppliers","POST",{name:"Proveedor sin deuda anterior",phone:"456",email:""});
-  const initialProduct=await request("/api/products","POST",{name:"Stock anterior para identificar",categoryId:category.id,supplierId:newSupplier.id,costAmountCents:10000,priceAmountCents:15000,marginPct:50,physicalStock:2,minStock:0});
+  const initialProduct=await request("/api/products","POST",{name:"Stock anterior para identificar",barcode:"QA-CREDITO-IDENTIFICAR",categoryId:category.id,supplierId:newSupplier.id,costAmountCents:10000,priceAmountCents:15000,marginPct:50,physicalStock:2,minStock:0});
   async function openInitialStock() {
     await go("/stock");
     await page.getByRole("row").filter({hasText:initialProduct.name}).getByRole("button",{name:"Acciones",exact:true}).click();
@@ -165,7 +165,7 @@ module.exports = async ({page,url,request,prisma,category,supplier,evidence}) =>
   assert.equal(initialStock.creditQty,1);
   assert.equal((await request(`/api/supplier-payables/account/${newSupplier.id}`)).balanceCents,50000,"Identifying stock must not cancel supplier debts");
 
-  const paidProduct=await request("/api/products","POST",{name:"Compra para reintegrar",categoryId:category.id,supplierId:supplier.id,costAmountCents:700,priceAmountCents:1000,marginPct:50,physicalStock:0,minStock:0});
+  const paidProduct=await request("/api/products","POST",{name:"Compra para reintegrar",barcode:"QA-CREDITO-REINTEGRO",categoryId:category.id,supplierId:supplier.id,costAmountCents:700,priceAmountCents:1000,marginPct:50,physicalStock:0,minStock:0});
   await go("/compras");
   await page.getByRole("combobox").first().click();
   await page.getByRole("option",{name:supplier.name,exact:true}).click();

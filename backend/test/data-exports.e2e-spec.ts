@@ -250,6 +250,7 @@ describe("complete financial exports and backup round trip", () => {
       .post("/api/products")
       .send({
         name: "Costo histórico para exportar ganancias",
+        barcode: "QA-EXPORT-GANANCIA",
         categoryId: "c0",
         supplierId: "s1",
         costAmountCents: 10001,
@@ -396,6 +397,7 @@ describe("complete financial exports and backup round trip", () => {
       .post("/api/products")
       .send({
         name: "Mercadería exportada",
+        barcode: "QA-EXPORT-COMPRA",
         categoryId: "c0",
         supplierId: "s1",
         costAmountCents: 10001,

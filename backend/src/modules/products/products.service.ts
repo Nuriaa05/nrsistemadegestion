@@ -178,9 +178,11 @@ export class ProductsService {
     tx: Prisma.TransactionClient,
     dto: CreateProductDto,
   ): Promise<ProductResponse> {
-    const productId = randomUUID();
     const barcode = this.barcodeService.normalize(dto.barcode);
+    if (!barcode)
+      throw new BadRequestException("Ingresá un código para el producto.");
 
+    const productId = randomUUID();
     const product = await tx.product.create({
       data: {
         id: productId,
