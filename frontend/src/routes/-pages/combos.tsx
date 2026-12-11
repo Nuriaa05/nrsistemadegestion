@@ -1,6 +1,7 @@
 import { Card, CardHeader } from "@/components/ui/card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell, StatusBadge } from "@/components/app-shell";
+import { ProductCatalogDialog } from "@/components/product-catalog-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,17 +13,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import type { Combo } from "@/lib/contracts";
 import { formatARS } from "@/lib/formatters";
 import { amountCentsToPesos, parsePesosToAmountCents } from "@/lib/money";
 import { combosRepository, productsRepository } from "@/lib/repositories";
+import { useProductCatalog } from "@/lib/use-product-catalog";
+import { cn } from "@/lib/utils";
 import {
   canShowLess,
   canShowMore,
@@ -30,27 +26,26 @@ import {
   getVisibleItems,
 } from "@/lib/visible-items";
 import { Archive, ArchiveRestore, Pencil, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 const COMBOS_PREVIEW_LIMIT = 7;
+const COMPONENTS_PREVIEW_LIMIT = 4;
+const COMPONENT_ROW_CLASS =
+  "grid grid-cols-[minmax(0,1fr)_3.75rem_5.5rem_2rem] items-center gap-1.5 sm:grid-cols-[minmax(0,1fr)_5rem_7rem_2rem] sm:gap-2";
 
 type ComboForm = {
   id?: string;
   name: string;
   barcode: string;
   priceInput: string;
-  selectedProductId: string;
-  selectedQty: string;
-  items: Array<{ productId: string; qty: number }>;
+  items: Array<{ productId: string; qtyInput: string }>;
 };
 
 const EMPTY_FORM: ComboForm = {
   name: "",
   barcode: "",
   priceInput: "",
-  selectedProductId: "",
-  selectedQty: "1",
   items: [],
 };
 
@@ -80,9 +75,38 @@ export function CombosPage() {
   });
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const catalogTrigger = useRef<HTMLButtonElement>(null);
   const [form, setForm] = useState<ComboForm>(EMPTY_FORM);
+  const [componentList, setComponentList] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const [componentListHeight, setComponentListHeight] = useState<number>();
+  const componentCount = form.items.length;
+  const hasComponentOverflow = componentCount > COMPONENTS_PREVIEW_LIMIT;
   const [visibleCombosCount, setVisibleCombosCount] =
     useState(COMBOS_PREVIEW_LIMIT);
+
+  useLayoutEffect(() => {
+    if (!hasComponentOverflow || !componentList) return;
+
+    const visibleRows = Array.from(componentList.children).slice(
+      0,
+      COMPONENTS_PREVIEW_LIMIT + 1,
+    );
+    const updateHeight = () =>
+      setComponentListHeight(
+        visibleRows.reduce(
+          (height, row) => height + row.getBoundingClientRect().height,
+          0,
+        ),
+      );
+
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    visibleRows.forEach((row) => observer.observe(row));
+    return () => observer.disconnect();
+  }, [componentCount, componentList, hasComponentOverflow]);
   const products = useMemo(
     () => productsQuery.data ?? [],
     [productsQuery.data],
@@ -95,15 +119,22 @@ export function CombosPage() {
       ),
     [products],
   );
+  const catalog = useProductCatalog(activeProducts, catalogOpen);
   const combos = useMemo(() => combosQuery.data ?? [], [combosQuery.data]);
   const visibleCombos = getVisibleItems(combos, visibleCombosCount);
   const productById = useMemo(
     () => new Map(products.map((product) => [product.id, product])),
     [products],
   );
-  const formProductsTotal = form.items.reduce((total, item) => {
+  const componentItems = form.items.map(({ productId, qtyInput }) => ({
+    productId,
+    qty: Number(qtyInput),
+  }));
+  const formProductsTotal = componentItems.reduce((total, item) => {
     const product = productById.get(item.productId);
-    return total + (product?.price ?? 0) * item.qty;
+    return isValidComponentQty(item.qty)
+      ? total + (product?.price ?? 0) * item.qty
+      : total;
   }, 0);
   const formPrice = parsePriceOrZero(form.priceInput);
   const formDiscount = Math.max(0, formProductsTotal - formPrice);
@@ -120,30 +151,31 @@ export function CombosPage() {
       name: combo.name,
       barcode: combo.barcode,
       priceInput: toPriceInput(combo.price),
-      selectedProductId: "",
-      selectedQty: "1",
       items: combo.items.map((item) => ({
         productId: item.productId,
-        qty: item.qty,
+        qtyInput: String(item.qty),
       })),
     });
   };
 
   const closeDialog = () => {
+    setCatalogOpen(false);
+    catalog.dialogProps.onCategoryChange(undefined);
     setForm(EMPTY_FORM);
     setDialogOpen(false);
   };
 
-  const addComponent = () => {
-    const qty = Math.max(1, Math.trunc(Number(form.selectedQty)));
-    if (!form.selectedProductId || !Number.isFinite(qty)) return;
+  const openCatalog = () => {
+    catalog.dialogProps.onSearchChange("");
+    setCatalogOpen(true);
+  };
 
+  const addComponent = (product: { id: string }) => {
     setForm((current) => ({
       ...current,
-      selectedProductId: "",
-      selectedQty: "1",
-      items: upsertComponent(current.items, form.selectedProductId, qty),
+      items: addComponentUnit(current.items, product.id),
     }));
+    setCatalogOpen(false);
   };
 
   const saveCombo = async () => {
@@ -155,6 +187,13 @@ export function CombosPage() {
 
     if (form.items.length === 0) {
       toast.error("El combo necesita al menos un producto.");
+      return;
+    }
+
+    if (componentItems.some(({ qty }) => !isValidComponentQty(qty))) {
+      toast.error(
+        "Ingresá una cantidad entera mayor a cero para cada producto.",
+      );
       return;
     }
 
@@ -179,7 +218,7 @@ export function CombosPage() {
         name,
         barcode: form.barcode,
         price,
-        items: form.items,
+        items: componentItems,
       });
       toast.success(form.id ? "Combo actualizado." : "Combo creado.");
       closeDialog();
@@ -423,69 +462,91 @@ export function CombosPage() {
           </div>
 
           <div className="min-w-0 rounded-md border border-border p-3 space-y-3">
-            <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 sm:grid-cols-[minmax(0,1fr)_96px_auto]">
-              <Select
-                value={form.selectedProductId}
-                onValueChange={(value) =>
-                  setForm({ ...form, selectedProductId: value })
-                }
-              >
-                <SelectTrigger className="min-w-0">
-                  <SelectValue placeholder="Producto activo" />
-                </SelectTrigger>
-                <SelectContent>
-                  {activeProducts.map((product) => (
-                    <SelectItem key={product.id} value={product.id}>
-                      {product.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Input
-                type="number"
-                min={1}
-                value={form.selectedQty}
-                onChange={(event) =>
-                  setForm({ ...form, selectedQty: event.target.value })
-                }
-              />
+            <div className="flex justify-end">
               <Button
+                ref={catalogTrigger}
                 type="button"
                 variant="outline"
-                className="col-span-2 sm:col-span-1"
-                disabled={!form.selectedProductId}
-                onClick={addComponent}
+                aria-haspopup="dialog"
+                disabled={!activeProducts.length}
+                onClick={openCatalog}
               >
-                <Plus /> Agregar
+                <Plus /> Agregar producto
               </Button>
             </div>
 
-            <div className="divide-y divide-border">
-              {form.items.length === 0 && (
+            <div
+              ref={setComponentList}
+              role="region"
+              aria-label="Productos del combo"
+              tabIndex={hasComponentOverflow ? 0 : undefined}
+              className={cn(
+                "divide-y divide-border",
+                hasComponentOverflow &&
+                  "overflow-y-auto overscroll-y-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              )}
+              style={{
+                maxHeight: hasComponentOverflow
+                  ? componentListHeight
+                  : undefined,
+              }}
+            >
+              {form.items.length === 0 ? (
                 <div className="py-6 text-center text-sm text-muted-foreground">
                   Agregá al menos un producto activo.
+                </div>
+              ) : (
+                <div
+                  className={cn(
+                    COMPONENT_ROW_CLASS,
+                    "pb-2 text-xs text-muted-foreground",
+                    hasComponentOverflow && "sticky top-0 z-10 bg-card",
+                  )}
+                >
+                  <span>Producto</span>
+                  <span>Cantidad</span>
+                  <span className="text-right">Precio unitario</span>
                 </div>
               )}
               {form.items.map((item) => {
                 const product = productById.get(item.productId);
+                const productName = product?.name ?? "Producto no disponible";
 
                 return (
                   <div
                     key={item.productId}
-                    className="flex items-center justify-between gap-3 py-2"
+                    className={cn(COMPONENT_ROW_CLASS, "py-2")}
                   >
-                    <div>
-                      <div className="font-medium">
-                        {product?.name ?? "Producto no disponible"}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        Cantidad por combo: {item.qty}
-                      </div>
+                    <div className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
+                      {productName}
                     </div>
+                    <Input
+                      type="number"
+                      min={1}
+                      step={1}
+                      aria-label={`Cantidad de ${productName}`}
+                      aria-invalid={!isValidComponentQty(Number(item.qtyInput))}
+                      value={item.qtyInput}
+                      onChange={(event) => {
+                        const qtyInput = event.target.value;
+                        setForm((current) => ({
+                          ...current,
+                          items: current.items.map((component) =>
+                            component.productId === item.productId
+                              ? { ...component, qtyInput }
+                              : component,
+                          ),
+                        }));
+                      }}
+                    />
+                    <span className="text-right text-xs tabular-nums sm:text-sm">
+                      {product ? formatARS(product.price) : "—"}
+                    </span>
                     <Button
                       type="button"
                       size="icon"
                       variant="ghost"
+                      aria-label={`Quitar ${productName}`}
                       className="h-8 w-8 text-muted-foreground hover:text-destructive"
                       onClick={() =>
                         setForm((current) => ({
@@ -516,6 +577,19 @@ export function CombosPage() {
               Guardar combo
             </Button>
           </DialogFooter>
+          <ProductCatalogDialog
+            {...catalog.dialogProps}
+            open={catalogOpen}
+            onOpenChange={setCatalogOpen}
+            returnFocus={() => catalogTrigger.current?.focus()}
+            onSearchSubmit={() => {
+              if (catalog.submitItem) addComponent(catalog.submitItem);
+            }}
+            description="Seleccioná un producto para el combo."
+            amountHeading="Precio de lista"
+            getAmount={(product) => product.price}
+            onSelect={addComponent}
+          />
         </DialogContent>
       </Dialog>
     </AppShell>
@@ -537,19 +611,26 @@ function Field({
   );
 }
 
-function upsertComponent(
+function isValidComponentQty(qty: number): boolean {
+  return Number.isInteger(qty) && qty >= 1 && qty <= 2_147_483_647;
+}
+
+function addComponentUnit(
   items: ComboForm["items"],
   productId: string,
-  qty: number,
 ): ComboForm["items"] {
   const existing = items.find((item) => item.productId === productId);
 
   if (!existing) {
-    return [...items, { productId, qty }];
+    return [...items, { productId, qtyInput: "1" }];
   }
 
+  const qty = Number(existing.qtyInput);
+  const nextQty = isValidComponentQty(qty) ? qty + 1 : 1;
   return items.map((item) =>
-    item.productId === productId ? { ...item, qty: item.qty + qty } : item,
+    item.productId === productId
+      ? { ...item, qtyInput: String(nextQty) }
+      : item,
   );
 }
 
