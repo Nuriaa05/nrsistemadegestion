@@ -1,6 +1,7 @@
-import { useDeferredValue, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Plus, Search, Trash2 } from "lucide-react";
+import { ProductCatalogDialog } from "@/components/product-catalog-dialog";
 import { SaleCustomerCombobox } from "@/components/sale-customer-combobox";
 import { SalesOrderPaymentSelect } from "@/components/sales-order-payment-select";
 import { Button } from "@/components/ui/button";
@@ -18,10 +19,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { parseCashAmount } from "@/lib/cash-sessions";
 import type { Product } from "@/lib/contracts";
 import { formatAmountCentsAsARS as amount } from "@/lib/money";
+import { priceListsRepository } from "@/lib/repositories/price-lists-repository";
 import { stockRepository } from "@/lib/repositories/stock-repository";
+import { filterSaleCatalogItems } from "@/lib/sale-cart";
+import { getResolvedItemPrice } from "@/lib/sale-wholesale";
 import { salesOrders, type SalesOrder } from "@/lib/sales-orders";
+import { useProductCatalog } from "@/lib/use-product-catalog";
 
 type Line = { product: Product; qty: number };
+const SEARCH_PREVIEW_LIMIT = 8;
 
 export function NewSalesOrderDialog({
   onClose,
@@ -32,30 +38,37 @@ export function NewSalesOrderDialog({
 }) {
   const [customer, setCustomer] = useState({ id: "", name: "", phone: "" });
   const [search, setSearch] = useState("");
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [deposit, setDeposit] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
   const [notes, setNotes] = useState("");
   const [pickupDate, setPickupDate] = useState("");
   const [operationId] = useState(() => crypto.randomUUID());
-  const searchTerm = useDeferredValue(search.trim().toLocaleLowerCase("es-AR"));
   const stock = useQuery({
     queryKey: ["stock", "products"],
     queryFn: () => stockRepository.getPhysicalStock(),
   });
-  const candidates =
-    stock.data
-      ?.filter(
-        (product) =>
-          !product.archived &&
-          product.saleEnabled !== false &&
-          !product.isFilmPack &&
-          !product.requiresCutModel &&
-          (product.availableStock ?? 0) > 0 &&
-          (product.name.toLocaleLowerCase("es-AR").includes(searchTerm) ||
-            product.barcode.toLocaleLowerCase("es-AR").includes(searchTerm)),
-      )
-      .slice(0, 8) ?? [];
+  const candidates = useMemo(() => {
+    const selected = new Map(
+      lines.map(({ product, qty }) => [product.id, qty]),
+    );
+    return (stock.data ?? []).filter(
+      (product) =>
+        !product.archived &&
+        product.saleEnabled !== false &&
+        !product.isFilmPack &&
+        !product.requiresCutModel &&
+        (product.availableStock ?? 0) >
+          Math.max(0, selected.get(product.id) ?? 0),
+    );
+  }, [lines, stock.data]);
+  const directMatches = useMemo(
+    () => filterSaleCatalogItems(candidates, search),
+    [candidates, search],
+  );
+  const catalog = useProductCatalog(candidates, catalogOpen);
   const cart = {
     customerId: customer.id,
     items: lines.map(({ product, qty }) => ({ productId: product.id, qty })),
@@ -70,6 +83,25 @@ export function NewSalesOrderDialog({
         line.qty <= (line.product.availableStock ?? 0),
     ),
   );
+  const visibleCatalogItems = catalog.dialogProps.items;
+  const catalogPricing = {
+    customerId: customer.id || undefined,
+    items: (validCart ? cart.items : []).map(({ productId, qty }) => ({
+      itemType: "Product" as const,
+      itemId: productId,
+      qty,
+    })),
+    catalogItems: visibleCatalogItems.map(({ itemType, id }) => ({
+      itemType,
+      itemId: id,
+    })),
+  };
+  const catalogPrices = useQuery({
+    queryKey: ["sale-catalog-prices", catalogPricing],
+    queryFn: () => priceListsRepository.preview(catalogPricing),
+    enabled: catalogOpen && visibleCatalogItems.length > 0,
+    retry: false,
+  });
   const quote = useQuery({
     queryKey: ["sales-orders", "quote", cart],
     queryFn: () => salesOrders.quote(cart),
@@ -92,15 +124,17 @@ export function NewSalesOrderDialog({
   });
 
   function add(product: Product) {
-    const existing = lines.find((line) => line.product.id === product.id);
-    if (!existing) setLines([...lines, { product, qty: 1 }]);
-    else if (existing.qty < (product.availableStock ?? 0))
-      setLines(
-        lines.map((line) =>
-          line === existing ? { product, qty: existing.qty + 1 } : line,
-        ),
-      );
+    setLines((current) => {
+      const existing = current.find((line) => line.product.id === product.id);
+      const qty = Math.max(0, existing?.qty ?? 0) + 1;
+      if (qty > (product.availableStock ?? 0)) return current;
+      return existing
+        ? current.map((line) => (line === existing ? { product, qty } : line))
+        : [...current, { product, qty }];
+    });
     setSearch("");
+    setCatalogOpen(false);
+    if (!catalogOpen) searchInput.current?.focus();
   }
 
   return (
@@ -150,18 +184,47 @@ export function NewSalesOrderDialog({
             />
             <div className="space-y-2">
               <Label htmlFor="order-product-search">Agregar productos</Label>
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
-                  aria-hidden="true"
-                />
+              <div className="flex items-center gap-2">
                 <Input
                   id="order-product-search"
-                  className="pl-9"
+                  ref={searchInput}
+                  className="min-w-0 flex-1"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                      return;
+                    event.preventDefault();
+                    const product =
+                      directMatches.find(
+                        (item) => item.barcode === search.trim(),
+                      ) ??
+                      (directMatches.length === 1
+                        ? directMatches[0]
+                        : undefined);
+                    if (product) add(product);
+                  }}
                   placeholder="Nombre o código"
+                  autoComplete="off"
+                  disabled={!stock.isSuccess}
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="shrink-0 text-accent"
+                  aria-label="Buscar productos"
+                  aria-haspopup="dialog"
+                  aria-expanded={catalogOpen}
+                  disabled={!stock.isSuccess || !candidates.length}
+                  onClick={() => {
+                    catalog.dialogProps.onSearchChange(search);
+                    catalog.dialogProps.onCategoryChange(undefined);
+                    setCatalogOpen(true);
+                  }}
+                >
+                  <Search aria-hidden="true" />
+                </Button>
               </div>
               {stock.isPending && (
                 <p className="text-sm text-muted-foreground">Cargando stock…</p>
@@ -171,37 +234,40 @@ export function NewSalesOrderDialog({
                   No se pudo consultar el stock.
                 </p>
               )}
-              {!stock.isPending && !stock.isError && !candidates.length && (
-                <p className="text-sm text-muted-foreground">
+              {stock.isSuccess && search.trim() && !directMatches.length && (
+                <p className="text-sm text-muted-foreground" role="status">
                   No hay productos disponibles para esta búsqueda.
                 </p>
               )}
-              {candidates.length > 0 && (
+              {stock.isSuccess && !search.trim() && !candidates.length && (
+                <p className="text-sm text-muted-foreground">
+                  No hay productos disponibles para agregar al pedido.
+                </p>
+              )}
+              {stock.isSuccess && directMatches.length > 0 && (
                 <ul className="max-h-36 divide-y overflow-y-auto rounded-md border">
-                  {candidates.map((product) => {
-                    const qty =
-                      lines.find((line) => line.product.id === product.id)
-                        ?.qty ?? 0;
-                    return (
+                  {directMatches
+                    .slice(0, SEARCH_PREVIEW_LIMIT)
+                    .map((product) => (
                       <li key={product.id}>
                         <button
                           type="button"
-                          disabled={qty >= (product.availableStock ?? 0)}
                           onClick={() => add(product)}
-                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted"
                         >
                           <Plus
                             className="size-4 shrink-0"
                             aria-hidden="true"
                           />
-                          <span className="flex-1">{product.name}</span>
+                          <span className="min-w-0 flex-1 break-words">
+                            {product.name}
+                          </span>
                           <span className="whitespace-nowrap text-muted-foreground">
                             {product.availableStock} disp.
                           </span>
                         </button>
                       </li>
-                    );
-                  })}
+                    ))}
                 </ul>
               )}
             </div>
@@ -352,6 +418,28 @@ export function NewSalesOrderDialog({
             </Button>
           </DialogFooter>
         </form>
+        <ProductCatalogDialog
+          {...catalog.dialogProps}
+          open={catalogOpen}
+          onOpenChange={setCatalogOpen}
+          returnFocus={() => searchInput.current?.focus()}
+          onSearchSubmit={() => {
+            if (catalog.submitItem) add(catalog.submitItem);
+          }}
+          description="Seleccioná un producto para reservarlo en el pedido."
+          amountHeading="Precio c/IVA"
+          getAmount={(product) =>
+            getResolvedItemPrice(
+              catalogPrices.data?.catalogPrices,
+              product.itemType,
+              product.id,
+              true,
+            )?.price
+          }
+          pricesLoading={catalogPrices.isPending}
+          pricesError={catalogPrices.isError}
+          onSelect={add}
+        />
       </DialogContent>
     </Dialog>
   );
