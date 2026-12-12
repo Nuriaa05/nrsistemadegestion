@@ -328,7 +328,7 @@ export class ProductsService {
             marginPct: dto.marginPct,
             minStock: dto.minStock,
             idealStock: dto.idealStock,
-            requiresCutModel: current.filmPackId ? true : dto.requiresCutModel ?? undefined,
+            requiresCutModel: current.filmPackId ? undefined : dto.requiresCutModel ?? undefined,
             compatiblePhoneModel:
               dto.compatiblePhoneModel === undefined
                 ? undefined

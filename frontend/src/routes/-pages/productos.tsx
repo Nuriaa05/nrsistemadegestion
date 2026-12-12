@@ -989,7 +989,13 @@ function ProductDialog({
           <Field label="Modelo de celular" htmlFor="product-film-model">
             <Input
               id="product-film-model"
-              value={phoneModel}
+              value={
+                isEdit && isFilmModel && !phoneModel
+                  ? initial?.requiresCutModel
+                    ? "Se indica en cada venta"
+                    : "Sin modelo"
+                  : phoneModel
+              }
               readOnly={isEdit}
               required={isDuplicate && isFilmModel}
               maxLength={100}

@@ -98,7 +98,7 @@ it.each([
   },
 );
 
-it("pide modelos de corte solo para las láminas personalizadas", () => {
+it("pide modelos de corte para una lámina personalizada que consume un pack", () => {
   const client = new QueryClient();
   const sheet = {
     itemType: "Product" as const,
@@ -113,6 +113,8 @@ it("pide modelos de corte solo para las láminas personalizadas", () => {
     stock: 5,
     minStock: 1,
     requiresCutModel: true,
+    filmPackId: "shared-pack",
+    compatiblePhoneModel: null,
   };
   client.setQueryData(["products", "active"], [sheet]);
   client.setQueryData(["combos", "active"], []);
@@ -139,6 +141,7 @@ it("pide modelos de corte solo para las láminas personalizadas", () => {
           id: "case",
           name: "Funda",
           requiresCutModel: false,
+          filmPackId: null,
         },
         qty: 1,
         manualBasePriceAmountCents: 15_000,

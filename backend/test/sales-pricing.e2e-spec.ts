@@ -566,6 +566,97 @@ describe("Authoritative sale pricing endpoints", () => {
     })).toEqual([expect.objectContaining({ productId: pack.id, physicalDelta: -2 })]);
   });
 
+  it("deducts from a shared pack for products with and without a chosen model", async () => {
+    const http = request(app.getHttpServer());
+    const category = await db.prisma.category.findFirstOrThrow();
+    const { body: pack } = await http.post("/api/products").send({
+      barcode: "QA-PERSONALIZACION-PACK",
+      name: "Pack de vinilo de prueba",
+      categoryId: category.id,
+      costAmountCents: 1000,
+      priceAmountCents: 0,
+      marginPct: 0,
+      physicalStock: 5,
+      minStock: 0,
+      saleEnabled: false,
+    }).expect(201);
+    await db.prisma.product.update({
+      where: { id: pack.id },
+      data: { isFilmPack: true },
+    });
+    const tabletId = "lamina-tablet-qa";
+    const productIds = ["vinilo-colocacion-qa", "vinilo-sin-colocacion-qa", tabletId];
+    await db.prisma.product.createMany({
+      data: productIds.map((id) => ({
+        id,
+        barcode: id,
+        name: id,
+        categoryId: category.id,
+        filmPackId: pack.id,
+        priceAmountCents: 0,
+        filmPriceOverrideAmountCents: 10_000,
+        costAmountCents: 1000,
+        marginPct: 0,
+        requiresCutModel: id !== tabletId,
+      })),
+    });
+    await http.get(`/api/products/${productIds[0]}`).expect(200).expect(({ body }) => {
+      expect(body).toMatchObject({
+        saleEnabled: true,
+        filmPackId: pack.id,
+        compatiblePhoneModel: null,
+      });
+    });
+    await http.patch(`/api/products/${tabletId}`)
+      .send({ description: "Sin modelo de corte" })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          saleEnabled: true,
+          filmPackId: pack.id,
+          requiresCutModel: false,
+          compatiblePhoneModel: null,
+        });
+      });
+    const input = {
+      items: productIds.map((productId) => ({ productId, qty: 1 })),
+      deliveryStatus: "Entregado",
+      paymentMethodId: "pm2",
+    };
+    await http.post("/api/sales/quote").send(input).expect(200);
+    await http.post("/api/sales").send(input).expect(400).expect(({ body }) => {
+      expect(body.message).toContain("Indicá el modelo de celular");
+    });
+    const models = ["Moto G54", "iPhone 15"];
+    const { body: sale } = await http.post("/api/sales").send({
+      ...input,
+      items: input.items.map((item, index) =>
+        item.productId === tabletId
+          ? item
+          : { ...item, cutModels: [{ model: models[index], qty: 1 }] },
+      ),
+    }).expect(201);
+    expect(sale.items).toEqual(expect.arrayContaining(productIds.slice(0, 2).map((productId, i) =>
+      expect.objectContaining({ productId, cutModels: [{ model: models[i], qty: 1 }] })
+    )));
+    const tabletLine = sale.items.find(({ productId }: { productId: string }) => productId === tabletId);
+    expect(tabletLine).toMatchObject({ qty: 1 });
+    expect(tabletLine.cutModels).toBeUndefined();
+    expect(await db.prisma.stockMovement.findMany({
+      where: { sourceType: "Sale", sourceId: sale.id },
+    })).toEqual([expect.objectContaining({ productId: pack.id, physicalDelta: -3 })]);
+    await http.post(`/api/sales/${sale.id}/cancel`).send({}).expect(200);
+    expect(await db.prisma.product.findUnique({ where: { id: pack.id } }))
+      .toMatchObject({ physicalStock: 2 });
+    const { body: tabletSale } = await http.post("/api/sales").send({
+      ...input,
+      items: [{ productId: tabletId, qty: 1 }],
+    }).expect(201);
+    await http.post(`/api/sales/${tabletSale.id}/cancel`).send({}).expect(200);
+    expect(await db.prisma.product.findUnique({ where: { id: pack.id } }))
+      .toMatchObject({ physicalStock: 1 });
+  });
+
   it.each([
     { customerName: 42 },
     { customerPhone: 3624123456 },

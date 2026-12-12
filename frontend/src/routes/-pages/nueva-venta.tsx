@@ -645,11 +645,17 @@ export function NuevaVenta() {
   const cutLines = lines.filter(
     ({ product }) =>
       product.itemType === "Product" &&
-      (product.requiresCutModel || product.filmPackId),
+      (product.requiresCutModel ||
+        (product.filmPackId && product.compatiblePhoneModel)),
   );
+  const consumesSheets =
+    cutLines.length > 0 ||
+    lines.some(
+      ({ product }) => product.itemType === "Product" && product.filmPackId,
+    );
   const cutIssue =
-    cutLines.length > 0 && delivery === "Pendiente"
-      ? "Elegí Entregar ahora para registrar los cortes."
+    consumesSheets && delivery === "Pendiente"
+      ? "Elegí Entregar ahora para registrar las láminas."
       : cutLines.some((line) => {
             const cuts = getLineCutModels(line);
             return (
@@ -1152,7 +1158,11 @@ export function NuevaVenta() {
         deliveryStatus: delivery,
         items: quoteLines.map((item, index) => {
           const line = lines[index];
-          if (line.product.itemType === "Product" && line.product.filmPackId)
+          if (
+            line.product.itemType === "Product" &&
+            line.product.filmPackId &&
+            line.product.compatiblePhoneModel
+          )
             return item;
           const cuts = getLineCutModels(line);
           return cuts.length
@@ -1328,6 +1338,10 @@ export function NuevaVenta() {
                     const product = l.product;
                     const itemKey = getCartItemKey(product);
                     const isCombo = product.itemType === "Combo";
+                    const hasFixedCutModel =
+                      !isCombo &&
+                      product.filmPackId &&
+                      product.compatiblePhoneModel;
 
                     return (
                       <tr
@@ -1363,7 +1377,7 @@ export function NuevaVenta() {
                             </div>
                           )}
                           {l.cutModels.length > 0 &&
-                            (locked || (!isCombo && product.filmPackId) ? (
+                            (locked || hasFixedCutModel ? (
                               <div className="mt-1 text-xs text-muted-foreground">
                                 {l.cutModels
                                   .map(({ model, qty }) => `${qty}× ${model}`)
@@ -1732,7 +1746,7 @@ export function NuevaVenta() {
                   label="Pendiente"
                   active={delivery === "Pendiente"}
                   onClick={() => !locked && setDelivery("Pendiente")}
-                  disabled={locked || cutLines.length > 0}
+                  disabled={locked || consumesSheets}
                 />
               </div>
               {!locked && delivery === "Pendiente" && (
@@ -2028,7 +2042,7 @@ export function NuevaVenta() {
               {cancelled && (
                 <div className="mt-3 text-xs text-destructive">
                   ✕ Venta {receiptNumber} anulada.{" "}
-                  {cutLines.length > 0
+                  {consumesSheets
                     ? "Se registraron las láminas cortadas como descarte."
                     : "Stock devuelto al inventario."}
                   <div className="text-muted-foreground mt-1">
@@ -2483,7 +2497,7 @@ export function NuevaVenta() {
           <AlertDialogHeader>
             <AlertDialogTitle>Anular venta {receiptNumber}</AlertDialogTitle>
             <AlertDialogDescription>
-              {cutLines.length > 0
+              {consumesSheets
                 ? "Las láminas cortadas quedarán registradas como descarte y se devolverá el stock de los demás productos."
                 : "Se devolverá el stock al inventario."}{" "}
               La venta quedará marcada como anulada y se conservará el

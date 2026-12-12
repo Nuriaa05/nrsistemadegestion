@@ -576,21 +576,23 @@ export class SalesService {
       }
 
       if (sale.deliveryStatus === "Entregado") {
-        const cutProductIds = sale.items.flatMap((item) => {
+        const consumedSheetIds = sale.items.flatMap((item) => {
           const productId = item.stockProductId ?? item.productId;
-          return item.cutModels && productId ? [productId] : [];
+          return productId && (item.stockProductId || item.cutModels)
+            ? [productId]
+            : [];
         });
-        if (cutProductIds.length > 0) {
+        if (consumedSheetIds.length > 0) {
           await tx.stockMovement.updateMany({
-            where: { sourceType: "Sale", sourceId: sale.id, type: "Venta", productId: { in: cutProductIds } },
+            where: { sourceType: "Sale", sourceId: sale.id, type: "Venta", productId: { in: consumedSheetIds } },
             data: { note: ["Descarte de láminas cortadas", cancelReason].filter(Boolean).join(" · ") },
           });
         }
-        const cutProducts = new Set(cutProductIds);
+        const consumedSheets = new Set(consumedSheetIds);
         await this.restoreDeliveredStock(
           tx,
           sale.id,
-          this.getStockRequirementsFromSale(sale).filter(({ productId }) => !cutProducts.has(productId)),
+          this.getStockRequirementsFromSale(sale).filter(({ productId }) => !consumedSheets.has(productId)),
         );
       }
 
@@ -1019,7 +1021,9 @@ export class SalesService {
           unitPriceAmountCents: product.priceAmountCents,
           lineTotalAmountCents: item.qty * product.priceAmountCents,
           comboDiscountAmountCents: 0,
-          requiresCutModel: product.requiresCutModel || Boolean(product.filmPackId),
+          requiresCutModel:
+            product.requiresCutModel ||
+            Boolean(product.filmPackId && product.compatiblePhoneModel),
           fixedCutModel: product.filmPackId ? product.compatiblePhoneModel : null,
           components: [],
         };

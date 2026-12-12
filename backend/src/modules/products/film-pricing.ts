@@ -58,7 +58,6 @@ export function catalogSaleEnabled(product: ProductPrice): boolean {
       Boolean(
         product.filmPack?.isFilmPack &&
         !product.filmPack.archived &&
-        product.compatiblePhoneModel &&
         catalogBasePrice(product) > 0,
       ))
   );
