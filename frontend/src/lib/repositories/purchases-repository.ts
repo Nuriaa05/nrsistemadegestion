@@ -18,6 +18,7 @@ type ApiPurchase = Partial<PurchaseFinance> & {
   items: Array<{
     id: string;
     productId: string;
+    code?: string | null;
     productName: string;
     name: string;
     qty: number;
@@ -52,6 +53,7 @@ function toPurchase(purchase: ApiPurchase): Purchase {
     documentNumber: purchase.documentNumber ?? null,
     items: purchase.items.map((item) => ({
       productId: item.productId,
+      ...(item.code && { code: item.code }),
       name: item.name || item.productName,
       qty: item.qty,
       cost: amountCentsToPesos(item.unitCostAmountCents),

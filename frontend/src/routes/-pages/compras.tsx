@@ -91,10 +91,6 @@ function hasPaymentTracking(purchase: Purchase): boolean {
 
 export function ComprasPage() {
   const queryClient = useQueryClient();
-  const productsQuery = useQuery({
-    queryKey: ["products", "active"],
-    queryFn: () => productsRepository.findActive(),
-  });
   const suppliersQuery = useQuery({
     queryKey: ["suppliers"],
     queryFn: () => suppliersRepository.findAll(),
@@ -140,10 +136,6 @@ export function ComprasPage() {
     onSuccess: invalidateOperationalQueries,
   });
   const list = useMemo(() => purchasesQuery.data ?? [], [purchasesQuery.data]);
-  const purchaseProducts = useMemo(
-    () => (productsQuery.data ?? []).filter((product) => !product.filmPackId),
-    [productsQuery.data],
-  );
   const suppliers = useMemo(
     () => suppliersQuery.data ?? [],
     [suppliersQuery.data],
@@ -172,22 +164,14 @@ export function ComprasPage() {
     [editing?.supplierId, suppliers],
   );
 
-  const isLoading =
-    productsQuery.isLoading ||
-    suppliersQuery.isLoading ||
-    purchasesQuery.isLoading;
-  const hasLoadingError = Boolean(
-    productsQuery.error || suppliersQuery.error || purchasesQuery.error,
-  );
+  const isLoading = suppliersQuery.isLoading || purchasesQuery.isLoading;
+  const hasLoadingError = Boolean(suppliersQuery.error || purchasesQuery.error);
 
   const total = items.reduce((s, i) => s + i.qty * parseCostInput(i.cost), 0);
   const monthlyPurchases = purchasesRepository.findByMonth(list);
   const monthTotal = purchasesRepository.getActiveTotal(monthlyPurchases);
   const monthCount = purchasesRepository.getActiveCount(monthlyPurchases);
   const printOrder = (purchase: Purchase) => {
-    const productsById = new Map(
-      purchaseProducts.map((product) => [product.id, product]),
-    );
     try {
       openPurchaseOrderPrint({
         supplierName:
@@ -197,14 +181,11 @@ export function ComprasPage() {
         date: purchase.date,
         documentNumber: purchase.documentNumber,
         status: purchase.status === "Pendiente" ? "Borrador" : "Registrada",
-        items: purchase.items.map((item) => {
-          const product = productsById.get(item.productId);
-          return {
-            code: product?.barcode,
-            name: item.name || product?.name || "Producto",
-            qty: item.qty,
-          };
-        }),
+        items: purchase.items.map((item) => ({
+          code: item.code,
+          name: item.name || "Producto",
+          qty: item.qty,
+        })),
       });
     } catch (error) {
       toast.error(
@@ -418,7 +399,6 @@ export function ComprasPage() {
 
           <ItemsEditor
             items={items}
-            products={purchaseProducts}
             onChange={setItems}
             disabled={createPurchaseMutation.isPending}
           />
@@ -533,7 +513,6 @@ export function ComprasPage() {
 
       <EditPurchaseDialog
         purchase={editing}
-        products={purchaseProducts}
         suppliers={editSupplierOptions}
         onCancel={() => setEditing(null)}
         onSave={applyEdit}
@@ -578,13 +557,11 @@ export function ComprasPage() {
 
 function ItemsEditor({
   items,
-  products,
   onChange,
   disabled,
   insideDialog = false,
 }: {
   items: Item[];
-  products: Product[];
   onChange: (i: Item[]) => void;
   disabled?: boolean;
   insideDialog?: boolean;
@@ -593,6 +570,15 @@ function ItemsEditor({
     null,
   );
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const productsQuery = useQuery({
+    queryKey: ["products", "active"],
+    queryFn: () => productsRepository.findActive(),
+    enabled: catalogTarget !== null || insideDialog,
+  });
+  const products = useMemo(
+    () => (productsQuery.data ?? []).filter((product) => !product.filmPackId),
+    [productsQuery.data],
+  );
   const catalog = useProductCatalog(products, catalogTarget !== null);
   const productsById = useMemo(
     () => new Map(products.map((product) => [product.id, product])),
@@ -638,7 +624,7 @@ function ItemsEditor({
           type="button"
           size="sm"
           variant="outline"
-          disabled={disabled || !products.length}
+          disabled={disabled}
           aria-haspopup="dialog"
           onClick={(event) => openCatalog("add", event.currentTarget)}
         >
@@ -687,7 +673,7 @@ function ItemsEditor({
                     size="sm"
                     className="-mx-2 h-8 max-w-full justify-start px-2"
                     aria-haspopup="dialog"
-                    disabled={disabled || !products.length}
+                    disabled={disabled}
                     onClick={(event) => openCatalog(i, event.currentTarget)}
                   >
                     <span className="truncate">
@@ -755,6 +741,12 @@ function ItemsEditor({
         amountHeading="Costo unit."
         getAmount={(product) => product.cost}
         getStock={(product) => product.stock}
+        itemsLoading={productsQuery.isLoading}
+        onRetryItems={
+          productsQuery.isLoadingError
+            ? () => void productsQuery.refetch()
+            : undefined
+        }
         onSelect={selectProduct}
       />
     </>
@@ -849,14 +841,12 @@ function EditPurchaseDocumentDialog({
 
 function EditPurchaseDialog({
   purchase,
-  products,
   suppliers,
   onCancel,
   onSave,
   saving,
 }: {
   purchase: Purchase | null;
-  products: Product[];
   suppliers: { id: string; name: string }[];
   onCancel: () => void;
   onSave: (p: Purchase) => Promise<void>;
@@ -928,10 +918,7 @@ function EditPurchaseDialog({
       documentNumber,
       items: items.map((it) => ({
         productId: it.productId,
-        name:
-          products.find((product) => product.id === it.productId)?.name ??
-          it.name ??
-          "",
+        name: it.name ?? "",
         qty: it.qty,
         cost: parseCostInput(it.cost),
       })),
@@ -991,7 +978,6 @@ function EditPurchaseDialog({
         <div className="border border-border rounded-md overflow-hidden">
           <ItemsEditor
             items={items}
-            products={products}
             onChange={setItems}
             disabled={saving}
             insideDialog

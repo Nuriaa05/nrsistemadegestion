@@ -51,6 +51,7 @@ describe("PurchasesService", () => {
     expect(purchase.items).toEqual([
       expect.objectContaining({
         productId: "p1",
+        code: "7790001000017",
         qty: 4,
         unitCostAmountCents: 185000,
         lineTotalAmountCents: 740000,

@@ -3,7 +3,9 @@ import "reflect-metadata";
 import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import compression from "compression";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { constants as zlib } from "node:zlib";
 
 import { AppModule } from "./app.module";
 import { appConfig } from "./config/app.config";
@@ -22,6 +24,13 @@ const browserPolicy = [
   "base-uri 'none'",
   "frame-ancestors 'none'",
 ].join("; ");
+
+const compressibleDataRoutes = new Set([
+  "/api/products",
+  "/api/stock",
+  "/api/stock/movements",
+  "/api/reports/dashboard",
+]);
 
 export async function bootstrap(
   { allowLocal = false }: { allowLocal?: boolean } = {},
@@ -58,6 +67,17 @@ export async function bootstrap(
     });
   }
 
+  app.use(
+    compression({
+      level: zlib.Z_BEST_SPEED,
+      brotli: { params: { [zlib.BROTLI_PARAM_QUALITY]: 3 } },
+      filter: (request, response) =>
+        (request.method === "GET" || request.method === "HEAD") &&
+        (request.path.startsWith("/assets/") ||
+          compressibleDataRoutes.has(request.path)) &&
+        compression.filter(request, response),
+    }),
+  );
   configureLocalFrontend(app, frontendDistDir);
   await app.listen(port, host);
   app.enableShutdownHooks();

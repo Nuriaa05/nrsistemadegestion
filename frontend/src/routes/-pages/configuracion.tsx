@@ -182,6 +182,7 @@ function formatBackupSize(sizeBytes: number): string {
 
 export function ConfigPage() {
   const queryClient = useQueryClient();
+  const [activeSection, setActiveSection] = useState<SettingsSection>("local");
   const printerBridge =
     typeof window === "undefined" ? undefined : window.retailCore?.printer;
   const settingsQuery = useQuery({
@@ -220,14 +221,17 @@ export function ConfigPage() {
   const productsQuery = useQuery({
     queryKey: ["products", "all"],
     queryFn: () => productsRepository.findAll(),
+    enabled: activeSection === "catalog",
   });
   const salesQuery = useQuery({
     queryKey: ["sales"],
     queryFn: () => salesRepository.findAll(),
+    enabled: activeSection === "sales",
   });
   const couponsQuery = useQuery({
     queryKey: ["coupons"],
     queryFn: () => couponsRepository.findAll(),
+    enabled: activeSection === "sales",
   });
   const invalidateSettings = () => {
     void queryClient.invalidateQueries({ queryKey: ["settings"] });
@@ -347,7 +351,6 @@ export function ConfigPage() {
 
   const [pays, setPays] = useState<Pay[]>(settings.paymentMethods);
   const [newPay, setNewPay] = useState("");
-  const [activeSection, setActiveSection] = useState<SettingsSection>("local");
   const [paymentPercentInputs, setPaymentPercentInputs] = useState<
     Record<string, string>
   >({});
@@ -1249,10 +1252,18 @@ export function ConfigPage() {
               </p>
             </SettingsCard>
             <SettingsCard title="Subrubros">
-              <ProductSubcategoriesSettings
-                categories={cats}
-                products={products}
-              />
+              {productsQuery.data !== undefined ? (
+                <ProductSubcategoriesSettings
+                  categories={cats}
+                  products={products}
+                />
+              ) : activeSection === "catalog" ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {productsQuery.isLoadingError
+                    ? "No se pudieron consultar los productos de cada subrubro."
+                    : "Consultando productos de cada subrubro…"}
+                </p>
+              ) : null}
             </SettingsCard>
           </section>
           <section

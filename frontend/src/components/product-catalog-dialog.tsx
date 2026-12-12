@@ -42,6 +42,8 @@ type ProductCatalogDialogProps<Item extends SaleCatalogItem> = {
   amountHeading: string;
   getAmount: (item: Item) => number | undefined;
   getStock?: (item: Item) => number;
+  itemsLoading?: boolean;
+  onRetryItems?: () => void;
   pricesLoading?: boolean;
   pricesError?: boolean;
   onSelect: (item: Item) => void;
@@ -70,6 +72,8 @@ export function ProductCatalogDialog<Item extends SaleCatalogItem>({
   amountHeading,
   getAmount,
   getStock = getCatalogStock,
+  itemsLoading,
+  onRetryItems,
   pricesLoading,
   pricesError,
   onSelect,
@@ -148,7 +152,9 @@ export function ProductCatalogDialog<Item extends SaleCatalogItem>({
         >
           <table
             className="w-full text-sm"
-            aria-busy={items.length > 0 && Boolean(pricesLoading)}
+            aria-busy={
+              itemsLoading || (items.length > 0 && Boolean(pricesLoading))
+            }
           >
             <thead className="sticky top-0 z-10 bg-muted text-left">
               <tr className="border-b border-border">
@@ -217,8 +223,25 @@ export function ProductCatalogDialog<Item extends SaleCatalogItem>({
                     colSpan={4}
                     className="px-3 py-8 text-center text-muted-foreground"
                   >
-                    No hay productos que coincidan con la búsqueda y los
-                    filtros.
+                    {itemsLoading ? (
+                      <span role="status">Cargando productos…</span>
+                    ) : onRetryItems ? (
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <span role="status">
+                          No se pudieron cargar los productos.
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={onRetryItems}
+                        >
+                          Reintentar
+                        </Button>
+                      </div>
+                    ) : (
+                      "No hay productos que coincidan con la búsqueda y los filtros."
+                    )}
                   </td>
                 </tr>
               )}

@@ -8,9 +8,9 @@ export type StockRulesClient = PrismaService | Prisma.TransactionClient;
 const RECENT_SALE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 const stockProductInclude = {
-  category: true,
+  category: { select: { id: true, name: true } },
   subcategory: { select: { id: true, name: true } },
-  supplier: true,
+  supplier: { select: { id: true, name: true } },
 } satisfies Prisma.ProductInclude;
 
 export type StockProduct = Prisma.ProductGetPayload<{
@@ -53,19 +53,20 @@ export class StockRulesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getReservedStockByProductIds(
-    productIds: string[],
+    productIds?: string[],
     client: StockRulesClient = this.prisma,
   ): Promise<Map<string, number>> {
-    if (productIds.length === 0) {
+    if (productIds?.length === 0) {
       return new Map();
     }
 
+    const productFilter = productIds && { productId: { in: productIds } };
     const [groupedProductItems, groupedComboComponents, reservedOrders] =
       await Promise.all([
         client.saleItem.groupBy({
           by: ["productId"],
           where: {
-            productId: { in: productIds },
+            ...productFilter,
             itemType: "Product",
             sale: {
               status: "Confirmada",
@@ -79,7 +80,7 @@ export class StockRulesService {
         client.saleItemComponent.groupBy({
           by: ["productId"],
           where: {
-            productId: { in: productIds },
+            ...productFilter,
             saleItem: {
               sale: {
                 status: "Confirmada",
@@ -115,10 +116,16 @@ export class StockRulesService {
     return reservedByProduct;
   }
 
-  async getOrderReservations(productIds: string[], client: StockRulesClient) {
+  async getOrderReservations(
+    productIds: string[] | undefined,
+    client: StockRulesClient,
+  ) {
     const rows = await client.salesOrderItem.groupBy({
       by: ["productId"],
-      where: { productId: { in: productIds }, order: { status: "Reserved" } },
+      where: {
+        ...(productIds && { productId: { in: productIds } }),
+        order: { status: "Reserved" },
+      },
       _sum: { qty: true },
     });
     return new Map(rows.map((row) => [row.productId, row._sum.qty ?? 0]));
@@ -128,28 +135,28 @@ export class StockRulesService {
     productIds?: string[],
     client: StockRulesClient = this.prisma,
   ): Promise<StockReadModel[]> {
-    const products = await client.product.findMany({
-      where: { filmPackId: null, ...(productIds && { id: { in: productIds } }) },
-      include: stockProductInclude,
-      orderBy: { name: "asc" },
-    });
-    const reservedByProduct = await this.getReservedStockByProductIds(
-      products.map((product) => product.id),
-      client,
-    );
+    if (productIds?.length === 0) return [];
 
-    const lots = await client.inventoryLot.findMany({
-      where: {
-        productId: { in: products.map((product) => product.id) },
-        remainingQty: { gt: 0 },
-      },
-      select: {
-        productId: true,
-        classification: true,
-        remainingQty: true,
-        unitCostAmountCents: true,
-      },
-    });
+    const [products, reservedByProduct, lots] = await Promise.all([
+      client.product.findMany({
+        where: { filmPackId: null, ...(productIds && { id: { in: productIds } }) },
+        include: stockProductInclude,
+        orderBy: { name: "asc" },
+      }),
+      this.getReservedStockByProductIds(productIds, client),
+      client.inventoryLot.findMany({
+        where: {
+          ...(productIds && { productId: { in: productIds } }),
+          remainingQty: { gt: 0 },
+        },
+        select: {
+          productId: true,
+          classification: true,
+          remainingQty: true,
+          unitCostAmountCents: true,
+        },
+      }),
+    ]);
     const valuations = new Map<string, StockValuation>();
     for (const lot of lots) {
       const value = valuations.get(lot.productId) ?? this.emptyValuation();

@@ -22,7 +22,12 @@ import { resolvePurchaseDate } from "./purchase-date";
 
 const purchaseInclude = {
   supplier: true,
-  items: { orderBy: { productName: "asc" } },
+  items: {
+    orderBy: { productName: "asc" },
+    include: {
+      product: { select: { barcode: true, archived: true, filmPackId: true } },
+    },
+  },
   payable: { include: { supplier: true, payments: true, refunds: true } },
 } satisfies Prisma.PurchaseInclude;
 
@@ -56,6 +61,7 @@ export type PurchaseResponse = {
   items: Array<{
     id: string;
     productId: string;
+    code: string | null;
     productName: string;
     name: string;
     qty: number;
@@ -718,6 +724,10 @@ export class PurchasesService {
       items: purchase.items.map((item) => ({
         id: item.id,
         productId: item.productId,
+        code:
+          item.product.archived || item.product.filmPackId
+            ? null
+            : item.product.barcode,
         productName: item.productName,
         name: item.productName,
         qty: item.qty,

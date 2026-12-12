@@ -51,6 +51,7 @@ const EMPTY_FORM: ComboForm = {
 
 export function CombosPage() {
   const queryClient = useQueryClient();
+  const [dialogOpen, setDialogOpen] = useState(false);
   const combosQuery = useQuery({
     queryKey: ["combos", "all"],
     queryFn: () => combosRepository.findAll(true),
@@ -58,6 +59,7 @@ export function CombosPage() {
   const productsQuery = useQuery({
     queryKey: ["products", "all"],
     queryFn: () => productsRepository.findAll(true),
+    enabled: dialogOpen,
   });
   const saveComboMutation = useMutation({
     mutationFn: (combo: Parameters<typeof combosRepository.save>[0]) =>
@@ -74,7 +76,6 @@ export function CombosPage() {
     },
   });
 
-  const [dialogOpen, setDialogOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const catalogTrigger = useRef<HTMLButtonElement>(null);
   const [form, setForm] = useState<ComboForm>(EMPTY_FORM);
@@ -229,7 +230,7 @@ export function CombosPage() {
     }
   };
 
-  if (combosQuery.isLoading || productsQuery.isLoading) {
+  if (combosQuery.isLoading) {
     return (
       <AppShell title="Combos" subtitle="Productos agrupados para venta">
         <Card className="app-card-body text-sm text-muted-foreground">
@@ -239,7 +240,7 @@ export function CombosPage() {
     );
   }
 
-  if (combosQuery.error || productsQuery.error) {
+  if (combosQuery.error) {
     return (
       <AppShell title="Combos" subtitle="Productos agrupados para venta">
         <Card className="app-card-body text-sm text-destructive">
@@ -462,7 +463,26 @@ export function CombosPage() {
           </div>
 
           <div className="min-w-0 rounded-md border border-border p-3 space-y-3">
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {productsQuery.isLoading && (
+                <span role="status" className="text-sm text-muted-foreground">
+                  Cargando productos…
+                </span>
+              )}
+              {productsQuery.isLoadingError && (
+                <>
+                  <span role="status" className="text-sm text-destructive">
+                    No se pudo cargar el catálogo.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => void productsQuery.refetch()}
+                  >
+                    Reintentar
+                  </Button>
+                </>
+              )}
               <Button
                 ref={catalogTrigger}
                 type="button"
@@ -572,7 +592,9 @@ export function CombosPage() {
             </Button>
             <Button
               onClick={() => void saveCombo()}
-              disabled={saveComboMutation.isPending}
+              disabled={
+                saveComboMutation.isPending || productsQuery.data === undefined
+              }
             >
               Guardar combo
             </Button>

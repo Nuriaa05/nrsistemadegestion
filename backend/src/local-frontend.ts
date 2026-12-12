@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 
 import type { NestExpressApplication } from "@nestjs/platform-express";
 
@@ -55,7 +55,18 @@ export function configureLocalFrontend(
     throw new Error(`Frontend local no encontrado: ${indexPath}`);
   }
 
-  app.useStaticAssets(root, { index: false });
+  const assetsPath = join(root, "assets");
+  app.useStaticAssets(root, {
+    index: false,
+    setHeaders: (response, filePath) => {
+      if (
+        dirname(filePath) === assetsPath &&
+        /-[\w-]{8}\.(?:css|js)$/.test(basename(filePath))
+      ) {
+        response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      }
+    },
+  });
   app.use(
     (
       request: LocalFrontendRequest,

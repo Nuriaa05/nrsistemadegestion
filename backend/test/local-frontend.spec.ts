@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -86,6 +86,10 @@ describe("local frontend", () => {
       "<!doctype html><div id=\"root\">Lozano local</div>",
       "utf8",
     );
+    const assetsDir = join(frontendDir, "assets");
+    await mkdir(assetsDir);
+    await writeFile(join(assetsDir, "index-a1b2c3d4.js"), "export {};");
+    await writeFile(join(assetsDir, "config.js"), "export {};");
     process.env.FRONTEND_DIST_DIR = frontendDir;
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -105,6 +109,15 @@ describe("local frontend", () => {
         .set("Accept", "text/html")
         .expect(200);
       expect(root.text).toContain("Lozano local");
+      expect(root.headers["cache-control"]).not.toContain("immutable");
+      await request(app.getHttpServer())
+        .get("/assets/index-a1b2c3d4.js")
+        .expect(200)
+        .expect("Cache-Control", "public, max-age=31536000, immutable");
+      const config = await request(app.getHttpServer())
+        .get("/assets/config.js")
+        .expect(200);
+      expect(config.headers["cache-control"]).not.toContain("immutable");
       await request(app.getHttpServer()).get("/health").expect(200);
       await request(app.getHttpServer()).get("/api/not-found").expect(404);
     } finally {

@@ -228,7 +228,7 @@ export class ReportsService {
       recentSales,
       pendingDeliveries,
       stockRows,
-      products,
+      productCount,
       todayProfit,
     ] = await Promise.all([
       this.findConfirmedSalesBetween(todayStart, tomorrowStart),
@@ -248,14 +248,7 @@ export class ReportsService {
         orderBy: { date: "desc" },
       }),
       this.stockRulesService.getStockForProducts(),
-      this.prisma.product.findMany({
-        where: { archived: false },
-        select: {
-          id: true,
-          costAmountCents: true,
-          physicalStock: true,
-        },
-      }),
+      this.prisma.product.count({ where: { archived: false } }),
       getSalesProfit(this.prisma, todayStart, tomorrowStart),
     ]);
 
@@ -276,7 +269,7 @@ export class ReportsService {
         (sum, row) => sum + row.totalValueCents,
         0,
       ),
-      productCount: products.length,
+      productCount,
       recentSales: recentSales.map((sale) => this.serializeSale(sale)),
       pendingDeliveries: pendingDeliveries.map((sale) =>
         this.serializeSale(sale),
