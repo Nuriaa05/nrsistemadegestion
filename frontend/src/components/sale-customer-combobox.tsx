@@ -1,17 +1,29 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronsUpDown, Search, UserPlus } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  UserPlus,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { collectionsRepository } from "@/lib/repositories/collections-repository";
 import { cn } from "@/lib/utils";
+
+const CUSTOMER_PAGE_SIZE = 20;
 
 export function SaleCustomerCombobox({
   customerId,
@@ -28,27 +40,34 @@ export function SaleCustomerCombobox({
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newPhoneModel, setNewPhoneModel] = useState("");
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const query = search.trim();
-  const phoneQuery = query.replace(/\D/g, "");
+  const phoneQuery = /^[\d+()\s./-]+$/.test(query)
+    ? query.replace(/\D/g, "").slice(0, 40)
+    : "";
+  const nameQuery = phoneQuery ? "" : query;
+  const offset = page * CUSTOMER_PAGE_SIZE;
   const customers = useQuery({
-    queryKey: ["customers", "sale", phoneQuery],
+    queryKey: ["customers", "sale", { phoneQuery, nameQuery, page }],
     queryFn: () =>
       collectionsRepository.findCustomers({
+        q: nameQuery || undefined,
         phone: phoneQuery || undefined,
-        take: phoneQuery ? 30 : 5,
+        take: CUSTOMER_PAGE_SIZE,
+        skip: offset,
       }),
-    enabled: open && !creating && (!query || Boolean(phoneQuery)),
+    enabled: open && !creating,
   });
-  const items = !query || phoneQuery ? (customers.data?.items ?? []) : [];
+  const items = customers.data?.items ?? [];
+  const total = customers.data?.total ?? 0;
   const options = [
-    ...(!query
+    ...(!query && page === 0
       ? [
           {
             id: "",
@@ -59,14 +78,14 @@ export function SaleCustomerCombobox({
       : []),
     ...items,
   ];
-  const exactMatch = items.some(
-    (customer) => customer.phone?.replace(/\D/g, "") === phoneQuery,
-  );
+  const exactMatch =
+    Boolean(phoneQuery) &&
+    items.some((customer) => customer.phone?.replace(/\D/g, "") === phoneQuery);
   const canCreate =
     !customers.isPending &&
     !customers.isFetching &&
     !customers.isError &&
-    (!query || (Boolean(phoneQuery) && !exactMatch));
+    !exactMatch;
   const create = useMutation({
     mutationFn: () =>
       collectionsRepository.createCustomer({
@@ -88,11 +107,12 @@ export function SaleCustomerCombobox({
     onSelect(id, selectedName, selectedPhone);
     setOpen(false);
     setSearch("");
+    setPage(0);
     setCreating(false);
   }
 
   function startCreating() {
-    const initialName = query || customerId ? "" : name;
+    const initialName = nameQuery || (query || customerId ? "" : name);
     const initialPhone = phoneQuery ? query : customerId ? "" : phone;
     setNewName(initialName.slice(0, 100));
     setNewPhone(initialPhone.slice(0, 40));
@@ -123,68 +143,59 @@ export function SaleCustomerCombobox({
 
   return (
     <div className="space-y-1.5">
-      <Label htmlFor="sale-customer">Buscar cliente por teléfono</Label>
-      <Popover
+      <Label htmlFor="sale-customer">
+        Buscar cliente por nombre o teléfono
+      </Label>
+      <Dialog
         open={open}
         onOpenChange={(nextOpen) => {
           if (create.isPending) return;
-          const trigger = triggerRef.current;
-          if (nextOpen && trigger) {
-            const viewport = window.visualViewport;
-            const viewportBottom = viewport
-              ? viewport.offsetTop + viewport.height
-              : window.innerHeight;
-            if (viewportBottom - trigger.getBoundingClientRect().bottom < 160)
-              trigger.scrollIntoView({ block: "center" });
-          }
           setOpen(nextOpen);
           if (!nextOpen) {
             setSearch("");
+            setPage(0);
             setCreating(false);
           }
         }}
       >
-        <PopoverTrigger asChild>
+        <DialogTrigger asChild>
           <button
-            ref={triggerRef}
             id="sale-customer"
             type="button"
-            role="combobox"
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-required={required}
             className="flex h-9 w-full min-w-0 items-center justify-between rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             <span
               className={cn("truncate", !customerId && "text-muted-foreground")}
             >
               {customerId
-                ? `${name}${phone ? ` · ${phone}` : ""}`
+                ? [name, phone].filter(Boolean).join(" · ")
                 : required
                   ? "Seleccioná o buscá un cliente"
                   : "Consumidor final"}
             </span>
-            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+            <Search className="ml-2 h-4 w-4 shrink-0 text-primary" />
           </button>
-        </PopoverTrigger>
-        <PopoverContent
-          aria-label="Clientes de la venta"
-          className="flex max-h-[calc(var(--radix-popover-content-available-height)/var(--interface-scale))] w-[calc(var(--radix-popover-trigger-width)/var(--interface-scale))] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto p-0"
-          side="bottom"
-          align="start"
-          sideOffset={4}
-          avoidCollisions={false}
-          collisionPadding={8}
-        >
+        </DialogTrigger>
+        <DialogContent className="gap-3 p-4 sm:max-w-2xl sm:gap-4 sm:p-6">
+          <DialogHeader className="pr-6">
+            <DialogTitle>
+              {creating ? "Nuevo cliente" : "Buscar clientes"}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              {creating
+                ? "Completá los datos para crear y seleccionar el cliente."
+                : "Buscá por nombre o teléfono y elegí un cliente."}
+            </DialogDescription>
+          </DialogHeader>
           {creating ? (
             <form
-              className="space-y-3 p-3"
+              className="space-y-3"
               onSubmit={(event) => {
                 event.preventDefault();
+                event.stopPropagation();
                 if (canSaveCustomer) create.mutate();
               }}
             >
-              <p className="text-sm font-medium">Nuevo cliente</p>
               <div className="space-y-1.5">
                 <Label htmlFor="new-sale-customer-name">Nombre</Label>
                 <Input
@@ -246,16 +257,18 @@ export function SaleCustomerCombobox({
             </form>
           ) : (
             <>
-              <div className="flex shrink-0 items-center border-b border-border px-2">
-                <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <div className="relative flex shrink-0 items-center">
+                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground" />
                 <Input
                   autoFocus
-                  type="tel"
-                  aria-label="Número de teléfono del cliente"
-                  maxLength={40}
+                  type="search"
+                  aria-label="Nombre o teléfono del cliente"
+                  maxLength={100}
                   value={search}
+                  autoComplete="off"
                   onChange={(event) => {
-                    setSearch(event.target.value.replace(/[^\d+()\s./-]/g, ""));
+                    setSearch(event.target.value);
+                    setPage(0);
                   }}
                   onKeyDown={(event) => {
                     if (event.key === "ArrowDown") {
@@ -266,7 +279,12 @@ export function SaleCustomerCombobox({
                     } else if (event.key === "Enter") {
                       event.preventDefault();
                       if (customers.isFetching || customers.isError) return;
-                      if (phoneQuery && items.length === 1) {
+                      if (
+                        (phoneQuery || nameQuery) &&
+                        items.length === 1 &&
+                        !customers.data?.hasMore &&
+                        page === 0
+                      ) {
                         const customer = items[0];
                         select(
                           customer.id,
@@ -277,8 +295,8 @@ export function SaleCustomerCombobox({
                         startCreating();
                     }
                   }}
-                  placeholder="Número de teléfono"
-                  className="h-9 border-0 shadow-none focus-visible:ring-0"
+                  placeholder="Nombre o teléfono"
+                  className="border-muted-foreground/55 pl-9"
                 />
               </div>
               {customers.isFetching ? (
@@ -301,11 +319,12 @@ export function SaleCustomerCombobox({
                 </p>
               ) : (
                 <div
+                  key={page}
                   ref={listRef}
                   role="listbox"
                   aria-label="Clientes encontrados"
                   onKeyDown={navigateOptions}
-                  className="min-h-0 max-h-52 overflow-y-auto overscroll-contain py-1"
+                  className="max-h-[min(48dvh,26rem)] min-h-0 divide-y divide-border overflow-y-auto overscroll-contain rounded-md border border-border"
                 >
                   {options.map((customer) => (
                     <button
@@ -329,7 +348,14 @@ export function SaleCustomerCombobox({
                         )}
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate">{customer.name}</span>
+                        <span
+                          className={cn(
+                            "block truncate",
+                            !customer.name && "text-muted-foreground",
+                          )}
+                        >
+                          {customer.name || "Sin nombre"}
+                        </span>
                         {customer.phone ? (
                           <span className="block text-xs text-muted-foreground">
                             {customer.phone}
@@ -341,35 +367,61 @@ export function SaleCustomerCombobox({
                   {!items.length ? (
                     <p className="px-3 py-2 text-sm text-muted-foreground">
                       {query
-                        ? phoneQuery
-                          ? "No se encontró ningún cliente con ese teléfono."
-                          : "Ingresá un número de teléfono."
+                        ? "No se encontraron clientes que coincidan con la búsqueda."
                         : "Todavía no hay clientes registrados."}
-                    </p>
-                  ) : null}
-                  {customers.data?.hasMore ? (
-                    <p className="px-3 py-2 text-xs text-muted-foreground">
-                      Escribí el teléfono para filtrar los resultados.
                     </p>
                   ) : null}
                 </div>
               )}
-              {canCreate ? (
-                <button
+              <DialogFooter className="flex-row flex-wrap items-center justify-between gap-2 sm:justify-between">
+                <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={startCreating}
-                  className="flex w-full shrink-0 items-center gap-2 border-t border-border px-3 py-2 text-left text-sm text-primary hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
+                  disabled={!canCreate}
                 >
-                  <UserPlus className="h-4 w-4 shrink-0" />
-                  <span className="truncate">
-                    {query ? `Crear cliente «${query}»` : "Nuevo cliente"}
-                  </span>
-                </button>
-              ) : null}
+                  <UserPlus />
+                  Nuevo cliente
+                </Button>
+                {(page > 0 || customers.data?.hasMore) && (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span role="status">
+                      {customers.isFetching
+                        ? "Cargando…"
+                        : items.length
+                          ? `${offset + 1}–${offset + items.length} de ${total}`
+                          : "0 resultados"}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label="Página anterior"
+                      disabled={page === 0 || customers.isFetching}
+                      onClick={() => setPage((current) => current - 1)}
+                    >
+                      <ChevronLeft />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label="Página siguiente"
+                      disabled={
+                        !customers.data?.hasMore || customers.isFetching
+                      }
+                      onClick={() => setPage((current) => current + 1)}
+                    >
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                )}
+              </DialogFooter>
             </>
           )}
-        </PopoverContent>
-      </Popover>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -12,7 +12,7 @@ vi.mock("@/components/app-shell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => children,
 }));
 
-it("shows phone lookup and keeps payment controls in the closed dialog", () => {
+it("offers the customer search dialog and keeps payment controls in the closed dialog", () => {
   const client = new QueryClient();
   client.setQueryData(["products", "active"], []);
   client.setQueryData(["combos", "active"], []);
@@ -44,7 +44,10 @@ it("shows phone lookup and keeps payment controls in the closed dialog", () => {
   );
   expect(html).not.toContain('aria-label="Filtrar por rubro"');
   expect(html).not.toContain('aria-label="Filtrar por subrubro"');
-  expect(html).toContain("Buscar cliente por teléfono");
+  expect(html).toContain("Buscar cliente por nombre o teléfono");
+  expect(html).toMatch(
+    /<button(?=[^>]*id="sale-customer")(?=[^>]*aria-haspopup="dialog")[^>]*>/,
+  );
   expect(html).not.toContain("Cliente · opcional");
   expect(html).toContain("Elegir medio de pago");
   expect(html).not.toContain("Transferencia");

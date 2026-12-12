@@ -41,6 +41,7 @@ export const collectionsRepository = {
   },
   findCustomers: (
     query: {
+      q?: string;
       phone?: string;
       take?: number;
       skip?: number;
