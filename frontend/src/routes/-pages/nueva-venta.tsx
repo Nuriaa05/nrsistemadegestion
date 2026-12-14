@@ -125,8 +125,8 @@ import { printReceiptBySaleId } from "@/lib/desktop-printer";
 import {
   CheckCircle2,
   Clock,
-  FilePlus2,
   LoaderCircle,
+  Plus,
   Printer,
   ScanLine,
   Search,
@@ -308,9 +308,18 @@ export function NuevaVenta() {
   const inputRef = useRef<HTMLInputElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const paymentButtonRef = useRef<HTMLButtonElement>(null);
+  const newSaleButtonRef = useRef<HTMLButtonElement>(null);
   const receiptNumber = confirmedSale?.number ?? "000000";
 
   const locked = confirmed;
+  const canStartNextSale =
+    locked &&
+    !paymentDialogOpen &&
+    !confirmNegativeStock &&
+    !confirmCancel &&
+    !fiscalDialog &&
+    !createSaleMutation.isPending &&
+    !cancelSaleMutation.isPending;
   const availablePaymentMethods = useMemo(
     () => getAvailablePaymentMethods(settingsQuery.data?.paymentMethods ?? []),
     [settingsQuery.data?.paymentMethods],
@@ -810,8 +819,38 @@ export function NuevaVenta() {
     setSearch("");
     setCatalogDialogOpen(false);
     catalog.resetPage();
-    inputRef.current?.focus();
+    window.requestAnimationFrame(() => inputRef.current?.focus());
   };
+
+  useEffect(() => {
+    if (!canStartNextSale) return;
+
+    const focusFrame = window.requestAnimationFrame(() => {
+      newSaleButtonRef.current?.focus();
+    });
+    const handleNewSaleShortcut = (event: KeyboardEvent) => {
+      if (
+        event.key !== "F2" ||
+        event.defaultPrevented ||
+        event.repeat ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')
+      ) {
+        return;
+      }
+      event.preventDefault();
+      newSaleButtonRef.current?.click();
+    };
+
+    window.addEventListener("keydown", handleNewSaleShortcut);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      window.removeEventListener("keydown", handleNewSaleShortcut);
+    };
+  }, [canStartNextSale]);
 
   const clearCart = () => {
     setLines([]);
@@ -1804,6 +1843,27 @@ export function NuevaVenta() {
                   <Wallet /> Elegir medio de pago
                 </Button>
               )}
+              {locked && (
+                <Button
+                  ref={newSaleButtonRef}
+                  type="button"
+                  size="lg"
+                  className="h-11 w-full justify-between px-4"
+                  aria-keyshortcuts="F2"
+                  disabled={cancelSaleMutation.isPending}
+                  onClick={resetSale}
+                >
+                  <span className="flex items-center gap-2">
+                    <Plus aria-hidden="true" /> Nueva venta
+                  </span>
+                  <kbd
+                    aria-hidden="true"
+                    className="rounded border border-white/30 bg-white/10 px-1.5 py-0.5 font-sans text-xs"
+                  >
+                    F2
+                  </kbd>
+                </Button>
+              )}
               {locked && !cancelled && (
                 <>
                   <Button
@@ -1832,26 +1892,17 @@ export function NuevaVenta() {
                   )}
                   {!saleHasFiscalDocument && (
                     <Button
-                      variant="outline"
-                      className="w-full text-destructive hover:text-destructive"
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      className="mx-auto flex w-fit text-destructive"
+                      aria-haspopup="dialog"
                       onClick={() => setConfirmCancel(true)}
                     >
-                      <Undo2 /> Anular venta
+                      <Undo2 aria-hidden="true" /> Anular venta
                     </Button>
                   )}
-                  <Button
-                    variant="ghost"
-                    className="w-full"
-                    onClick={resetSale}
-                  >
-                    <FilePlus2 /> Nueva venta
-                  </Button>
                 </>
-              )}
-              {locked && cancelled && (
-                <Button className="w-full" onClick={resetSale}>
-                  <FilePlus2 /> Nueva venta
-                </Button>
               )}
             </div>
           </Card>
