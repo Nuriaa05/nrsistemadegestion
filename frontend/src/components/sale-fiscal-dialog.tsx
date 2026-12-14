@@ -65,6 +65,7 @@ function InvoiceReview({
         ? 96
         : documentType;
   const identified = type !== 99;
+  const requiresAddress = condition !== null && condition !== 5;
   const conditions = useQuery({
     queryKey: ["billing", "recipient-conditions", details.environment],
     queryFn: billing.conditions,
@@ -120,7 +121,7 @@ function InvoiceReview({
       documentType: type,
       documentNumber: identified ? documentNumber : "0",
       name: identified ? name : undefined,
-      address: identified ? address : undefined,
+      address: identified ? address.trim() || undefined : undefined,
     });
   }
   return (
@@ -321,12 +322,14 @@ function InvoiceReview({
                 />
               </div>
               <div className="grid gap-2 sm:col-span-2">
-                <Label htmlFor="fiscal-recipient-address">Domicilio</Label>
+                <Label htmlFor="fiscal-recipient-address">
+                  {requiresAddress ? "Domicilio" : "Domicilio (opcional)"}
+                </Label>
                 <Input
                   id="fiscal-recipient-address"
                   name="address"
                   maxLength={230}
-                  required
+                  required={requiresAddress}
                   value={address}
                   onChange={(event) => setAddress(event.target.value)}
                 />

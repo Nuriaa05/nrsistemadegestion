@@ -96,7 +96,8 @@ ${document.environment === "homologation" ? '<p class="proof">HOMOLOGACIÓN · C
 <section aria-label="Datos del receptor">
 <h2>${escape(recipient.name)}</h2>
 <p>Condición frente al IVA · ${escape(recipient.vatDescription ?? "Consumidor final")}</p>
-${recipient.documentType !== 99 ? `<p>${escape(fiscalRecipientDocumentLabel(recipient.documentType))} ${escape(recipient.documentNumber)}</p><p>${escape(recipient.address)}</p>` : ""}
+${recipient.documentType !== 99 ? `<p>${escape(fiscalRecipientDocumentLabel(recipient.documentType))} ${escape(recipient.documentNumber)}</p>` : ""}
+${recipient.address ? `<p>${escape(recipient.address)}</p>` : ""}
 <p>Condición de venta · ${escape(data.payment)}</p>
 ${data.associated ? `<p>Factura C asociada ${escape(displayFiscalNumber(data.associated.pointOfSale, data.associated.number))}</p>` : ""}
 ${document.cancelReason ? `<p>Motivo · ${escape(document.cancelReason)}</p>` : ""}

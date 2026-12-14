@@ -109,12 +109,17 @@ export function validateRecipient(
       "El número de documento del receptor no es válido.",
     );
   }
-  if (!name || !address) {
+  if (!name) {
     throw new BadRequestException(
-      "Completá el nombre o razón social y el domicilio del receptor.",
+      "Completá el nombre o razón social del receptor.",
     );
   }
-  return { ...recipient, documentNumber, name, address };
+  if (recipient.vatCondition !== 5 && !address) {
+    throw new BadRequestException(
+      "Completá el domicilio del receptor.",
+    );
+  }
+  return { ...recipient, documentNumber, name, address: address || undefined };
 }
 
 export function fiscalRoundingAmountCents(data: FiscalSnapshot): number {

@@ -1174,13 +1174,26 @@ function issueFiscalDocument(
       "Seleccioná un receptor de ejemplo identificado para emitir.",
     );
   }
-  return addFiscalDocument(
-    state,
-    sale,
-    type,
-    identified ? fiscalRecipient : unidentifiedConsumer,
-    date,
-  );
+  let sampleRecipient = identified ? fiscalRecipient : unidentifiedConsumer;
+  if (
+    identified &&
+    recipient.vatCondition === 5 &&
+    typeof recipient.documentType === "number"
+  ) {
+    sampleRecipient = {
+      ...fiscalRecipient,
+      vatCondition: 5,
+      documentType: recipient.documentType,
+      documentNumber:
+        recipient.documentType === 96
+          ? "12345678"
+          : fiscalRecipient.documentNumber,
+      address: stringValue(recipient.address).trim()
+        ? fiscalRecipient.address
+        : undefined,
+    };
+  }
+  return addFiscalDocument(state, sale, type, sampleRecipient, date);
 }
 
 function billingRequest(

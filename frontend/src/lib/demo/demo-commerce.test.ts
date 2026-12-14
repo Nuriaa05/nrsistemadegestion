@@ -287,4 +287,34 @@ describe("demo commerce", () => {
       status: "Anulada",
     });
   });
+
+  it("simulates a consumer invoice with DNI and no address using fictitious data", () => {
+    const { commerce, request } = setup();
+    const sale = commerce.sales[0];
+    const { environment, issueDate } = commerce.billingSettings;
+    const document = request("POST", `/billing/sales/${sale.id}/invoice`, {
+      environment,
+      issueDate,
+      operationId: "demo-consumer-invoice",
+      recipient: {
+        vatCondition: 5,
+        documentType: 96,
+        documentNumber: "23456789",
+        name: "Comprador de prueba",
+      },
+    });
+
+    expect(document).toMatchObject({
+      status: "authorized",
+      snapshot: {
+        recipient: {
+          vatCondition: 5,
+          documentType: 96,
+          documentNumber: "12345678",
+          name: "Receptor de Ejemplo",
+          address: undefined,
+        },
+      },
+    });
+  });
 });
