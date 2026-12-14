@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import request from "supertest";
 
 import { bootstrap } from "../src/main";
+import type { FiscalSnapshot } from "../src/modules/billing/fiscal-document";
 import {
   createEmptyTestDatabase,
   type SeededTestDatabase,
@@ -57,6 +58,105 @@ describe("Online access", () => {
     request(app.getHttpServer()).get(path).set("Host", "nr.example.test");
   const post = (path: string) =>
     request(app.getHttpServer()).post(path).set("Host", "nr.example.test");
+
+  it("shares only a signed, unexpired invoice and keeps invoice creation and the ordinary PDF protected", async () => {
+    const snapshot: FiscalSnapshot = {
+      issuer: {
+        cuit: "30000000007",
+        name: "Comercio de prueba",
+        address: "Calle de prueba 1",
+        grossIncome: "Exento",
+        activityStart: "2025-01-01",
+        pointOfSale: 5,
+      },
+      recipient: { vatCondition: 5, documentType: 99, documentNumber: "0" },
+      date: "2026-12-14",
+      subtotalAmountCents: 12_000,
+      discountAmountCents: 0,
+      surchargeAmountCents: 0,
+      totalAmountCents: 12_000,
+      payment: "Efectivo",
+      lines: [{
+        productName: "Producto de prueba",
+        qty: 1,
+        unitPriceAmountCents: 12_000,
+        lineTotalAmountCents: 12_000,
+      }],
+    };
+    const invoice = await db.prisma.fiscalDocument.create({
+      data: {
+        environment: "production",
+        type: 11,
+        issuerCuit: snapshot.issuer.cuit,
+        pointOfSale: 5,
+        number: 1,
+        status: "authorized",
+        cae: "74000000000001",
+        caeExpiresAt: "2026-12-24",
+        snapshot: JSON.stringify(snapshot),
+        sale: { create: {
+          number: "VENTA-ENLACE",
+          deliveryStatus: "Entregado",
+          status: "Confirmada",
+          subtotalAmountCents: 12_000,
+          totalAmountCents: 12_000,
+        } },
+      },
+    });
+    const sharePath = `/api/billing/documents/${invoice.id}/share`;
+    await post(sharePath).set("Origin", origin).expect(401);
+    await get(`/api/billing/documents/${invoice.id}/pdf`).expect(401);
+    const session = await post("/api/auth/login")
+      .set("Origin", origin)
+      .send({ username, password })
+      .expect(200);
+    const cookie = (session.headers["set-cookie"][0] as string).split(";")[0];
+    const share = () => post(sharePath).set("Origin", origin).set("Cookie", cookie);
+    await share().expect(403);
+    const link = await share()
+      .set("X-NR-CSRF-Token", session.body.csrfToken as string)
+      .expect(200)
+      .expect("Cache-Control", "no-store");
+    const url = new URL(link.body.url as string);
+    expect(url.origin).toBe(origin);
+    expect(url.pathname).toBe("/api/billing/shared-invoice");
+    expect(url.search).toBe("");
+    const token = url.hash.slice(1);
+    const page = await get(url.pathname).expect(200).expect("Cache-Control", "no-store");
+    expect(page.text).toContain("Descargar PDF");
+    expect(page.text).not.toContain(token);
+    const download = (value: string, requestOrigin = origin) =>
+      post(url.pathname).set("Origin", requestOrigin).type("form").send({ token: value });
+    await download(token, "https://other.example.test").expect(403);
+    const [id, expiresAt, signature] = token.split(".");
+    await download(`${id}.${expiresAt}.${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`).expect(404);
+    const pdf = await download(token)
+      .expect(200)
+      .expect("Content-Type", /application\/pdf/)
+      .expect("Content-Disposition", /Factura-C-00005-00000001\.pdf/)
+      .expect("Cache-Control", "no-store");
+    expect((pdf.body as Buffer).subarray(0, 5).toString()).toBe("%PDF-");
+
+    const now = jest.spyOn(Date, "now").mockReturnValue(Number(expiresAt));
+    try {
+      await download(token).expect(404);
+    } finally {
+      now.mockRestore();
+    }
+    await db.prisma.sale.update({
+      where: { id: invoice.saleId },
+      data: { status: "Anulada" },
+    });
+    await download(token).expect(404);
+    await expect(db.prisma.dataExportAudit.count({
+      where: { section: "fiscal-documents", actor: username },
+    })).resolves.toBe(1);
+    await db.prisma.dataExportAudit.deleteMany({
+      where: { section: "fiscal-documents", actor: username },
+    });
+    await db.prisma.fiscalDocument.delete({ where: { id: invoice.id } });
+    await db.prisma.sale.delete({ where: { id: invoice.saleId } });
+  });
 
   it("restricts scripts and connections on the compiled app and deep links", async () => {
     for (const path of ["/", "/productos"]) {

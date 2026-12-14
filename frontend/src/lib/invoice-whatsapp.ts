@@ -7,20 +7,31 @@ export function shareableInvoice<T extends FiscalStatus>(
   saleStatus: string | undefined,
 ): T | undefined {
   if (saleStatus !== "Confirmada") return undefined;
-  const authorized = documents?.filter(
-    (document) =>
-      document.environment === "production" && document.status === "authorized",
+  const production = documents?.filter(
+    (document) => document.environment === "production",
   );
-  if (authorized?.some((document) => document.type === 13)) return undefined;
-  return authorized?.find((document) => document.type === 11);
+  if (
+    production?.some(
+      (document) => document.type === 13 && document.status !== "rejected",
+    )
+  )
+    return undefined;
+  return production?.find(
+    (document) => document.type === 11 && document.status === "authorized",
+  );
 }
 
 export function invoiceWhatsAppUrl(
   customerPhone: string,
   number: string,
+  invoiceLink: string,
 ): string | null {
   return whatsAppChatUrl(
     customerPhone,
-    `Hola, te enviamos la Factura C ${number}. ¡Gracias por tu compra!`,
+    invoiceWhatsAppMessage(number, invoiceLink),
   );
+}
+
+export function invoiceWhatsAppMessage(number: string, invoiceLink: string) {
+  return `Hola, te enviamos la Factura C ${number}. Podés descargarla acá:\n${invoiceLink}\n¡Gracias por tu compra!`;
 }

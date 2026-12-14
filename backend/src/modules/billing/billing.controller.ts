@@ -4,6 +4,7 @@ import {
   Get,
   Header,
   HttpCode,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -23,11 +24,17 @@ import { fiscalDocumentPdf } from "./billing-pdf";
 import { printFiscalDocument } from "./billing-print";
 import { BillingService } from "./billing.service";
 import { BillingOriginGuard } from "./billing-origin.guard";
+import { AllowOnlineGuest } from "../online-access/online-access.guard";
+import { InvoiceShareService } from "./invoice-share.service";
+import { sharedInvoicePage } from "./shared-invoice-page";
 
 @Controller("api/billing")
 @UseGuards(BillingOriginGuard)
 export class BillingController {
-  constructor(private readonly billing: BillingService) {}
+  constructor(
+    private readonly billing: BillingService,
+    private readonly invoiceShare: InvoiceShareService,
+  ) {}
 
   @Get("settings")
   @Header("Cache-Control", "no-store")
@@ -87,6 +94,48 @@ export class BillingController {
     return this.billing.reconcile(id);
   }
 
+  @Post("documents/:id/share")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  shareInvoice(@Param("id") id: string) {
+    return this.invoiceShare.create(id);
+  }
+
+  @Get("shared-invoice")
+  @AllowOnlineGuest("shared-invoice")
+  @Header("Cache-Control", "no-store")
+  @Header("Referrer-Policy", "same-origin")
+  @Header("X-Robots-Tag", "noindex, nofollow")
+  sharedInvoice(@Res({ passthrough: true }) response: ServerResponse) {
+    return this.sendSharedInvoicePage(response);
+  }
+
+  @Post("shared-invoice")
+  @AllowOnlineGuest("shared-invoice")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @Header("Referrer-Policy", "same-origin")
+  @Header("X-Robots-Tag", "noindex, nofollow")
+  async downloadSharedInvoice(
+    @Body("token") token: unknown,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    try {
+      const { filename, content } = await fiscalDocumentPdf(
+        await this.invoiceShare.open(token),
+      );
+      return new StreamableFile(content, {
+        type: "application/pdf",
+        disposition: `attachment; filename="${filename}"`,
+      });
+    } catch (error) {
+      if (!(error instanceof NotFoundException)) throw error;
+      response.statusCode = 404;
+      return this.sendSharedInvoicePage(response, true);
+    }
+  }
+
   @Get("documents/:id/pdf")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
@@ -115,6 +164,13 @@ export class BillingController {
       "Content-Security-Policy",
       `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
     );
+    return html;
+  }
+
+  private sendSharedInvoicePage(response: ServerResponse, unavailable = false) {
+    const { html, policy } = sharedInvoicePage(unavailable);
+    response.setHeader("Content-Security-Policy", policy);
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
     return html;
   }
 }

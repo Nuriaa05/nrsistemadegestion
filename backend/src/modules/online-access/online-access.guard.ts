@@ -14,7 +14,7 @@ import type { OnlineConfig } from "../../config/online.config";
 import { matchesCsrfToken, OnlineAccessService } from "./online-access.service";
 
 const guestAccess = "nr:online-guest";
-type GuestEndpoint = "auth" | "health";
+type GuestEndpoint = "auth" | "health" | "shared-invoice";
 
 export const AllowOnlineGuest = (endpoint: GuestEndpoint) =>
   SetMetadata(guestAccess, endpoint);
@@ -64,7 +64,7 @@ export class OnlineAccessGuard implements CanActivate {
         "Accedé desde la dirección oficial del sistema.",
       );
     }
-    if (guest === "auth") return true;
+    if (guest === "auth" || guest === "shared-invoice") return true;
 
     const session = this.access.getSession(headers.cookie);
     if (!session)

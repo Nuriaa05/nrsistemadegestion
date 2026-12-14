@@ -156,6 +156,11 @@ export const billing = {
       `/billing/documents/${encodeURIComponent(id)}/reconcile`,
       {},
     ),
+  shareInvoice: (id: string) =>
+    apiClient.post<{ url: string; expiresAt: string }>(
+      `/billing/documents/${encodeURIComponent(id)}/share`,
+      {},
+    ),
   pdfUrl: (id: string) =>
     `${getApiBaseUrl()}/billing/documents/${encodeURIComponent(id)}/pdf`,
   printUrl: (id: string) =>
