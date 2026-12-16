@@ -36,7 +36,6 @@ export function orderWhatsAppUrl(
       ? `Fecha de retiro acordada: ${formatOrderPickupDate(order.pickupDate)}.`
       : null,
     `Saldo pendiente: ${formatAmountCentsAsARS(order.balanceAmountCents)}.`,
-    "¿Nos confirmás cuándo podés retirarlo?",
   ];
   return whatsAppChatUrl(order.customerPhone, lines.filter(Boolean).join("\n"));
 }

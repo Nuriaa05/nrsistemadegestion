@@ -28,9 +28,11 @@ describe("seguimiento de pedidos", () => {
       const url = new URL(orderWhatsAppUrl({ ...order, customerPhone })!);
       expect(url.origin).toBe("https://wa.me");
       expect(url.pathname).toBe("/5493624123456");
-      expect(url.searchParams.get("text")).toContain("PED-000123");
-      expect(url.searchParams.get("text")).toContain("1.250,50");
-      expect(url.searchParams.get("text")).toContain("02/12/2026");
+      expect(url.searchParams.get("text")).toBe(
+        "Hola, María. Te escribimos por tu pedido PED-000123.\n" +
+          "Fecha de retiro acordada: 02/12/2026.\n" +
+          "Saldo pendiente: $1.250,50.",
+      );
     },
   );
 
