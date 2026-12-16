@@ -1,6 +1,10 @@
 import { pricingContextLabel, type PricingSnapshot } from "@/lib/price-lists";
 import type { SaleFinance, PaymentTerms } from "@/lib/collections";
 import { apiClient, getApiBaseUrl } from "@/lib/api-client";
+import {
+  shippingDetailFields,
+  type ShippingDetails,
+} from "@/lib/customer-details";
 import { basisPointsToPercentInput } from "@/lib/payment-pricing";
 import { saleRoundingAmountCents } from "@/lib/money";
 import { formatCardPayment } from "@/lib/payment-methods";
@@ -84,6 +88,7 @@ export type SaleReceiptResponse = {
     couponCode: string | null;
     surchargeBasisPoints: number;
   };
+  shipping?: ShippingDetails | null;
   items: SaleReceiptItem[];
   totals: {
     subtotalAmountCents: number;
@@ -205,9 +210,7 @@ export async function saveReceiptPdfBySaleId({
 async function printReceiptInBrowser(saleId: string): Promise<void> {
   const apiBaseUrl = getApiBaseUrl();
   const [receipt, settings] = await Promise.all([
-    fetchJson<SaleReceiptResponse>(
-      `${apiBaseUrl}/sales/${encodeURIComponent(saleId)}/receipt`,
-    ),
+    fetchSaleReceipt(saleId),
     fetchJson<ApiSettingsResponse>(`${apiBaseUrl}/settings`).catch(
       (): ApiSettingsResponse => ({}),
     ),
@@ -225,6 +228,12 @@ async function printReceiptInBrowser(saleId: string): Promise<void> {
   printWindow.focus();
   printWindow.print();
   printWindow.close();
+}
+
+export function fetchSaleReceipt(id: string): Promise<SaleReceiptResponse> {
+  return fetchJson(
+    `${getApiBaseUrl()}/sales/${encodeURIComponent(id)}/receipt`,
+  );
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -261,6 +270,14 @@ export function buildBrowserReceiptHtml(
     row("Comp.", receipt.sale.number),
     row("Fecha", formatTicketDate(receipt.sale.date)),
     row("Entrega", receipt.sale.deliveryStatus),
+    ...shippingDetailFields.flatMap(({ key, label }) => {
+      const value = receipt.shipping?.[key];
+      return value
+        ? [
+            `<div class="shipping"><strong>${label}</strong> ${escapeHtml(value)}</div>`,
+          ]
+        : [];
+    }),
     ...(receipt.wholesaleEnabled !== false
       ? [
           `<div>${escapeHtml(pricingContextLabel(receipt.sale.pricingSnapshot))}</div>`,
@@ -304,6 +321,7 @@ export function buildBrowserReceiptHtml(
       .row span:first-child { min-width: 0; overflow: hidden; }
       .row span:last-child { text-align: right; white-space: nowrap; }
       .strong { font-weight: 700; }
+      .shipping { overflow-wrap: anywhere; }
       .component { padding-left: 8px; color: #444; }
       .footer { margin-top: 7px; }
       .legend { margin-top: 4px; font-size: 9px; color: #444; }

@@ -151,6 +151,11 @@ describe("desktop printer frontend helpers", () => {
             couponCode: "VERANO10",
             surchargeBasisPoints: 250,
           },
+          shipping: {
+            address: "Pasaje <Prueba> 114",
+            postalCode: "H3500",
+            province: "Chaco",
+          },
           items: [
             {
               itemType: "Product",
@@ -191,6 +196,11 @@ describe("desktop printer frontend helpers", () => {
     );
     expect(html).not.toContain(">LOZANO</div>");
     expect(html).toContain("000009");
+    expect(html).toContain(
+      "<strong>Domicilio</strong> Pasaje &lt;Prueba&gt; 114",
+    );
+    expect(html).toContain("<strong>Código postal</strong> H3500");
+    expect(html).toContain("<strong>Provincia</strong> Chaco");
     expect(html).toContain("1x Burga");
     expect(html).toContain("Subtotal");
     expect(html).toContain("Cupón VERANO10");
@@ -248,6 +258,7 @@ describe("desktop printer frontend helpers", () => {
 
     expect(html).not.toContain("Recibido");
     expect(html).not.toContain("Vuelto");
+    expect(html).not.toContain("<strong>Domicilio</strong>");
   });
 });
 

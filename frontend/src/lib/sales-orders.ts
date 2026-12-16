@@ -1,5 +1,6 @@
 import { apiClient, getApiBaseUrl } from "@/lib/api-client";
 import { demoPrintUrl } from "@/lib/demo/demo-api";
+import type { ShippingDetails } from "@/lib/customer-details";
 
 export type OrderStatus = "Reserved" | "Completed" | "Cancelled";
 export type OrderFilter = OrderStatus | "Overdue" | "PendingBalance";
@@ -18,6 +19,7 @@ export type SalesOrder = {
   pickupDate: string | null;
   customerName: string;
   customerPhone: string;
+  shipping?: ShippingDetails | null;
   totalAmountCents: number;
   depositAmountCents: number;
   depositPaymentMethod: string;
@@ -58,6 +60,7 @@ export const salesOrders = {
       paymentMethodId: string;
       notes: string;
       pickupDate?: string;
+      shipping?: ShippingDetails;
     },
   ) => apiClient.post<SalesOrder>("/sales-orders", payload),
   updatePickupDate: (id: string, pickupDate: string | null) =>

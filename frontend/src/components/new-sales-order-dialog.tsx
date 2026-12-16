@@ -4,6 +4,7 @@ import { Plus, Search, Trash2 } from "lucide-react";
 import { ProductCatalogDialog } from "@/components/product-catalog-dialog";
 import { SaleCustomerCombobox } from "@/components/sale-customer-combobox";
 import { SalesOrderPaymentSelect } from "@/components/sales-order-payment-select";
+import { ShippingFields } from "@/components/shipping-fields";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseCashAmount } from "@/lib/cash-sessions";
 import type { Product } from "@/lib/contracts";
+import type { ShippingDetails } from "@/lib/customer-details";
 import { formatAmountCentsAsARS as amount } from "@/lib/money";
 import { priceListsRepository } from "@/lib/repositories/price-lists-repository";
 import { stockRepository } from "@/lib/repositories/stock-repository";
@@ -27,6 +29,12 @@ import { salesOrders, type SalesOrder } from "@/lib/sales-orders";
 import { useProductCatalog } from "@/lib/use-product-catalog";
 
 type Line = { product: Product; qty: number };
+type OrderCustomer = {
+  id: string;
+  name: string;
+  phone: string;
+  shipping: ShippingDetails;
+};
 const SEARCH_PREVIEW_LIMIT = 8;
 
 export function NewSalesOrderDialog({
@@ -36,7 +44,12 @@ export function NewSalesOrderDialog({
   onClose: () => void;
   onSaved: (order: SalesOrder) => void;
 }) {
-  const [customer, setCustomer] = useState({ id: "", name: "", phone: "" });
+  const [customer, setCustomer] = useState<OrderCustomer>({
+    id: "",
+    name: "",
+    phone: "",
+    shipping: {},
+  });
   const [search, setSearch] = useState("");
   const [catalogOpen, setCatalogOpen] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -168,6 +181,7 @@ export function NewSalesOrderDialog({
               depositAmountCents,
               paymentMethodId,
               notes,
+              shipping: customer.shipping,
               pickupDate: pickupDate || undefined,
               operationId,
               expectedPricingFingerprint: quote.data.fingerprint,
@@ -180,8 +194,24 @@ export function NewSalesOrderDialog({
               name={customer.name}
               phone={customer.phone}
               required
-              onSelect={(id, name, phone) => setCustomer({ id, name, phone })}
+              includeShipping
+              onSelect={(id, name, phone, shipping) =>
+                setCustomer((current) => ({
+                  id,
+                  name,
+                  phone,
+                  shipping: current.id === id ? current.shipping : shipping,
+                }))
+              }
             />
+            {customer.id && (
+              <ShippingFields
+                value={customer.shipping}
+                onChange={(shipping) =>
+                  setCustomer((current) => ({ ...current, shipping }))
+                }
+              />
+            )}
             <div className="space-y-2">
               <Label htmlFor="order-product-search">Agregar productos</Label>
               <div className="flex items-center gap-2">

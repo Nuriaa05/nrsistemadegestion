@@ -1,3 +1,4 @@
+import { shippingDetailFields } from "@/lib/customer-details";
 import { formatOrderPickupDate } from "@/lib/sales-order-follow-up";
 import {
   createDemoCatalog,
@@ -255,6 +256,14 @@ export function demoPrintUrl(kind: "fiscal" | "order", id: string) {
     [];
   const customer =
     sale?.customerName ?? order?.customerName ?? "Consumidor final";
+  const shipping = shippingDetailFields
+    .map(({ key, label }) => {
+      const value = order?.shipping?.[key];
+      return value
+        ? `<p><strong>${label}</strong> ${escapeHtml(value)}</p>`
+        : "";
+    })
+    .join("");
   const number = fiscal?.document.number ?? order?.number ?? "DEMO";
   const total = sale?.totalAmountCents ?? order?.totalAmountCents ?? 0;
   const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title} de muestra</title>
@@ -262,6 +271,7 @@ export function demoPrintUrl(kind: "fiscal" | "order", id: string) {
     aside{border:2px solid #3948d4;padding:12px;font-weight:bold}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd}</style>
     <aside>DEMOSTRACIÓN · SIN VALIDEZ FISCAL</aside><h1>${title} de muestra</h1>
     <p>NR Sistema de Gestión · ${escapeHtml(number)}</p><p>${escapeHtml(customer)}</p>
+    ${shipping}
     ${order?.pickupDate ? `<p>Fecha de retiro ${escapeHtml(formatOrderPickupDate(order.pickupDate))}</p>` : ""}
     <table><thead><tr><th>Producto</th><th>Cant.</th><th>Precio unitario</th></tr></thead>
     <tbody>${lines.map((line) => `<tr><td>${escapeHtml(line.name)}</td><td>${line.qty}</td><td>${ars.format(line.price / 100)}</td></tr>`).join("")}</tbody></table>

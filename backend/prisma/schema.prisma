@@ -263,6 +263,9 @@ model SalesOrder {
   customerId        String?
   customerName      String
   customerPhone     String
+  shippingAddress   String?
+  shippingPostalCode String?
+  shippingProvince  String?
   status            String              @default("Reserved")
   totalAmountCents  Int
   pricingSnapshot   String
@@ -511,6 +514,8 @@ model Customer {
   documentType   String?
   documentNumber String?
   taxId          String?
+  address        String?
+  postalCode     String?
   province       String?
   locality       String?
   phone          String?

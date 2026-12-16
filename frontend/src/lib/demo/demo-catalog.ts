@@ -875,6 +875,14 @@ export function demoCatalogRequest(
         ),
         id: existing?.id ?? crypto.randomUUID(),
         name: demoText(body.name) || existing?.name || "",
+        address:
+          body.address === undefined
+            ? existing?.address
+            : demoText(body.address).trim() || null,
+        postalCode:
+          body.postalCode === undefined
+            ? existing?.postalCode
+            : demoText(body.postalCode).trim() || null,
         phone:
           body.phone === undefined
             ? (existing?.phone ?? null)

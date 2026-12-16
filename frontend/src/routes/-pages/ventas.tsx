@@ -2,6 +2,7 @@ import { pricingContextLabel } from "@/lib/price-lists";
 import { Card, CardHeader, CardToolbar } from "@/components/ui/card";
 import { useSearch } from "@tanstack/react-router";
 import {
+  skipToken,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -48,6 +49,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { type Sale } from "@/lib/contracts";
+import { shippingDetailFields } from "@/lib/customer-details";
 import {
   billing,
   fiscalEnvironmentLabel,
@@ -78,7 +80,7 @@ import {
   buildReceiptHeaderLines,
   getReceiptFooter,
 } from "@/lib/receipt-view";
-import { printReceiptBySaleId } from "@/lib/desktop-printer";
+import { fetchSaleReceipt, printReceiptBySaleId } from "@/lib/desktop-printer";
 import {
   canShowLess,
   canShowMore,
@@ -185,6 +187,12 @@ export function VentasPage() {
   const [payment, setPayment] = useState<"all" | string>("all");
   const [quick, setQuick] = useState<DeliveryFilter>(search.entrega ?? "all");
   const [viewing, setViewing] = useState<Sale | null>(null);
+  const receiptPreview = useQuery({
+    queryKey: ["sale-receipt-preview", viewing?.id],
+    queryFn: viewing ? () => fetchSaleReceipt(viewing.id) : skipToken,
+    retry: false,
+  });
+  const receiptShipping = receiptPreview.data?.shipping;
   const viewingRounding = viewing
     ? saleRoundingAmountCents({
         subtotalAmountCents: pesosToAmountCents(
@@ -887,6 +895,24 @@ export function VentasPage() {
                         </div>
                       </div>
                     )}
+                    {shippingDetailFields.map(({ key, label }) => {
+                      const value = receiptShipping?.[key];
+                      return value ? (
+                        <div
+                          key={key}
+                          className={
+                            key === "address"
+                              ? "min-w-0 sm:col-span-2"
+                              : "min-w-0"
+                          }
+                        >
+                          <div className="text-xs text-muted-foreground">
+                            {label}
+                          </div>
+                          <div className="break-words font-medium">{value}</div>
+                        </div>
+                      ) : null;
+                    })}
                   </div>
                 )}
                 {viewing && (

@@ -207,6 +207,14 @@ export function PedidosPage() {
               <tbody className="divide-y">
                 {orders.data?.items.map((order) => {
                   const overdue = isOrderOverdue(order, today);
+                  const shipping = [
+                    order.shipping?.address,
+                    order.shipping?.postalCode &&
+                      `CP ${order.shipping.postalCode}`,
+                    order.shipping?.province,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
                   const whatsappUrl =
                     import.meta.env.MODE === "demo"
                       ? null
@@ -225,6 +233,16 @@ export function PedidosPage() {
                           <div className="text-xs text-muted-foreground">
                             {order.customerPhone}
                           </div>
+                        )}
+                        {shipping && (
+                          <details className="mt-1 max-w-56 text-xs text-muted-foreground">
+                            <summary className="cursor-pointer">
+                              Datos de envío
+                            </summary>
+                            <p className="mt-1 [overflow-wrap:anywhere]">
+                              {shipping}
+                            </p>
+                          </details>
                         )}
                       </td>
                       <td className="px-3 py-3">

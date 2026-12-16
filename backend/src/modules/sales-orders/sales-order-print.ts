@@ -25,6 +25,7 @@ export function printSalesOrder(
 ) {
   const nonce = randomBytes(18).toString("base64");
   const number = escape(order.number);
+  const shipping = order.shipping;
   const status =
     order.status === "Reserved"
       ? "Reservado"
@@ -61,6 +62,9 @@ ${business?.phone ? `<p>${escape(business.phone)}</p>` : ""}
 <p>${escape(date.format(order.createdAt))} · ${status}</p></header>
 <section><p><strong>Cliente</strong> ${escape(order.customerName)}</p>
 ${order.customerPhone ? `<p><strong>Celular</strong> ${escape(order.customerPhone)}</p>` : ""}
+${shipping?.address ? `<p><strong>Domicilio</strong> ${escape(shipping.address)}</p>` : ""}
+${shipping?.postalCode ? `<p><strong>Código postal</strong> ${escape(shipping.postalCode)}</p>` : ""}
+${shipping?.province ? `<p><strong>Provincia</strong> ${escape(shipping.province)}</p>` : ""}
 ${order.pickupDate ? `<p><strong>Fecha de retiro</strong> ${escape(order.pickupDate.split("-").reverse().join("/"))}</p>` : ""}
 ${order.notes ? `<p><strong>Observaciones</strong> ${escape(order.notes)}</p>` : ""}
 ${order.cancelReason ? `<p><strong>Motivo de anulación</strong> ${escape(order.cancelReason)}</p>` : ""}

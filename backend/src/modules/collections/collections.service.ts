@@ -63,6 +63,8 @@ function customerDetails(dto: CustomerDetailsDto) {
     documentType: optional(dto.documentType),
     documentNumber: optional(dto.documentNumber),
     taxId: optional(dto.taxId),
+    address: optional(dto.address),
+    postalCode: optional(dto.postalCode),
     province: optional(dto.province),
     locality: optional(dto.locality),
   };

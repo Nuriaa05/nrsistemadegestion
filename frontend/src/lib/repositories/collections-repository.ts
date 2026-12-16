@@ -48,13 +48,15 @@ export const collectionsRepository = {
       includeInactive?: boolean;
     } = {},
   ) => apiClient.get<PageResult<Customer>>("/customers", query),
-  createCustomer: (data: {
-    name: string;
-    phone: string;
-    phoneModel?: string;
-    notes?: string;
-    priceListId?: string | null;
-  }) => apiClient.post<Customer>("/customers", data),
+  createCustomer: (
+    data: CustomerDetails & {
+      name: string;
+      phone: string;
+      phoneModel?: string;
+      notes?: string;
+      priceListId?: string | null;
+    },
+  ) => apiClient.post<Customer>("/customers", data),
   customers: (
     query: {
       debtStatus?: "withDebt" | "overdue";

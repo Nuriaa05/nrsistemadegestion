@@ -45,6 +45,8 @@ export class CustomerDetailsDto {
   @IsOptional() @IsString() @MaxLength(32) documentType?: string | null;
   @IsOptional() @IsString() @MaxLength(32) documentNumber?: string | null;
   @IsOptional() @IsString() @MaxLength(24) taxId?: string | null;
+  @IsOptional() @IsString() @MaxLength(230) address?: string | null;
+  @IsOptional() @IsString() @MaxLength(16) postalCode?: string | null;
   @IsOptional() @IsString() @MaxLength(100) province?: string | null;
   @IsOptional() @IsString() @MaxLength(100) locality?: string | null;
 }

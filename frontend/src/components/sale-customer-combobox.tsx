@@ -20,23 +20,34 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ShippingFields } from "@/components/shipping-fields";
+import type { Customer } from "@/lib/collections";
+import type { ShippingDetails } from "@/lib/customer-details";
 import { collectionsRepository } from "@/lib/repositories/collections-repository";
 import { cn } from "@/lib/utils";
 
 const CUSTOMER_PAGE_SIZE = 20;
+type CustomerOption = Pick<Customer, "id" | "name" | "phone"> & ShippingDetails;
 
 export function SaleCustomerCombobox({
   customerId,
   name,
   phone,
   required,
+  includeShipping = false,
   onSelect,
 }: {
   customerId: string;
   name: string;
   phone: string;
   required: boolean;
-  onSelect: (id: string, name: string, phone: string) => void;
+  includeShipping?: boolean;
+  onSelect: (
+    id: string,
+    name: string,
+    phone: string,
+    shipping: ShippingDetails,
+  ) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -45,6 +56,7 @@ export function SaleCustomerCombobox({
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newPhoneModel, setNewPhoneModel] = useState("");
+  const [shipping, setShipping] = useState<ShippingDetails>({});
   const listRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const query = search.trim();
@@ -66,7 +78,7 @@ export function SaleCustomerCombobox({
   });
   const items = customers.data?.items ?? [];
   const total = customers.data?.total ?? 0;
-  const options = [
+  const options: CustomerOption[] = [
     ...(!query && page === 0
       ? [
           {
@@ -89,12 +101,13 @@ export function SaleCustomerCombobox({
   const create = useMutation({
     mutationFn: () =>
       collectionsRepository.createCustomer({
+        ...(includeShipping ? shipping : {}),
         name: newName.trim(),
         phone: newPhone.trim(),
         phoneModel: newPhoneModel.trim() || undefined,
       }),
     onSuccess: (customer) => {
-      select(customer.id, customer.name, customer.phone ?? "");
+      select(customer);
       void queryClient.invalidateQueries({ queryKey: ["customers"] });
       void queryClient.invalidateQueries({ queryKey: ["collections"] });
       toast.success("Cliente creado y seleccionado.");
@@ -103,8 +116,20 @@ export function SaleCustomerCombobox({
   const canSaveCustomer =
     !create.isPending && Boolean(newName.trim()) && /\d/.test(newPhone);
 
-  function select(id: string, selectedName: string, selectedPhone: string) {
-    onSelect(id, selectedName, selectedPhone);
+  function select({
+    id,
+    name,
+    phone,
+    address,
+    postalCode,
+    province,
+  }: CustomerOption) {
+    onSelect(
+      id,
+      id ? name : "",
+      phone ?? "",
+      includeShipping ? { address, postalCode, province } : {},
+    );
     setOpen(false);
     setSearch("");
     setPage(0);
@@ -117,6 +142,7 @@ export function SaleCustomerCombobox({
     setNewName(initialName.slice(0, 100));
     setNewPhone(initialPhone.slice(0, 40));
     setNewPhoneModel("");
+    setShipping({});
     create.reset();
     setCreating(true);
   }
@@ -235,6 +261,13 @@ export function SaleCustomerCombobox({
                   onChange={(event) => setNewPhoneModel(event.target.value)}
                 />
               </div>
+              {includeShipping && (
+                <ShippingFields
+                  value={shipping}
+                  onChange={setShipping}
+                  disabled={create.isPending}
+                />
+              )}
               {create.error ? (
                 <p role="alert" className="text-sm text-destructive">
                   {create.error.message}
@@ -285,12 +318,7 @@ export function SaleCustomerCombobox({
                         !customers.data?.hasMore &&
                         page === 0
                       ) {
-                        const customer = items[0];
-                        select(
-                          customer.id,
-                          customer.name,
-                          customer.phone ?? "",
-                        );
+                        select(items[0]);
                       } else if (phoneQuery && !items.length && canCreate)
                         startCreating();
                     }
@@ -332,13 +360,7 @@ export function SaleCustomerCombobox({
                       type="button"
                       role="option"
                       aria-selected={customer.id === customerId}
-                      onClick={() =>
-                        select(
-                          customer.id,
-                          customer.id ? customer.name : "",
-                          customer.phone ?? "",
-                        )
-                      }
+                      onClick={() => select(customer)}
                       className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
                     >
                       <Check

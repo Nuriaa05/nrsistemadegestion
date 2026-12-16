@@ -6,6 +6,7 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -41,6 +42,23 @@ export class QuoteSalesOrderDto {
   items!: OrderItemDto[];
 }
 
+class OrderShippingDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(230)
+  address?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  postalCode?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  province?: string | null;
+}
+
 export class CreateSalesOrderDto extends QuoteSalesOrderDto {
   @IsString()
   @IsNotEmpty()
@@ -70,6 +88,12 @@ export class CreateSalesOrderDto extends QuoteSalesOrderDto {
   @IsOptional()
   @IsString()
   pickupDate?: string;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => OrderShippingDto)
+  shipping?: OrderShippingDto;
 }
 
 export class UpdateSalesOrderPickupDateDto {

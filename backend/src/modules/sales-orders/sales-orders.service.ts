@@ -21,6 +21,7 @@ import {
 import { TotalsService } from "../../domain/totals.service";
 import { PricingResolver, pricingFingerprint, retailPricingLine } from "../price-lists/pricing-resolver";
 import { SalesService } from "../sales/sales.service";
+import { getOrderShipping, orderShippingSelect } from "./sales-order-shipping";
 import type {
   CancelSalesOrderDto,
   CreateSalesOrderDto,
@@ -32,6 +33,7 @@ import type {
 export const orderInclude = {
   items: { orderBy: { productName: "asc" } },
   payments: { orderBy: { createdAt: "asc" } },
+  customer: orderShippingSelect.customer,
   sale: { select: { id: true, number: true, status: true } },
 } satisfies Prisma.SalesOrderInclude;
 type Order = Prisma.SalesOrderGetPayload<{ include: typeof orderInclude }>;
@@ -50,6 +52,7 @@ export function orderSummary(order: Order) {
     pickupDate: order.pickupDate,
     customerName: order.customerName,
     customerPhone: order.customerPhone,
+    shipping: getOrderShipping(order),
     totalAmountCents: order.totalAmountCents,
     depositAmountCents,
     depositPaymentMethod: deposit?.paymentMethodName ?? "",
@@ -196,6 +199,7 @@ export class SalesOrdersService {
         dto.depositAmountCents,
         dto.paymentMethodId,
       );
+      const shipping = dto.shipping ?? customer;
       const order = await tx.salesOrder.create({
         data: {
           number: await this.receipts.nextOrderNumber(tx),
@@ -204,6 +208,9 @@ export class SalesOrdersService {
           customerId: customer.id,
           customerName: customer.name,
           customerPhone: customer.phone ?? "",
+          shippingAddress: shipping.address?.trim() ?? "",
+          shippingPostalCode: shipping.postalCode?.trim() ?? "",
+          shippingProvince: shipping.province?.trim() ?? "",
           notes: dto.notes?.trim() ?? "",
           pickupDate:
             dto.pickupDate == null

@@ -925,6 +925,10 @@ function createOrder(state: DemoCommerce, catalog: Catalog, body: Body) {
       throw new DemoError(400, "La seña supera el total del pedido.");
     const payment = getPayment(catalog, body.paymentMethodId);
     const number = numberLabel(state.orders.length + 1);
+    const shipping = body.shipping ?? customer;
+    if (typeof shipping !== "object" || Array.isArray(shipping))
+      throw new DemoError(400, "Los datos de envío no son válidos.");
+    const { address, postalCode, province } = shipping as Body;
     const order: SalesOrder = {
       id: `demo-order-${number}`,
       number,
@@ -933,6 +937,11 @@ function createOrder(state: DemoCommerce, catalog: Catalog, body: Body) {
       customerName: customer.name,
       customerPhone: customer.phone ?? "",
       pickupDate: readPickupDate(body.pickupDate ?? null),
+      shipping: {
+        address: stringValue(address),
+        postalCode: stringValue(postalCode),
+        province: stringValue(province),
+      },
       totalAmountCents,
       depositAmountCents: deposit,
       depositPaymentMethod: payment.name,
@@ -1297,7 +1306,8 @@ function billingRequest(
   return UNHANDLED;
 }
 
-function saleReceipt(catalog: Catalog, sale: ApiSale) {
+function saleReceipt(state: DemoCommerce, catalog: Catalog, sale: ApiSale) {
+  const order = state.orders.find((entry) => entry.sale?.id === sale.id);
   return {
     business: catalog.settings.business ?? fiscalIssuer,
     receipt: catalog.settings.receipt ?? {
@@ -1305,6 +1315,7 @@ function saleReceipt(catalog: Catalog, sale: ApiSale) {
       footer: "Comprobante sin validez fiscal",
     },
     sale,
+    shipping: order?.shipping ?? null,
     items: sale.items,
     totals: {
       subtotalAmountCents: sale.subtotalAmountCents,
@@ -1423,7 +1434,7 @@ export function demoCommerceRequest(
     const action = salePath[2];
     if (method === "GET" && !action) return sale;
     if (method === "GET" && action === "receipt")
-      return saleReceipt(catalog, sale);
+      return saleReceipt(state, catalog, sale);
     if (method === "PATCH" && action === "deliver") {
       if (sale.status !== "Confirmada" || sale.deliveryStatus !== "Pendiente") {
         throw new DemoError(409, "La venta no está pendiente de entrega.");

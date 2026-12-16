@@ -280,4 +280,95 @@ describe("Pedidos con seña", () => {
     expect(await stock()).toMatchObject({ reservedStock: 2 });
     await reschedule(late.id, overdueDate).expect(409);
   });
+
+  it("guarda el envío por pedido y lo devuelve en ambos comprobantes sin modificar al cliente", async () => {
+    const { body: withoutShipping } = await http()
+      .post("/api/customers")
+      .send({ name: "Cliente de retiro", phone: "3624000000" })
+      .expect(201);
+    expect(withoutShipping).toMatchObject({
+      address: null,
+      postalCode: null,
+      province: null,
+    });
+
+    const shipping = {
+      address: "Av. de la Prueba 120",
+      postalCode: "X5000ABC",
+      province: "Córdoba",
+    };
+    const { body: customer } = await http()
+      .post("/api/customers")
+      .send({
+        name: "Cliente de envío",
+        phone: "3514000000",
+        ...shipping,
+        address: ` ${shipping.address} `,
+      })
+      .expect(201);
+    expect(customer).toMatchObject(shipping);
+
+    const cart = { customerId: customer.id, items: [{ productId: "p1", qty: 1 }] };
+    const { body: quote } = await http()
+      .post("/api/sales-orders/quote")
+      .send(cart)
+      .expect(200);
+    const placeOrder = (operationId: string, destination?: object) =>
+      http()
+        .post("/api/sales-orders")
+        .send({
+          ...cart,
+          operationId,
+          expectedPricingFingerprint: quote.fingerprint,
+          depositAmountCents: 10000,
+          paymentMethodId: "pm2",
+          shipping: destination,
+        });
+
+    const { body: defaultOrder } = await placeOrder("pedido-envio-ficha").expect(201);
+    expect(defaultOrder.shipping).toEqual(shipping);
+
+    const destination = {
+      address: "Pasaje <Prueba> 114",
+      postalCode: "H3500",
+      province: "Chaco",
+    };
+    await placeOrder("pedido-envio-invalido", { postalCode: 3500 }).expect(400);
+    const { body: reserved } = await placeOrder("pedido-envio-editado", destination).expect(201);
+    expect(reserved.shipping).toEqual(destination);
+    expect((await placeOrder("pedido-envio-editado", destination).expect(201)).body.id)
+      .toBe(reserved.id);
+    await placeOrder("pedido-envio-editado", {}).expect(409);
+
+    const { body: pickup } = await placeOrder("pedido-retiro", { address: "", postalCode: null }).expect(201);
+    expect(pickup.shipping).toEqual({ address: "", postalCode: "", province: "" });
+    const pickupReceipt = await http().get(`/api/sales-orders/${pickup.id}/receipt`).expect(200);
+    expect(pickupReceipt.text).not.toContain("<strong>Domicilio</strong>");
+
+    const savedCustomer = await db.prisma.customer.findUniqueOrThrow({
+      where: { id: customer.id },
+    });
+    expect(savedCustomer).toMatchObject(shipping);
+    const { body: history } = await http().get("/api/sales-orders").expect(200);
+    expect(history.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: reserved.id, shipping: destination }),
+      ]),
+    );
+
+    const orderReceipt = await http().get(`/api/sales-orders/${reserved.id}/receipt`).expect(200);
+    expect(orderReceipt.text).toContain("<strong>Domicilio</strong> Pasaje &lt;Prueba&gt; 114");
+    expect(orderReceipt.text).toContain("<strong>Código postal</strong> H3500");
+    expect(orderReceipt.text).toContain("<strong>Provincia</strong> Chaco");
+    expect(orderReceipt.text).not.toContain(shipping.address);
+
+    const { body: completed } = await http()
+      .post(`/api/sales-orders/${reserved.id}/complete`)
+      .send({ paymentMethodId: "pm2" })
+      .expect(200);
+    const { body: saleReceipt } = await http()
+      .get(`/api/sales/${completed.sale.id}/receipt`)
+      .expect(200);
+    expect(saleReceipt.shipping).toEqual(destination);
+  });
 });

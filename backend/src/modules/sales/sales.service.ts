@@ -34,6 +34,10 @@ import {
 import { canonicalPayload, money } from "../collections/finance-rules";
 import { catalogSaleEnabled, filmPricingSelect } from "../products/film-pricing";
 import { resolveProfitRange } from "../reports/profit-report";
+import {
+  getOrderShipping,
+  orderShippingSelect,
+} from "../sales-orders/sales-order-shipping";
 import { calculateCombinedPayment, COMBINED_PAYMENT_LABEL } from "./combined-payment";
 import {
   persistSaleFinance,
@@ -218,6 +222,7 @@ export type ReceiptResponse = {
     footer: string;
   };
   sale: SaleResponse;
+  shipping: ReturnType<typeof getOrderShipping>;
   items: SaleResponse["items"];
   totals: {
     subtotalAmountCents: number;
@@ -617,7 +622,10 @@ export class SalesService {
 
   async getReceiptData(id: string): Promise<ReceiptResponse> {
     const [sale, business, receipt] = await Promise.all([
-      this.prisma.sale.findUnique({ where: { id }, include: saleInclude }),
+      this.prisma.sale.findUnique({
+        where: { id },
+        include: { ...saleInclude, salesOrder: { select: orderShippingSelect } },
+      }),
       this.prisma.businessSettings.findUnique({ where: { id: "default" } }),
       this.prisma.receiptSettings.findUnique({ where: { id: "default" } }),
     ]);
@@ -647,6 +655,7 @@ export class SalesService {
         footer: receipt.footer,
       },
       sale: serializedSale,
+      shipping: getOrderShipping(sale.salesOrder),
       items: serializedSale.items,
       totals: {
         subtotalAmountCents: sale.subtotalAmountCents,
