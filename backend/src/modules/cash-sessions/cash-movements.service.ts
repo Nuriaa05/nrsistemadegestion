@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
   cashHistoryOffset,
+  cashTimestamp as timestamp,
   HISTORY_PAGE_SIZE,
   safeAmount,
 } from "./cash-history";
@@ -16,13 +17,6 @@ type MovementRow = {
   amountCents: number | bigint;
   saleStatus: "Voided" | "VoidedAfterClose" | null;
 };
-
-// SQLite stores current timestamps as epoch milliseconds. Older backups may
-// contain ISO text, which needs the same representation for joins and sorting.
-function timestamp(column: Prisma.Sql) {
-  return Prisma.sql`CASE WHEN typeof(${column}) = 'integer' THEN ${column}
-    ELSE CAST(ROUND((julianday(${column}) - 2440587.5) * 86400000) AS INTEGER) END`;
-}
 
 function cashDateFilter(date?: string) {
   if (!date) return Prisma.empty;

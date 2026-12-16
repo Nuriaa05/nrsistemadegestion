@@ -54,6 +54,7 @@ type OrderDetails = {
   customerId: string;
   paymentMethodId: string;
   pricing: PricingSnapshot;
+  refundedAt?: string;
 };
 
 export type DemoCommerce = {
@@ -1020,7 +1021,12 @@ function cancelOrder(catalog: Catalog, order: SalesOrder, body: Body) {
   return order;
 }
 
-function refundOrder(catalog: Catalog, order: SalesOrder, body: Body) {
+function refundOrder(
+  state: DemoCommerce,
+  catalog: Catalog,
+  order: SalesOrder,
+  body: Body,
+) {
   if (order.status !== "Cancelled") {
     throw new DemoError(
       409,
@@ -1031,6 +1037,7 @@ function refundOrder(catalog: Catalog, order: SalesOrder, body: Body) {
   const payment = getPayment(catalog, body.paymentMethodId);
   order.refundAmountCents = order.depositAmountCents;
   order.refundPaymentMethod = payment.name;
+  state.orderDetails[order.id].refundedAt = new Date().toISOString();
   return order;
 }
 
@@ -1496,7 +1503,7 @@ export function demoCommerceRequest(
       if (action === "complete")
         return completeOrder(state, catalog, order, body);
       if (action === "cancel") return cancelOrder(catalog, order, body);
-      if (action === "refund") return refundOrder(catalog, order, body);
+      if (action === "refund") return refundOrder(state, catalog, order, body);
     }
   }
   return UNHANDLED;

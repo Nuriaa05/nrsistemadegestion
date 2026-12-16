@@ -22,15 +22,36 @@ import {
   cashSessions,
   cashSessionsKey,
   parseCashAmount,
+  type CashSession,
 } from "@/lib/cash-sessions";
 import { formatDateTimeAR } from "@/lib/formatters";
 import { formatAmountCentsAsARS } from "@/lib/money";
 
 const amount = formatAmountCentsAsARS;
+const electronicPayments = [
+  { key: "transfer", label: "Transferencia bancaria" },
+  { key: "credit", label: "Tarjeta de crédito" },
+] as const;
 
 function differenceLabel(difference: number): string {
   if (difference === 0) return "Sin diferencia";
   return `${difference < 0 ? "Faltante" : "Sobrante"} de ${amount(Math.abs(difference))}`;
+}
+
+function ElectronicPaymentCells({ session }: { session: CashSession }) {
+  return electronicPayments.map(({ key }) => {
+    const { amountCents, unbilledAmountCents } = session.paymentTotals[key];
+    return (
+      <td key={key} className="px-3 py-3 text-right tabular-nums">
+        {amount(amountCents)}
+        {unbilledAmountCents > 0 && (
+          <div className="text-xs text-muted-foreground">
+            {amount(unbilledAmountCents)} sin factura autorizada
+          </div>
+        )}
+      </td>
+    );
+  });
 }
 
 export function CajaDiariaPage() {
@@ -243,6 +264,46 @@ export function CajaDiariaPage() {
                         </dd>
                       </div>
                     </dl>
+                    <div className="space-y-2 border-t border-border pt-3">
+                      <table className="w-full text-left text-sm">
+                        <thead className="text-xs text-muted-foreground">
+                          <tr>
+                            <th scope="col" className="pb-1 font-medium">
+                              Medio de pago
+                            </th>
+                            <th
+                              scope="col"
+                              className="pb-1 pl-2 text-right font-medium"
+                            >
+                              Total
+                            </th>
+                            <th
+                              scope="col"
+                              className="pb-1 pl-2 text-right font-medium"
+                            >
+                              Ventas sin factura autorizada
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {electronicPayments.map(({ key, label }) => (
+                            <tr key={key}>
+                              <th scope="row" className="py-1 font-medium">
+                                {label}
+                              </th>
+                              <td className="py-1 pl-2 text-right font-medium tabular-nums">
+                                {amount(active.paymentTotals[key].amountCents)}
+                              </td>
+                              <td className="py-1 pl-2 text-right tabular-nums">
+                                {amount(
+                                  active.paymentTotals[key].unbilledAmountCents,
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="cash-counted">Efectivo contado</Label>
                       <Input
@@ -306,7 +367,7 @@ export function CajaDiariaPage() {
           <Card>
             <CardHeader title="Consulta de aperturas y cierres" />
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] text-sm">
+              <table className="w-full min-w-[1100px] text-sm">
                 <thead className="border-y text-left">
                   <tr>
                     <th scope="col" className="px-3 py-2 font-medium">
@@ -333,6 +394,15 @@ export function CajaDiariaPage() {
                     >
                       Pedidos en efectivo
                     </th>
+                    {electronicPayments.map(({ key, label }) => (
+                      <th
+                        key={key}
+                        scope="col"
+                        className="px-3 py-2 text-right font-medium"
+                      >
+                        {label}
+                      </th>
+                    ))}
                     <th
                       scope="col"
                       className="px-3 py-2 text-right font-medium"
@@ -355,7 +425,7 @@ export function CajaDiariaPage() {
                       scope="col"
                       className="px-3 py-2 text-right font-medium"
                     >
-                      Transferido
+                      A Caja administrativa
                     </th>
                   </tr>
                 </thead>
@@ -377,6 +447,7 @@ export function CajaDiariaPage() {
                       <td className="px-3 py-3 text-right tabular-nums">
                         {amount(active.cashOrderNetAmountCents)}
                       </td>
+                      <ElectronicPaymentCells session={active} />
                       <td className="px-3 py-3 text-right tabular-nums">
                         {amount(active.expectedAmountCents)}
                       </td>
@@ -410,6 +481,7 @@ export function CajaDiariaPage() {
                       <td className="px-3 py-3 text-right tabular-nums">
                         {amount(session.cashOrderNetAmountCents)}
                       </td>
+                      <ElectronicPaymentCells session={session} />
                       <td className="px-3 py-3 text-right tabular-nums">
                         {amount(session.expectedAmountCents)}
                       </td>
@@ -439,7 +511,7 @@ export function CajaDiariaPage() {
                   {history.length === 0 && !(page === 0 && active) && (
                     <tr>
                       <td
-                        colSpan={9}
+                        colSpan={11}
                         className="px-3 py-8 text-center text-muted-foreground"
                       >
                         Todavía no hay registros de caja.

@@ -1,5 +1,6 @@
 import type { CashMovement, CashSession } from "@/lib/cash-sessions";
 import { formatDateInputAR } from "@/lib/formatters";
+import { getCheckoutPaymentKind } from "@/lib/payment-methods";
 import type { ApiSale } from "@/lib/repositories/sales-repository";
 import type {
   PhoneModelRankings,
@@ -14,6 +15,7 @@ import type {
 } from "@/lib/repositories/reports-repository";
 import { getReportShortcut } from "@/lib/report-date-range";
 import type { SalesOrder } from "@/lib/sales-orders";
+import type { DemoCommerce } from "./demo-commerce";
 import { demoStockRows, type DemoCatalog } from "./demo-catalog";
 import {
   DemoError,
@@ -71,6 +73,7 @@ function openSession(
     openingAmountCents,
     cashSalesAmountCents: 0,
     cashOrderNetAmountCents: 0,
+    paymentTotals: emptyPaymentTotals(),
     expectedAmountCents: openingAmountCents,
     countedAmountCents: null,
     differenceAmountCents: null,
@@ -157,8 +160,106 @@ function cashSalesEvents({ sales, orders }: DemoSales): CashMovement[] {
   return salesEntries;
 }
 
-function withSessionTotals(session: CashSession, events: CashMovement[]) {
-  if (session.closedAt) return session;
+function emptyPaymentTotals(): CashSession["paymentTotals"] {
+  return {
+    transfer: { amountCents: 0, unbilledAmountCents: 0 },
+    credit: { amountCents: 0, unbilledAmountCents: 0 },
+  };
+}
+
+function sessionPaymentTotals(session: CashSession, commerce: DemoCommerce) {
+  const totals = emptyPaymentTotals();
+  const opened = Date.parse(session.openedAt);
+  const ended = session.closedAt ? Date.parse(session.closedAt) : Date.now();
+  const sales = new Map(commerce.sales.map((sale) => [sale.id, sale]));
+  const orderSaleIds = new Set(commerce.orders.map((order) => order.sale?.id));
+  const authorized = new Set(
+    Object.values(commerce.fiscalDocuments)
+      .filter(
+        ({ document }) =>
+          document.environment === "production" &&
+          document.type === 11 &&
+          document.status === "authorized",
+      )
+      .map(({ saleId }) => saleId),
+  );
+  const addPayment = (
+    date: string,
+    name: string,
+    amountCents: number,
+    sale?: ApiSale,
+  ) => {
+    const paid = Date.parse(date);
+    if (paid < opened || paid > ended) return;
+    const kind = getCheckoutPaymentKind({
+      id: "",
+      name,
+      enabled: true,
+      cashHandling: false,
+      surchargeBasisPoints: 0,
+    });
+    const category = kind === "installments" ? "credit" : kind;
+    if (category !== "transfer" && category !== "credit") return;
+    totals[category].amountCents += amountCents;
+    if (
+      sale?.status === "Confirmada" &&
+      !authorized.has(sale.id) &&
+      amountCents > 0
+    )
+      totals[category].unbilledAmountCents += amountCents;
+  };
+
+  for (const sale of commerce.sales) {
+    if (orderSaleIds.has(sale.id)) continue;
+    if (
+      sale.status !== "Confirmada" &&
+      !(sale.cancelledAt && Date.parse(sale.cancelledAt) > ended)
+    )
+      continue;
+    if (sale.finance?.payments) {
+      for (const payment of sale.finance.payments)
+        addPayment(
+          sale.date,
+          payment.paymentMethodName,
+          payment.amountCents,
+          sale,
+        );
+    } else {
+      addPayment(sale.date, sale.payment, sale.totalAmountCents, sale);
+    }
+  }
+  for (const order of commerce.orders) {
+    const sale = order.sale ? sales.get(order.sale.id) : undefined;
+    addPayment(
+      order.createdAt,
+      order.depositPaymentMethod,
+      order.depositAmountCents,
+      sale,
+    );
+    if (sale && order.balancePaymentMethod)
+      addPayment(
+        sale.date,
+        order.balancePaymentMethod,
+        order.totalAmountCents - order.depositAmountCents,
+        sale,
+      );
+    if (order.refundPaymentMethod)
+      addPayment(
+        commerce.orderDetails[order.id]?.refundedAt ?? order.createdAt,
+        order.refundPaymentMethod,
+        -order.refundAmountCents,
+      );
+  }
+  return totals;
+}
+
+function withSessionTotals(
+  session: CashSession,
+  events: CashMovement[],
+  commerce: DemoCommerce,
+) {
+  const paymentTotals = sessionPaymentTotals(session, commerce);
+  if (session.closedAt) return { ...session, paymentTotals };
   const related = events.filter(
     (event) =>
       !event.saleStatus &&
@@ -172,6 +273,7 @@ function withSessionTotals(session: CashSession, events: CashMovement[]) {
     .reduce((sum, event) => sum + event.amountCents, 0);
   return {
     ...session,
+    paymentTotals,
     cashSalesAmountCents,
     cashOrderNetAmountCents,
     expectedAmountCents:
@@ -183,14 +285,14 @@ function withSessionTotals(session: CashSession, events: CashMovement[]) {
 
 export function demoTreasuryRequest(
   treasury: ReturnType<typeof createDemoTreasury>,
-  commerce: DemoSales,
+  commerce: DemoCommerce,
   request: DemoRequest,
 ): unknown {
   const { path, method, query, body } = request;
   const { sessions, admin } = treasury;
   const active = sessions.find((session) => !session.closedAt);
   const activeSession = active
-    ? withSessionTotals(active, cashSalesEvents(commerce))
+    ? withSessionTotals(active, cashSalesEvents(commerce), commerce)
     : null;
   if (path === "/cash-sessions" && method === "GET") {
     const history = demoPage(
@@ -199,7 +301,9 @@ export function demoTreasuryRequest(
     );
     return {
       active: activeSession,
-      history: history.items,
+      history: history.items.map((session) =>
+        withSessionTotals(session, [], commerce),
+      ),
       hasMore: history.hasMore,
     };
   }

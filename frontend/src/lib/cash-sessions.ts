@@ -18,6 +18,11 @@ export function parseCashAmount(value: string): number | null {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
+type CashSessionPaymentTotal = {
+  amountCents: number;
+  unbilledAmountCents: number;
+};
+
 export type CashSession = {
   id: string;
   openedAt: string;
@@ -25,6 +30,10 @@ export type CashSession = {
   openingAmountCents: number;
   cashSalesAmountCents: number;
   cashOrderNetAmountCents: number;
+  paymentTotals: {
+    transfer: CashSessionPaymentTotal;
+    credit: CashSessionPaymentTotal;
+  };
   expectedAmountCents: number;
   countedAmountCents: number | null;
   differenceAmountCents: number | null;

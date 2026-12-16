@@ -10,6 +10,10 @@ import {
   HISTORY_PAGE_SIZE,
   safeAmount,
 } from "./cash-history";
+import {
+  cashSessionPaymentTotals,
+  emptyCashSessionPaymentTotals,
+} from "./cash-session-payments";
 
 const administrativeTransfer = {
   administrativeTransfer: { select: { amountCents: true } },
@@ -23,6 +27,7 @@ function cashSummary(
   cashSales = session.cashSalesAmountCents ?? 0n,
   transfer = session.administrativeTransfer?.amountCents,
   cashOrderNet = 0n,
+  paymentTotals = emptyCashSessionPaymentTotals(),
 ) {
   const expectedAmountCents = safeAmount(
     session.openingAmountCents + cashSales + cashOrderNet,
@@ -49,6 +54,7 @@ function cashSummary(
     openingAmountCents,
     cashSalesAmountCents: safeAmount(cashSales),
     cashOrderNetAmountCents: safeAmount(cashOrderNet),
+    paymentTotals,
     expectedAmountCents,
     countedAmountCents,
     differenceAmountCents:
@@ -82,30 +88,28 @@ export class CashSessionsService {
         skip,
         take: paginated ? HISTORY_PAGE_SIZE + 1 : undefined,
       });
-      const orderTotals = await this.cashOrderTotals(
-        tx,
-        paginated
-          ? [...(active ? [active.id] : []), ...history.map(({ id }) => id)]
-          : undefined,
-      );
+      const closed = paginated ? history.slice(0, HISTORY_PAGE_SIZE) : history;
+      const ids = [...(active ? [active.id] : []), ...closed.map(({ id }) => id)];
+      const now = new Date();
+      const orderTotals = await this.cashOrderTotals(tx, paginated ? ids : undefined);
+      const paymentTotals = await cashSessionPaymentTotals(tx, paginated ? ids : undefined, now);
       return {
         active: active
           ? cashSummary(
               active,
-              await this.cashSales(tx, active.openedAt, new Date()),
+              await this.cashSales(tx, active.openedAt, now),
               undefined,
               orderTotals.get(active.id),
+              paymentTotals.get(active.id),
             )
           : null,
-        history: (paginated
-          ? history.slice(0, HISTORY_PAGE_SIZE)
-          : history
-        ).map((session) =>
+        history: closed.map((session) =>
           cashSummary(
             session,
             undefined,
             undefined,
             orderTotals.get(session.id),
+            paymentTotals.get(session.id),
           ),
         ),
         hasMore: paginated && history.length > HISTORY_PAGE_SIZE,
@@ -150,15 +154,16 @@ export class CashSessionsService {
       });
       if (!session) throw new NotFoundException("No se encontró la caja.");
       const orderTotal = (await this.cashOrderTotals(tx, [id])).get(id);
+      const payments = (await cashSessionPaymentTotals(tx, [id], closedAt)).get(id);
       if (!changed.count) {
         if (session.countedAmountCents === counted)
-          return cashSummary(session, undefined, undefined, orderTotal);
+          return cashSummary(session, undefined, undefined, orderTotal, payments);
         throw new ConflictException("La caja ya está cerrada.");
       }
       const cashSales = await this.cashSales(tx, session.openedAt, closedAt);
       const excess = counted - session.openingAmountCents;
       const transferred = excess > 0n ? excess : 0n;
-      const summary = cashSummary(session, cashSales, transferred, orderTotal);
+      const summary = cashSummary(session, cashSales, transferred, orderTotal, payments);
       await tx.cashSession.update({
         where: { id },
         data: { cashSalesAmountCents: cashSales },

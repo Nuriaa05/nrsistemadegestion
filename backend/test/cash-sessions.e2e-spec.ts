@@ -143,6 +143,113 @@ describe("Caja diaria", () => {
     expect((await administrative().expect(200)).body).toEqual(after);
   });
 
+  it("separa las transferencias y el crédito del efectivo y revisa su facturación", async () => {
+    const { body: opened } = await open(5000).expect(201);
+    const before = new Date(Date.parse(opened.openedAt) - 1000);
+    const recordSale = (
+      number: string,
+      paymentMethodName: string,
+      totalAmountCents: number,
+      date = new Date(),
+    ) =>
+      db.prisma.sale.create({
+        data: {
+          number,
+          date,
+          deliveryStatus: "Entregado",
+          status: "Confirmada",
+          paymentMethodName,
+          subtotalAmountCents: totalAmountCents,
+          totalAmountCents,
+        },
+      });
+    await recordSale("CONTROL-ANTERIOR", "Transferencia", 50_000, before);
+    const transfer = await recordSale("CONTROL-TRANSF", "Transferencia", 11_000);
+    const credit = await recordSale("CONTROL-CREDITO", "Tarjeta crédito cuotas", 21_000);
+    await recordSale("CONTROL-DEBITO", "Tarjeta débito", 8000);
+    await recordSale("CONTROL-QR", "QR", 7000);
+    const mixed = await recordSale("CONTROL-MIXTO", "Combinado", 10_000);
+    await db.prisma.collection.createMany({
+      data: [
+        { paymentMethodId: "pm2", paymentMethodName: "Transferencia", amountCents: 3000 },
+        { paymentMethodId: "pm6", paymentMethodName: "Tarjeta crédito", amountCents: 7000 },
+      ].map((part) => ({
+        ...part,
+        id: `control-${part.paymentMethodId}`,
+        saleId: mixed.id,
+        date: "2026-12-15",
+        kind: "Immediate",
+      })),
+    });
+    const orderSale = await recordSale("CONTROL-PEDIDO", "Tarjeta crédito", 5500);
+    await db.prisma.salesOrder.create({
+      data: {
+        number: "CONTROL-1",
+        operationId: "control-pedido",
+        operationPayload: "{}",
+        customerName: "Cliente de prueba",
+        customerPhone: "",
+        status: "Completed",
+        totalAmountCents: 5500,
+        pricingSnapshot: "{}",
+        saleId: orderSale.id,
+        payments: {
+          create: [
+            {
+              kind: "OrderDeposit",
+              amountCents: 1500,
+              paymentMethodId: "pm2",
+              paymentMethodName: "Transferencia",
+              createdAt: before,
+            },
+            {
+              kind: "OrderBalance",
+              amountCents: 4000,
+              paymentMethodId: "pm6",
+              paymentMethodName: "Tarjeta crédito",
+            },
+          ],
+        },
+      },
+    });
+    const authorize = (saleId: string, environment: string, number: number) =>
+      db.prisma.fiscalDocument.create({
+        data: {
+          saleId,
+          environment,
+          type: 11,
+          issuerCuit: "30000000007",
+          pointOfSale: 5,
+          status: "authorized",
+          snapshot: "{}",
+          number,
+          cae: "74000000000001",
+          caeExpiresAt: "2026-12-25",
+        },
+      });
+    await authorize(transfer.id, "production", 101);
+    await authorize(credit.id, "homologation", 102);
+    const expected = {
+      transfer: { amountCents: 14_000, unbilledAmountCents: 3000 },
+      credit: { amountCents: 32_000, unbilledAmountCents: 32_000 },
+    };
+    expect((await list().expect(200)).body.active).toMatchObject({
+      expectedAmountCents: 5000,
+      paymentTotals: expected,
+    });
+    const { body: closed } = await close(opened.id, 5000).expect(200);
+    expect(closed).toMatchObject({
+      differenceAmountCents: 0,
+      transferredAmountCents: 0,
+      paymentTotals: expected,
+    });
+    await authorize(credit.id, "production", 103);
+    expect((await list().expect(200)).body.history[0].paymentTotals).toEqual({
+      ...expected,
+      credit: { amountCents: 32_000, unbilledAmountCents: 11_000 },
+    });
+  });
+
   it("registra egresos sin duplicarlos y solo permite gastar el saldo disponible", async () => {
     const { body: opened } = await open(0).expect(201);
     await close(opened.id, 100_000).expect(200);
