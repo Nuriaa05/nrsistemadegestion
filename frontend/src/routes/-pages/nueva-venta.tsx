@@ -9,6 +9,7 @@ import { priceListsRepository } from "@/lib/repositories/price-lists-repository"
 import { pricingContextLabel } from "@/lib/price-lists";
 import { getResolvedItemPrice, hasCurrentPricing } from "@/lib/sale-wholesale";
 import { SaleCustomerFields } from "@/components/sale-customer-fields";
+import { SaleReceiptDocument } from "@/components/sale-receipt-document";
 import {
   CombinedSalePaymentFields,
   CombinedSalePaymentSummary,
@@ -28,7 +29,12 @@ import { ProductCatalogDialog } from "@/components/product-catalog-dialog";
 import { useProductCatalog } from "@/lib/use-product-catalog";
 import { SaleItemPriceEditor } from "@/components/sale-item-price-editor";
 import { Card, CardToolbar } from "@/components/ui/card";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { SaleFiscalDialog } from "@/components/sale-fiscal-dialog";
 import { InvoiceWhatsAppDialog } from "@/components/invoice-whatsapp-dialog";
 import { billing } from "@/lib/billing";
@@ -72,18 +78,13 @@ import {
   type SaleCatalogItem,
   type SaleQuote,
 } from "@/lib/contracts";
-import { formatARS, formatReceiptDateTimeAR } from "@/lib/formatters";
+import { formatARS } from "@/lib/formatters";
 import {
   formatAmountCentsAsARS,
   pesosToAmountCents,
   retailPriceAmountCents,
   saleRoundingAmountCents,
 } from "@/lib/money";
-import {
-  RECEIPT_FINAL_RULE,
-  buildReceiptHeaderLines,
-  getReceiptFooter,
-} from "@/lib/receipt-view";
 import {
   addOrIncrementLine,
   adjustLineQuantity,
@@ -121,7 +122,7 @@ import {
   stockRepository,
 } from "@/lib/repositories";
 import { isScannerSubmitKey } from "@/lib/scanner-input";
-import { printReceiptBySaleId } from "@/lib/desktop-printer";
+import { fetchSaleReceipt, printReceiptBySaleId } from "@/lib/desktop-printer";
 import {
   CheckCircle2,
   Clock,
@@ -275,6 +276,13 @@ export function NuevaVenta() {
   const [customerFieldsKey, setCustomerFieldsKey] = useState(0);
   const [confirmed, setConfirmed] = useState(false);
   const [confirmedSale, setConfirmedSale] = useState<Sale | null>(null);
+  const receiptPreview = useQuery({
+    queryKey: ["sales", "receipt", confirmedSale?.id],
+    queryFn: confirmedSale
+      ? () => fetchSaleReceipt(confirmedSale.id)
+      : skipToken,
+    retry: false,
+  });
   const confirmedBilling = useQuery({
     queryKey: ["billing", "sale", confirmedSale?.id],
     queryFn: () => billing.sale(confirmedSale!.id),
@@ -1076,13 +1084,6 @@ export function NuevaVenta() {
       </AppShell>
     );
   }
-
-  const receiptHeaderLines = settingsQuery.data
-    ? buildReceiptHeaderLines(settingsQuery.data)
-    : ["Comprobante de venta"];
-  const receiptFooter = getReceiptFooter(
-    settingsQuery.data?.receipt ?? { header: "", footer: "" },
-  );
 
   const addProduct = (p: SaleCatalogItem) => {
     if (locked) return;
@@ -1907,183 +1908,46 @@ export function NuevaVenta() {
             </div>
           </Card>
 
-          {locked ? (
-            <Card className="app-card-body">
-              <h2 className="mb-3 app-card-title font-semibold">
-                Comprobante de venta
-              </h2>
-              <div
-                className={cn(
-                  "receipt-preview bg-white border border-dashed border-border rounded-md p-4 font-mono text-[11px] text-foreground leading-5",
-                  cancelled && "opacity-60",
-                )}
-              >
-                <div className="text-center font-semibold text-sm">
-                  {receiptHeaderLines[0]}
-                </div>
-                {receiptHeaderLines.slice(1).map((line) => (
-                  <div key={line} className="text-center text-muted-foreground">
-                    {line}
-                  </div>
-                ))}
-                <div className="border-t border-dashed border-border my-2" />
-                <div className="flex justify-between">
-                  <span>Comp.</span>
-                  <span>{receiptNumber}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Fecha</span>
-                  <span>{formatReceiptDateTimeAR(confirmedSale?.date)}</span>
-                </div>
-                <div className="border-t border-dashed border-border my-2" />
-                {settingsQuery.data?.wholesaleEnabled === true && (
-                  <p>
-                    {pricingContextLabel(
-                      confirmedSale
-                        ? confirmedSale.pricingSnapshot
-                        : previewQuery.data,
-                    )}
-                  </p>
-                )}
-                {displayLines.map((l) => {
-                  const product = l.product;
-                  const showComboComponents =
-                    product.itemType === "Combo" &&
-                    settingsQuery.data?.comboTicketMode ===
-                      "ComboWithComponents";
-
-                  return (
+          {locked && confirmedSale && (
+            <Card className="overflow-hidden">
+              {receiptPreview.data ? (
+                <SaleReceiptDocument
+                  receipt={receiptPreview.data}
+                  comboTicketMode={
+                    settingsQuery.data?.comboTicketMode ?? "ComboLine"
+                  }
+                />
+              ) : (
+                <div className="app-card-body space-y-2">
+                  <h2 className="app-card-title font-semibold">
+                    Comprobante {receiptNumber}
+                  </h2>
+                  {receiptPreview.isError ? (
                     <div
-                      key={getCartItemKey(l.product)}
-                      className="space-y-0.5"
+                      className="flex flex-wrap items-center gap-3"
+                      role="alert"
                     >
-                      <div className="flex justify-between gap-2">
-                        <span className="truncate">
-                          {l.qty}x {l.product.name}
-                        </span>
-                        <span className="tabular-nums">
-                          {formatARS(l.product.price * l.qty)}
-                        </span>
-                      </div>
-                      {showComboComponents &&
-                        product.items.map((item) => (
-                          <div
-                            key={item.productId}
-                            className="pl-3 text-muted-foreground"
-                          >
-                            {item.qty * l.qty}x {item.productName}
-                          </div>
-                        ))}
+                      <p>No se pudo cargar el comprobante.</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void receiptPreview.refetch()}
+                      >
+                        Reintentar
+                      </Button>
                     </div>
-                  );
-                })}
-                <div className="border-t border-dashed border-border my-2" />
-                {pricing &&
-                  ((pricing.discount ?? 0) > 0 ||
-                    (pricing.surcharge ?? 0) > 0 ||
-                    rounding !== 0) && (
-                    <div className="flex justify-between">
-                      <span>Subtotal</span>
-                      <span className="tabular-nums">
-                        {formatARS(pricing.subtotal)}
-                      </span>
-                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground" role="status">
+                      Cargando comprobante…
+                    </p>
                   )}
-                {(pricing?.discount ?? 0) > 0 && pricing?.couponCode && (
-                  <div className="flex justify-between gap-2">
-                    <span className="truncate">Cupón {pricing.couponCode}</span>
-                    <span className="tabular-nums">
-                      -{formatARS(pricing.discount)}
-                    </span>
-                  </div>
-                )}
-                {(pricing?.surcharge ?? 0) > 0 && (
-                  <div className="flex justify-between gap-2">
-                    <span className="truncate">
-                      {pricing?.finance?.payments
-                        ? "Recargo"
-                        : `Recargo ${basisPointsToPercentInput(pricing?.surchargeBasisPoints ?? 0)}%`}
-                    </span>
-                    <span className="tabular-nums">
-                      {formatARS(pricing?.surcharge ?? 0)}
-                    </span>
-                  </div>
-                )}
-                {rounding !== 0 && (
-                  <div className="flex justify-between gap-2">
-                    <span>Redondeo</span>
-                    <span>{formatAmountCentsAsARS(rounding)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between font-semibold">
-                  <span>TOTAL</span>
-                  <span className="tabular-nums">{formatARS(saleTotal)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span>Pago</span>
-                  <span>{paymentLabel || "Sin método"}</span>
-                </div>
-                {pricing?.finance?.payments && (
-                  <CombinedSalePaymentSummary
-                    payments={pricing.finance.payments}
-                  />
-                )}
-                {pricing?.finance?.paymentTerms === "DirectInstallments" ? (
-                  <div className="my-2 border-y border-dashed border-border py-2">
-                    <div>
-                      Anticipo:{" "}
-                      {formatARS(pricing.finance.upfrontAmountCents / 100)}
-                    </div>
-                    <div>
-                      Saldo en cuotas:{" "}
-                      {formatARS(pricing.finance.financedAmountCents / 100)}
-                    </div>
-                    {pricing.finance.installments.map((item) => (
-                      <div key={item.number}>
-                        Cuota {item.number} · {item.dueDate} ·{" "}
-                        {formatARS(item.amountCents / 100)}
-                      </div>
-                    ))}
-                  </div>
-                ) : pricing?.finance?.cardPlan ? (
-                  <div className="my-2 border-y border-dashed border-border py-2">
-                    {pricing.finance.cardPlan.installmentCount} cuotas con
-                    tarjeta · {pricing.finance.cardPlan.processor}
-                  </div>
-                ) : null}
-                {pricing?.cashReceived != null && (
-                  <div className="flex justify-between">
-                    <span>Recibido</span>
-                    <span>{formatARS(pricing.cashReceived)}</span>
-                  </div>
-                )}
-                {pricing?.change != null && (
-                  <div className="flex justify-between">
-                    <span>Vuelto</span>
-                    <span>{formatARS(pricing.change)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <span>Entrega</span>
-                  <span>{delivery}</span>
-                </div>
-                {cancelled && (
-                  <div className="text-center mt-2 text-destructive font-semibold">
-                    ** VENTA ANULADA **
-                  </div>
-                )}
-                <div className="text-center mt-2 text-muted-foreground">
-                  {receiptFooter}
-                </div>
-                <div
-                  className="text-center mt-1 text-muted-foreground"
-                  aria-hidden="true"
-                >
-                  {RECEIPT_FINAL_RULE}
-                </div>
-              </div>
+              )}
               {confirmed && !cancelled && (
-                <div className="mt-3 text-xs text-success">
+                <div
+                  className="border-t border-border px-4 py-3 text-xs text-success"
+                  role="status"
+                >
                   ✓ Venta {receiptNumber} confirmada.{" "}
                   {delivery === "Entregado"
                     ? "Stock actualizado."
@@ -2091,7 +1955,10 @@ export function NuevaVenta() {
                 </div>
               )}
               {cancelled && (
-                <div className="mt-3 text-xs text-destructive">
+                <div
+                  className="border-t border-border px-4 py-3 text-xs text-destructive"
+                  role="status"
+                >
                   ✕ Venta {receiptNumber} anulada.{" "}
                   {consumesSheets
                     ? "Se registraron las láminas cortadas como descarte."
@@ -2102,7 +1969,7 @@ export function NuevaVenta() {
                 </div>
               )}
             </Card>
-          ) : null}
+          )}
         </div>
       </fieldset>
 

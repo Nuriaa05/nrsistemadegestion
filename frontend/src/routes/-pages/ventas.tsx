@@ -177,7 +177,7 @@ export function VentasPage() {
   const [quick, setQuick] = useState<DeliveryFilter>(search.entrega ?? "all");
   const [viewing, setViewing] = useState<Sale | null>(null);
   const receiptPreview = useQuery({
-    queryKey: ["sale-receipt-preview", viewing?.id],
+    queryKey: ["sales", "receipt", viewing?.id],
     queryFn: viewing ? () => fetchSaleReceipt(viewing.id) : skipToken,
     retry: false,
   });
