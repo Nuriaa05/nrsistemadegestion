@@ -91,7 +91,8 @@ export function validateRecipient(
       vatCondition: 5,
       documentType: 99,
       documentNumber: "0",
-      name: "Consumidor final",
+      name: name || "Consumidor final",
+      ...(address ? { address } : {}),
     };
   }
   const taxId = [80, 86, 87].includes(recipient.documentType);

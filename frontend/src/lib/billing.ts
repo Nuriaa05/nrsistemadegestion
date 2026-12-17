@@ -1,5 +1,6 @@
 import { apiClient, getApiBaseUrl } from "@/lib/api-client";
 import { demoPrintUrl } from "@/lib/demo/demo-api";
+import type { Sale } from "@/lib/contracts";
 
 export type FiscalEnvironment = "homologation" | "production";
 export type FiscalIssuer = {
@@ -178,12 +179,12 @@ export type BatchInvoiceResult = {
 };
 
 export async function issueSelectedInvoices(
-  saleIds: string[],
+  sales: ReadonlyArray<Pick<Sale, "id" | "customerName">>,
   review: InvoiceReview,
 ): Promise<BatchInvoiceResult[]> {
   const results: BatchInvoiceResult[] = [];
   let interrupted = false;
-  for (const saleId of saleIds) {
+  for (const { id: saleId, customerName } of sales) {
     if (interrupted) {
       results.push({ saleId, status: "not-issued" });
       continue;
@@ -194,7 +195,10 @@ export async function issueSelectedInvoices(
         crypto.randomUUID(),
         review.environment,
         review.issueDate,
-        unidentifiedConsumer,
+        {
+          ...unidentifiedConsumer,
+          name: customerName?.trim() || undefined,
+        },
       );
       results.push({
         saleId,

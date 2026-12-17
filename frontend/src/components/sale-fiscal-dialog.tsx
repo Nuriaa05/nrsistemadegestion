@@ -51,7 +51,9 @@ function InvoiceReview({
     initial?.documentNumber === "0" ? "" : (initial?.documentNumber ?? ""),
   );
   const [name, setName] = useState(
-    (initial?.documentType !== 99 ? initial?.name : undefined) ??
+    (initial?.documentType === 99 && initial.name === "Consumidor final"
+      ? undefined
+      : initial?.name) ??
       details.customerName ??
       "",
   );
@@ -120,8 +122,8 @@ function InvoiceReview({
       vatCondition: condition,
       documentType: type,
       documentNumber: identified ? documentNumber : "0",
-      name: identified ? name : undefined,
-      address: identified ? address.trim() || undefined : undefined,
+      name: name.trim() || undefined,
+      address: address.trim() || undefined,
     });
   }
   return (
@@ -238,7 +240,7 @@ function InvoiceReview({
               required
             >
               {condition === 5 && !requiresId && (
-                <option value={99}>Sin identificar</option>
+                <option value={99}>Sin documento</option>
               )}
               <option value={80}>CUIT</option>
               {condition === 5 && (
@@ -251,91 +253,89 @@ function InvoiceReview({
             </select>
           </div>
           {identified && (
-            <>
-              <div
-                className={
-                  type === 80 ? "grid gap-2 sm:col-span-2" : "grid gap-2"
-                }
-              >
-                <Label htmlFor="fiscal-recipient-number">
-                  {type === 80 ? "CUIT" : "Número de documento"}
-                </Label>
-                <div className="flex flex-wrap gap-2">
-                  <Input
-                    id="fiscal-recipient-number"
-                    name="number"
-                    className="min-w-32 flex-1"
-                    inputMode="numeric"
-                    maxLength={16}
-                    required
-                    value={documentNumber}
-                    onChange={(event) =>
-                      changeDocumentNumber(event.target.value)
-                    }
-                  />
-                  {type === 80 && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!canLookup}
-                      onClick={searchRecipient}
-                    >
-                      <Search aria-hidden="true" />
-                      {lookup.isPending
-                        ? "Buscando…"
-                        : demoMode
-                          ? "Cargar datos ficticios"
-                          : "Buscar en ARCA"}
-                    </Button>
-                  )}
-                </div>
-                {type === 80 && lookup.error && (
-                  <p className="text-sm text-destructive" role="alert">
-                    {lookup.error.message} Podés continuar con la carga manual.
-                  </p>
-                )}
-                {type === 80 && lookup.data && (
-                  <p className="text-sm text-muted-foreground" role="status">
-                    {demoMode
-                      ? "Receptor ficticio de la demo."
-                      : "Datos consultados en ARCA. Revisalos antes de emitir."}
-                    {!lookup.data.address && " Completá el domicilio."}
-                    {!valid && " Seleccioná la condición frente al IVA."}
-                  </p>
-                )}
-              </div>
-              <div
-                className={
-                  type === 80 ? "grid gap-2 sm:col-span-2" : "grid gap-2"
-                }
-              >
-                <Label htmlFor="fiscal-recipient-name">
-                  Nombre o razón social
-                </Label>
+            <div
+              className={
+                type === 80 ? "grid gap-2 sm:col-span-2" : "grid gap-2"
+              }
+            >
+              <Label htmlFor="fiscal-recipient-number">
+                {type === 80 ? "CUIT" : "Número de documento"}
+              </Label>
+              <div className="flex flex-wrap gap-2">
                 <Input
-                  id="fiscal-recipient-name"
-                  name="name"
-                  maxLength={150}
+                  id="fiscal-recipient-number"
+                  name="number"
+                  className="min-w-32 flex-1"
+                  inputMode="numeric"
+                  maxLength={16}
                   required
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
+                  value={documentNumber}
+                  onChange={(event) => changeDocumentNumber(event.target.value)}
                 />
+                {type === 80 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!canLookup}
+                    onClick={searchRecipient}
+                  >
+                    <Search aria-hidden="true" />
+                    {lookup.isPending
+                      ? "Buscando…"
+                      : demoMode
+                        ? "Cargar datos ficticios"
+                        : "Buscar en ARCA"}
+                  </Button>
+                )}
               </div>
-              <div className="grid gap-2 sm:col-span-2">
-                <Label htmlFor="fiscal-recipient-address">
-                  {requiresAddress ? "Domicilio" : "Domicilio (opcional)"}
-                </Label>
-                <Input
-                  id="fiscal-recipient-address"
-                  name="address"
-                  maxLength={230}
-                  required={requiresAddress}
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                />
-              </div>
-            </>
+              {type === 80 && lookup.error && (
+                <p className="text-sm text-destructive" role="alert">
+                  {lookup.error.message} Podés continuar con la carga manual.
+                </p>
+              )}
+              {type === 80 && lookup.data && (
+                <p className="text-sm text-muted-foreground" role="status">
+                  {demoMode
+                    ? "Receptor ficticio de la demo."
+                    : "Datos consultados en ARCA. Revisalos antes de emitir."}
+                  {!lookup.data.address && " Completá el domicilio."}
+                  {!valid && " Seleccioná la condición frente al IVA."}
+                </p>
+              )}
+            </div>
           )}
+          <div
+            className={
+              !identified || type === 80
+                ? "grid gap-2 sm:col-span-2"
+                : "grid gap-2"
+            }
+          >
+            <Label htmlFor="fiscal-recipient-name">
+              {identified ? "Nombre o razón social" : "Nombre (opcional)"}
+            </Label>
+            <Input
+              id="fiscal-recipient-name"
+              name="name"
+              maxLength={150}
+              required={identified}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </div>
+          <div className="grid gap-2 sm:col-span-2">
+            <Label htmlFor="fiscal-recipient-address">
+              {requiresAddress ? "Domicilio" : "Domicilio (opcional)"}
+            </Label>
+            <Input
+              id="fiscal-recipient-address"
+              name="address"
+              maxLength={230}
+              required={requiresAddress}
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          </div>
         </fieldset>
       )}
       <div className="flex justify-end">

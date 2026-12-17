@@ -8,6 +8,24 @@ describe("validateRecipient", () => {
     name: "Cliente de prueba",
   };
 
+  it("conserva el nombre y el domicilio informados sin documento", () => {
+    const withoutId = { vatCondition: 5, documentType: 99, documentNumber: "0" };
+    const buyer = {
+      ...withoutId,
+      name: " Cliente de prueba ",
+      address: " Calle de prueba 1 ",
+    };
+    expect(validateRecipient(buyer, 10_000)).toEqual({
+      ...withoutId,
+      name: "Cliente de prueba",
+      address: "Calle de prueba 1",
+    });
+    expect(validateRecipient(withoutId, 10_000).name).toBe("Consumidor final");
+    expect(() => validateRecipient(buyer, 1_000_000_000)).toThrow(
+      "Identificá al receptor con su documento.",
+    );
+  });
+
   it("accepts an identified consumer without an address", () => {
     expect(validateRecipient(consumer, 1_000_000_000)).toMatchObject({
       documentType: 96,

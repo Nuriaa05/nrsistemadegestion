@@ -10,6 +10,11 @@ const review = {
   environment: "homologation" as const,
   issueDate: "2026-12-01",
 };
+const sales = [
+  { id: "one", customerName: " Ana Prueba " },
+  { id: "two", customerName: undefined },
+  { id: "three", customerName: "Martín Prueba" },
+];
 const authorized: FiscalDocument = {
   id: "invoice-1",
   status: "authorized",
@@ -43,14 +48,26 @@ describe("facturación de ventas", () => {
         number: null,
       });
 
-    await expect(
-      issueSelectedInvoices(["one", "two", "three"], review),
-    ).resolves.toMatchObject([
+    await expect(issueSelectedInvoices(sales, review)).resolves.toMatchObject([
       { saleId: "one", status: "authorized" },
       { saleId: "two", status: "pending" },
       { saleId: "three", status: "not-issued" },
     ]);
     expect(issue.mock.calls.map(([id]) => id)).toEqual(["one", "two"]);
+    expect(issue.mock.calls.map(([, , , , recipient]) => recipient)).toEqual([
+      {
+        vatCondition: 5,
+        documentType: 99,
+        documentNumber: "0",
+        name: "Ana Prueba",
+      },
+      {
+        vatCondition: 5,
+        documentType: 99,
+        documentNumber: "0",
+        name: undefined,
+      },
+    ]);
   });
 
   it("conserva el resultado de las facturas ya emitidas si se corta la conexión", async () => {
@@ -58,9 +75,7 @@ describe("facturación de ventas", () => {
       .mockResolvedValueOnce(authorized)
       .mockRejectedValueOnce(new Error("Sin conexión"));
 
-    await expect(
-      issueSelectedInvoices(["one", "two", "three"], review),
-    ).resolves.toMatchObject([
+    await expect(issueSelectedInvoices(sales, review)).resolves.toMatchObject([
       { saleId: "one", status: "authorized" },
       { saleId: "two", status: "failed", message: "Sin conexión" },
       { saleId: "three", status: "not-issued" },

@@ -254,8 +254,8 @@ export function demoPrintUrl(kind: "fiscal" | "order", id: string) {
       price: line.unitPriceAmountCents,
     })) ??
     [];
-  const customer =
-    sale?.customerName ?? order?.customerName ?? "Consumidor final";
+  const recipient = fiscal?.document.snapshot.recipient;
+  const customer = recipient?.name ?? order?.customerName ?? "Consumidor final";
   const shipping = shippingDetailFields
     .map(({ key, label }) => {
       const value = order?.shipping?.[key];
@@ -271,6 +271,7 @@ export function demoPrintUrl(kind: "fiscal" | "order", id: string) {
     aside{border:2px solid #3948d4;padding:12px;font-weight:bold}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd}</style>
     <aside>DEMOSTRACIÓN · SIN VALIDEZ FISCAL</aside><h1>${title} de muestra</h1>
     <p>NR Sistema de Gestión · ${escapeHtml(number)}</p><p>${escapeHtml(customer)}</p>
+    ${recipient?.address ? `<p>${escapeHtml(recipient.address)}</p>` : ""}
     ${shipping}
     ${order?.pickupDate ? `<p>Fecha de retiro ${escapeHtml(formatOrderPickupDate(order.pickupDate))}</p>` : ""}
     <table><thead><tr><th>Producto</th><th>Cant.</th><th>Precio unitario</th></tr></thead>

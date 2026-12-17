@@ -1190,7 +1190,13 @@ function issueFiscalDocument(
       "Seleccioná un receptor de ejemplo identificado para emitir.",
     );
   }
-  let sampleRecipient = identified ? fiscalRecipient : unidentifiedConsumer;
+  let sampleRecipient = identified
+    ? fiscalRecipient
+    : {
+        ...unidentifiedConsumer,
+        name: stringValue(recipient.name) || "Consumidor final",
+        address: stringValue(recipient.address) || undefined,
+      };
   if (
     identified &&
     recipient.vatCondition === 5 &&

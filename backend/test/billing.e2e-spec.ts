@@ -258,13 +258,17 @@ describe("Facturación C", () => {
       })
       .expect(201);
 
-  const sendInvoice = (saleId: string, operationId: string) =>
+  const sendInvoice = (
+    saleId: string,
+    operationId: string,
+    buyer?: { name: string; address: string },
+  ) =>
     request(app.getHttpServer())
       .post(`/api/billing/sales/${saleId}/invoice`)
       .send({
         operationId,
         environment: "homologation",
-        recipient: { vatCondition: 5, documentType: 99, documentNumber: "0" },
+        recipient: { vatCondition: 5, documentType: 99, documentNumber: "0", ...buyer },
       });
 
   it.each([false, true])(
@@ -437,7 +441,8 @@ describe("Facturación C", () => {
     enableBilling();
     const { body: sale } = await createSale();
     arca.issue.mockRejectedValueOnce(new Error("La respuesta se perdió"));
-    const attempt = await sendInvoice(sale.id, "cut-invoice-1").expect(200);
+    const buyer = { name: "Cliente <Prueba>", address: "Pasaje de prueba 114" };
+    const attempt = await sendInvoice(sale.id, "cut-invoice-1", buyer).expect(200);
     expect(attempt.body).toMatchObject({ status: "pending", cae: null });
     const anotherSale = await createSale();
     await sendInvoice(anotherSale.body.id, "cut-invoice-2").expect(409);
@@ -460,7 +465,10 @@ describe("Facturación C", () => {
     expect(confirmed.body).toMatchObject({
       status: "authorized",
       number: "00008-00000001",
-      snapshot: { totalAmountCents: sale.totalAmountCents },
+      snapshot: {
+        totalAmountCents: sale.totalAmountCents,
+        recipient: { documentType: 99, documentNumber: "0", ...buyer },
+      },
     });
     expect(arca.issue).toHaveBeenCalledTimes(1);
     const printed = await request(app.getHttpServer())
@@ -469,6 +477,8 @@ describe("Facturación C", () => {
     expect(printed.text).toContain("HOMOLOGACIÓN");
     expect(printed.text).toContain(authorization.cae);
     expect(printed.text).toContain("data:image/png;base64");
+    expect(printed.text).toContain("Cliente &lt;Prueba&gt;");
+    expect(printed.text).toContain(buyer.address);
 
     const pdf = await request(app.getHttpServer())
       .get(`/api/billing/documents/${confirmed.body.id}/pdf`)

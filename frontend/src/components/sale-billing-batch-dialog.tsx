@@ -35,11 +35,7 @@ export function SaleBillingBatchDialog({
 }) {
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: () =>
-      issueSelectedInvoices(
-        sales.map((sale) => sale.id),
-        review,
-      ),
+    mutationFn: () => issueSelectedInvoices(sales, review),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["sales"] });
       void queryClient.invalidateQueries({ queryKey: ["billing", "sale"] });
@@ -72,9 +68,9 @@ export function SaleBillingBatchDialog({
         </DialogHeader>
         {!mutation.data && (
           <p className="text-sm">
-            Se enviará una Factura C por venta a Consumidor Final sin
-            identificar. Si una venta necesita datos fiscales del cliente,
-            facturala desde su menú individual.
+            Se emitirá una Factura C por venta como Consumidor Final, con el
+            nombre registrado si lo hay. Para agregar un documento o elegir otra
+            condición de IVA, facturá desde el menú de cada venta.
           </p>
         )}
         <div className="max-h-[45vh] overflow-y-auto rounded-md border">

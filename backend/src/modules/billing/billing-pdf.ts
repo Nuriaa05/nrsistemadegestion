@@ -84,8 +84,8 @@ export async function fiscalDocumentPdf(document: PrintableFiscalDocument) {
     text(
       `${fiscalRecipientDocumentLabel(recipient.documentType)} ${recipient.documentNumber}`,
     );
-    if (recipient.address) text(recipient.address);
   }
+  if (recipient.address) text(recipient.address);
   text(`Condición de venta · ${data.payment}`);
   if (data.associated) {
     text(
