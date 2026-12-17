@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  buildBrowserReceiptHtml,
   getPrinterSelectionValue,
   printReceiptBySaleId,
   saveReceiptPdfBySaleId,
   toPrinterSettingsPayload,
 } from "./desktop-printer";
+import { buildBrowserReceiptHtml } from "./sale-receipt-print";
 
 describe("desktop printer frontend helpers", () => {
   const originalFetch = globalThis.fetch;
@@ -148,6 +148,8 @@ describe("desktop printer frontend helpers", () => {
             date: "2026-06-30T06:58:00.000Z",
             deliveryStatus: "Entregado",
             payment: "Efectivo",
+            customerName: "Ana <Prueba>",
+            customerPhone: "3624123456",
             couponCode: "VERANO10",
             surchargeBasisPoints: 250,
           },
@@ -160,7 +162,8 @@ describe("desktop printer frontend helpers", () => {
             {
               itemType: "Product",
               name: "Burga",
-              qty: 1,
+              qty: 2,
+              unitPriceAmountCents: 500000,
               lineTotalAmountCents: 1000000,
             },
           ],
@@ -188,20 +191,22 @@ describe("desktop printer frontend helpers", () => {
     });
 
     expect(currentPagePrint).not.toHaveBeenCalled();
-    expect(open).toHaveBeenCalledWith("", "_blank", "width=360,height=720");
+    expect(open).toHaveBeenCalledWith("", "_blank", "width=880,height=720");
     expect(write).toHaveBeenCalledOnce();
     const html = String(write.mock.calls[0]?.[0]);
-    expect(html).toContain(
-      '<div class="center strong">Lozano Congelados</div><div class="center">Av. Cabildo 2450</div>',
-    );
+    expect(html).toContain("<h1>Comprobante 000009</h1>");
+    expect(html).toContain("<p>Lozano Congelados</p><p>Av. Cabildo 2450</p>");
     expect(html).not.toContain(">LOZANO</div>");
-    expect(html).toContain("000009");
+    expect(html).toContain("<strong>Cliente</strong> Ana &lt;Prueba&gt;");
+    expect(html).toContain("<strong>Celular</strong> 3624123456");
     expect(html).toContain(
       "<strong>Domicilio</strong> Pasaje &lt;Prueba&gt; 114",
     );
     expect(html).toContain("<strong>Código postal</strong> H3500");
     expect(html).toContain("<strong>Provincia</strong> Chaco");
-    expect(html).toContain("1x Burga");
+    expect(html).toContain(
+      '<th scope="col">Producto</th><th scope="col">Cantidad</th><th scope="col">Precio unitario</th><th scope="col">Importe</th>',
+    );
     expect(html).toContain("Subtotal");
     expect(html).toContain("Cupón VERANO10");
     expect(html).toContain("Recargo 2,5%");
@@ -213,14 +218,12 @@ describe("desktop printer frontend helpers", () => {
     expect(compactCurrencyHtml).toContain("$225");
     expect(compactCurrencyHtml).toContain("$9.225");
     expect(compactCurrencyHtml).toContain("$775");
-    expect(html).toContain(
-      'Comprobante interno</div><div class="receipt-final-rule"',
+    expect(compactCurrencyHtml).toContain(
+      "<tr><td>Burga</td><td>2</td><td>$5.000</td><td>$10.000</td></tr>",
     );
-    expect(html).toMatch(
-      /class="receipt-final-rule" aria-hidden="true">-{8,}<\/div><div class="receipt-bottom-feed"/,
-    );
-    expect(html).toContain('class="receipt-bottom-feed"');
-    expect(html).toContain(".receipt-bottom-feed { height: 10mm;");
+    expect(html).toContain("<p>Gracias por su compra</p>");
+    expect(html).toContain("<p>Comprobante interno</p>");
+    expect(html).not.toContain("58mm");
     expect(html).not.toContain("Nueva venta");
     expect(html).not.toContain("localhost:8080/nueva-venta");
     expect(print).toHaveBeenCalledOnce();
@@ -270,20 +273,48 @@ function mockJsonResponse(payload: unknown): Response {
   } as Response;
 }
 
-it("prints original fixed installments and upfront without treating debt as cash paid", async () => {
-  const { renderFinanceReceiptLines } = await import("./desktop-printer");
-  const lines = renderFinanceReceiptLines({
-    paymentTerms: "DirectInstallments",
-    upfrontAmountCents: 10000,
-    financedAmountCents: 20001,
-    installments: [
-      { number: 1, dueDate: "2026-11-30", amountCents: 10000 },
-      { number: 2, dueDate: "2026-12-31", amountCents: 10001 },
-    ],
-  }).join(" ");
-  expect(lines).toContain("Anticipo");
-  expect(lines).toContain("Financiado");
-  expect(lines).toContain("2026-11-30");
-  expect(lines).toContain("2026-12-31");
-  expect(lines).not.toContain("Vuelto");
+it("muestra las cuotas y señala una venta anulada en el documento compartido", () => {
+  const html = buildBrowserReceiptHtml(
+    {
+      business: { name: "NR", address: "", cuit: "", phone: "" },
+      receipt: { header: "", footer: "" },
+      sale: {
+        id: "sale-installments",
+        number: "000011",
+        date: "2026-06-30T06:58:00.000Z",
+        status: "Anulada",
+        deliveryStatus: "Entregado",
+        payment: "Cuotas directas",
+        couponCode: null,
+        surchargeBasisPoints: 0,
+        finance: {
+          paymentTerms: "DirectInstallments",
+          upfrontAmountCents: 10000,
+          financedAmountCents: 20001,
+          installments: [
+            { number: 1, dueDate: "2026-11-30", amountCents: 10000 },
+            { number: 2, dueDate: "2026-12-31", amountCents: 10001 },
+          ],
+        },
+      },
+      items: [],
+      totals: {
+        subtotalAmountCents: 30001,
+        discountAmountCents: 0,
+        netAmountCents: 30001,
+        surchargeAmountCents: 0,
+        totalAmountCents: 30001,
+        cashReceivedAmountCents: null,
+        changeAmountCents: null,
+      },
+      legend: "Comprobante interno",
+    },
+    "ComboLine",
+  );
+  expect(html).toContain("Anticipo");
+  expect(html).toContain("Financiado");
+  expect(html).toContain("2026-11-30");
+  expect(html).toContain("2026-12-31");
+  expect(html).toContain("Venta anulada");
+  expect(html).not.toContain("Vuelto");
 });

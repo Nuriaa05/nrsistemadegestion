@@ -1,0 +1,103 @@
+.sale-receipt {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: clamp(12px, 3vw, 24px);
+  background: #fff;
+  color: #17171b;
+  font:
+    15px/1.45 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.sale-receipt header {
+  padding: 12px 0 18px;
+  border-bottom: 2px solid;
+}
+
+.sale-receipt h1 {
+  margin: 0 0 8px;
+  font-size: clamp(1.25rem, 4vw, 1.875rem);
+  font-weight: 700;
+}
+
+.sale-receipt p {
+  margin: 4px 0;
+}
+
+.sale-receipt section {
+  margin-top: 20px;
+}
+
+.sale-receipt table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.sale-receipt th,
+.sale-receipt td {
+  padding: 10px 4px;
+  border-bottom: 1px solid #bbb;
+  text-align: right;
+  vertical-align: top;
+}
+
+.sale-receipt th:first-child,
+.sale-receipt td:first-child {
+  width: 45%;
+  padding-inline-start: 0;
+  text-align: left;
+}
+
+.sale-receipt td:not(:first-child) {
+  white-space: nowrap;
+}
+
+.sale-receipt dl {
+  max-width: 350px;
+  margin: 16px 0 0 auto;
+}
+
+.sale-receipt dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
+}
+
+.sale-receipt dd {
+  margin: 0;
+  text-align: right;
+}
+
+.sale-receipt small {
+  display: block;
+  color: #444;
+}
+
+.sale-receipt footer {
+  margin-top: 24px;
+}
+
+@media screen and (max-width: 480px) {
+  .sale-receipt table {
+    font-size: 12px;
+  }
+
+  .sale-receipt th {
+    overflow-wrap: normal;
+  }
+
+  .sale-receipt th:first-child,
+  .sale-receipt td:first-child {
+    width: 36%;
+  }
+}
+
+@media print {
+  .sale-receipt tr {
+    break-inside: avoid;
+  }
+}

@@ -2,10 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { salesRepository } from "./sales-repository";
 import { priceListsRepository } from "./price-lists-repository";
 import { collectionsRepository } from "./collections-repository";
-import {
-  buildBrowserReceiptHtml,
-  type SaleReceiptResponse,
-} from "../desktop-printer";
+import type { SaleReceiptResponse } from "../desktop-printer";
+import { buildBrowserReceiptHtml } from "../sale-receipt-print";
 const snapshot = {
   listId: "custom",
   listName: "Original <lista>",
@@ -104,7 +102,14 @@ describe("wholesale API and immutable receipt", () => {
         couponCode: null,
         surchargeBasisPoints: 0,
       },
-      items: [{ name: "Combo", qty: 1, lineTotalAmountCents: 1200 }],
+      items: [
+        {
+          name: "Combo",
+          qty: 1,
+          unitPriceAmountCents: 1200,
+          lineTotalAmountCents: 1200,
+        },
+      ],
       totals: {
         subtotalAmountCents: 1200,
         discountAmountCents: 0,
@@ -118,13 +123,13 @@ describe("wholesale API and immutable receipt", () => {
     } as SaleReceiptResponse;
     const html = buildBrowserReceiptHtml(receipt, "ComboLine");
     expect(html).toContain("Original &lt;lista&gt; · 6 unidades · Desde 5");
-    expect(html).toContain("TOTAL");
+    expect(html).toContain("<dt>Total</dt>");
     const retail = buildBrowserReceiptHtml(
       { ...receipt, wholesaleEnabled: false },
       "ComboLine",
     );
     expect(retail).not.toContain("Original &lt;lista&gt;");
-    expect(retail).toContain("TOTAL");
+    expect(retail).toContain("<dt>Total</dt>");
     const legacy = buildBrowserReceiptHtml(
       { ...receipt, sale: { ...receipt.sale, pricingSnapshot: null } },
       "ComboLine",

@@ -49,7 +49,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { type Sale } from "@/lib/contracts";
-import { shippingDetailFields } from "@/lib/customer-details";
+import { SaleReceiptDocument } from "@/components/sale-receipt-document";
 import {
   billing,
   fiscalEnvironmentLabel,
@@ -57,11 +57,6 @@ import {
   type BillingSettings,
 } from "@/lib/billing";
 import { formatARS, formatDateTimeAR } from "@/lib/formatters";
-import {
-  formatAmountCentsAsARS,
-  pesosToAmountCents,
-  saleRoundingAmountCents,
-} from "@/lib/money";
 import { shareableInvoice } from "@/lib/invoice-whatsapp";
 import {
   salesRepository,
@@ -72,14 +67,8 @@ import {
   formatCardPayment,
   getPaymentFilterOptions,
 } from "@/lib/payment-methods";
-import { basisPointsToPercentInput } from "@/lib/payment-pricing";
 import { SalePaymentCommission } from "@/components/sale-payment-commission";
 import { CombinedSalePaymentSummary } from "@/components/combined-sale-payment";
-import {
-  RECEIPT_FINAL_RULE,
-  buildReceiptHeaderLines,
-  getReceiptFooter,
-} from "@/lib/receipt-view";
 import { fetchSaleReceipt, printReceiptBySaleId } from "@/lib/desktop-printer";
 import {
   canShowLess,
@@ -192,17 +181,6 @@ export function VentasPage() {
     queryFn: viewing ? () => fetchSaleReceipt(viewing.id) : skipToken,
     retry: false,
   });
-  const receiptShipping = receiptPreview.data?.shipping;
-  const viewingRounding = viewing
-    ? saleRoundingAmountCents({
-        subtotalAmountCents: pesosToAmountCents(
-          viewing.subtotal ?? viewing.total,
-        ),
-        discountAmountCents: pesosToAmountCents(viewing.discount ?? 0),
-        surchargeAmountCents: pesosToAmountCents(viewing.surcharge ?? 0),
-        totalAmountCents: pesosToAmountCents(viewing.total),
-      })
-    : 0;
   const [billingSale, setBillingSale] = useState<Sale | null>(null);
   const [sharingSale, setSharingSale] = useState<Sale | null>(null);
   const [selectedSales, setSelectedSales] = useState<Set<string>>(new Set());
@@ -305,13 +283,6 @@ export function VentasPage() {
       ? [...options, payment]
       : options;
   }, [settingsQuery.data?.paymentMethods, sales, payment]);
-  const receiptHeaderLines = settingsQuery.data
-    ? buildReceiptHeaderLines(settingsQuery.data)
-    : [];
-  const receiptFooter = settingsQuery.data
-    ? getReceiptFooter(settingsQuery.data.receipt)
-    : "";
-
   const markDelivered = async (s: Sale) => {
     await deliverMutation.mutateAsync(s.id);
     setDelivering(null);
@@ -865,249 +836,67 @@ export function VentasPage() {
               open={viewing !== null}
               onOpenChange={(o) => !o && setViewing(null)}
             >
-              <DialogContent className="max-w-lg grid-cols-[minmax(0,1fr)]">
-                <DialogHeader>
-                  <DialogTitle>Comprobante {viewing?.number}</DialogTitle>
+              <DialogContent className="max-w-4xl grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-3 sm:p-6">
+                <DialogHeader className="pr-6">
+                  <DialogTitle
+                    className={receiptPreview.data ? "sr-only" : undefined}
+                  >
+                    Comprobante {viewing?.number}
+                  </DialogTitle>
                   <DialogDescription className="sr-only">
-                    Detalle persistido de la venta y acciones disponibles para
-                    su comprobante interno.
+                    Comprobante interno de la venta.
                   </DialogDescription>
                 </DialogHeader>
-                {viewing && (viewing.customerName || viewing.customerPhone) && (
-                  <div className="grid gap-3 rounded-md border border-border bg-muted/50 p-3 text-sm sm:grid-cols-2">
-                    {viewing.customerName && (
-                      <div className="min-w-0">
-                        <div className="text-xs text-muted-foreground">
-                          Cliente
-                        </div>
-                        <div className="break-words font-medium">
-                          {viewing.customerName}
-                        </div>
-                      </div>
-                    )}
-                    {viewing.customerPhone && (
-                      <div className="min-w-0">
-                        <div className="text-xs text-muted-foreground">
-                          Celular
-                        </div>
-                        <div className="break-words font-medium">
-                          {viewing.customerPhone}
-                        </div>
-                      </div>
-                    )}
-                    {shippingDetailFields.map(({ key, label }) => {
-                      const value = receiptShipping?.[key];
-                      return value ? (
-                        <div
-                          key={key}
-                          className={
-                            key === "address"
-                              ? "min-w-0 sm:col-span-2"
-                              : "min-w-0"
-                          }
-                        >
-                          <div className="text-xs text-muted-foreground">
-                            {label}
-                          </div>
-                          <div className="break-words font-medium">{value}</div>
-                        </div>
-                      ) : null;
-                    })}
-                  </div>
-                )}
-                {viewing && (
-                  <div className="receipt-preview min-w-0 bg-white border border-dashed border-border rounded-md p-4 font-mono text-[11px] text-foreground leading-5 [overflow-wrap:anywhere]">
-                    <div className="text-center font-semibold text-sm">
-                      {receiptHeaderLines[0]}
+                <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain">
+                  {receiptPreview.data ? (
+                    <div className="overflow-hidden rounded-md border">
+                      <SaleReceiptDocument
+                        receipt={receiptPreview.data}
+                        comboTicketMode={
+                          settingsQuery.data?.comboTicketMode ?? "ComboLine"
+                        }
+                      />
                     </div>
-                    {receiptHeaderLines.slice(1).map((line) => (
-                      <div
-                        key={line}
-                        className="text-center text-muted-foreground"
-                      >
-                        {line}
-                      </div>
-                    ))}
-                    <div className="border-t border-dashed border-border my-2" />
-                    <div className="flex justify-between">
-                      <span>Comp.</span>
-                      <span>{viewing.number}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Fecha</span>
-                      <span>{formatDateTimeAR(viewing.date)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Entrega</span>
-                      <span>
-                        {viewing.status === "Anulada" ? "—" : viewing.delivery}
-                      </span>
-                    </div>
-                    <div className="border-t border-dashed border-border my-2" />
-                    {settingsQuery.data?.wholesaleEnabled === true && (
-                      <p>{pricingContextLabel(viewing.pricingSnapshot)}</p>
-                    )}
-                    {viewing.items.map((i) => (
-                      <div
-                        key={i.productId}
-                        className="flex justify-between gap-2"
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate">
-                            {i.qty}× {i.name}
-                          </span>
-                          {i.cutModels?.length ? (
-                            <span className="block text-xs text-muted-foreground">
-                              {i.cutModels
-                                .map(({ model, qty }) => `${qty}× ${model}`)
-                                .join(" · ")}
-                            </span>
-                          ) : null}
-                        </span>
-                        <span className="tabular-nums">
-                          {formatARS(i.qty * i.price)}
-                        </span>
-                      </div>
-                    ))}
-                    <div className="border-t border-dashed border-border my-2" />
-                    {((viewing.discount ?? 0) > 0 ||
-                      (viewing.surcharge ?? 0) > 0 ||
-                      viewingRounding !== 0) && (
-                      <div className="flex justify-between">
-                        <span>Subtotal</span>
-                        <span className="tabular-nums">
-                          {formatARS(viewing.subtotal ?? viewing.total)}
-                        </span>
-                      </div>
-                    )}
-                    {(viewing.discount ?? 0) > 0 && (
-                      <div className="flex justify-between gap-2">
-                        <span className="truncate">
-                          {viewing.couponCode
-                            ? `Cupón ${viewing.couponCode}`
-                            : "Descuento"}
-                        </span>
-                        <span className="tabular-nums">
-                          {formatARS(-(viewing.discount ?? 0))}
-                        </span>
-                      </div>
-                    )}
-                    {(viewing.surcharge ?? 0) > 0 && (
-                      <div className="flex justify-between gap-2">
-                        <span className="truncate">
-                          {viewing.finance?.payments
-                            ? "Recargo"
-                            : `Recargo ${basisPointsToPercentInput(viewing.surchargeBasisPoints ?? 0)}%`}
-                        </span>
-                        <span className="tabular-nums">
-                          {formatARS(viewing.surcharge ?? 0)}
-                        </span>
-                      </div>
-                    )}
-                    {viewingRounding !== 0 && (
-                      <div className="flex justify-between gap-2">
-                        <span>Redondeo</span>
-                        <span>{formatAmountCentsAsARS(viewingRounding)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between font-semibold">
-                      <span>TOTAL</span>
-                      <span className="tabular-nums">
-                        {formatARS(viewing.total)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Pago</span>
-                      <span>{viewing.payment}</span>
-                    </div>
-                    {viewing.finance?.payments ? null : viewing.finance
-                        ?.cardPayment ? (
-                      <div className="flex justify-between gap-2">
-                        <span>Tarjeta</span>
-                        <span className="text-right">
-                          {formatCardPayment(viewing.finance.cardPayment)}
-                        </span>
-                      </div>
-                    ) : viewing.finance ? (
-                      <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-                        <p>
-                          Anticipo:{" "}
-                          {formatARS(viewing.finance.upfrontAmountCents / 100)}{" "}
-                          · Financiado:{" "}
-                          {formatARS(viewing.finance.financedAmountCents / 100)}
-                        </p>
-                        {viewing.finance.installments.map((item) => (
-                          <p key={item.number}>
-                            Cuota {item.number} · {item.dueDate} ·{" "}
-                            {formatARS(item.amountCents / 100)}
-                          </p>
-                        ))}
-                        {viewing.finance.cardPlan ? (
-                          <p>
-                            {viewing.finance.cardPlan.installmentCount} cuotas
-                            con tarjeta · {viewing.finance.cardPlan.processor}
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Sin seguimiento financiero
-                      </p>
-                    )}
-
-                    {viewing.cashReceived !== undefined &&
-                      viewing.change !== undefined && (
-                        <>
-                          <div className="flex justify-between">
-                            <span>Recibido</span>
-                            <span className="tabular-nums">
-                              {formatARS(viewing.cashReceived)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Vuelto</span>
-                            <span className="tabular-nums">
-                              {formatARS(viewing.change)}
-                            </span>
-                          </div>
-                        </>
-                      )}
-                    {viewing.status === "Anulada" && (
-                      <div className="text-center mt-2 text-destructive font-semibold">
-                        ** VENTA ANULADA **
-                      </div>
-                    )}
-                    <div className="text-center mt-2 text-muted-foreground">
-                      {receiptFooter}
-                    </div>
+                  ) : receiptPreview.isError ? (
                     <div
-                      className="text-center mt-1 text-muted-foreground"
-                      aria-hidden="true"
+                      className="flex flex-wrap items-center gap-3 p-2"
+                      role="alert"
                     >
-                      {RECEIPT_FINAL_RULE}
+                      <p>No se pudo cargar el comprobante.</p>
+                      <Button
+                        variant="outline"
+                        onClick={() => void receiptPreview.refetch()}
+                      >
+                        Reintentar
+                      </Button>
                     </div>
-                  </div>
-                )}
-                {viewing &&
-                  (viewing.finance?.payments ? (
-                    <CombinedSalePaymentSummary
-                      payments={viewing.finance.payments}
-                      showCommission={viewing.status !== "Anulada"}
-                    />
-                  ) : viewing.status !== "Anulada" ? (
-                    <SalePaymentCommission {...viewing} />
-                  ) : null)}
-                <DialogFooter className="grid grid-cols-1 sm:justify-normal">
+                  ) : (
+                    <p
+                      className="p-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      Cargando comprobante…
+                    </p>
+                  )}
+                  {viewing &&
+                    (viewing.finance?.payments ? (
+                      <CombinedSalePaymentSummary
+                        payments={viewing.finance.payments}
+                        showCommission={viewing.status !== "Anulada"}
+                      />
+                    ) : viewing.status !== "Anulada" ? (
+                      <SalePaymentCommission {...viewing} />
+                    ) : null)}
+                </div>
+                <DialogFooter className="flex-row justify-end">
                   <Button
                     variant="outline"
-                    className="w-full"
+                    disabled={printingSaleId !== null}
                     onClick={() => viewing && void reprint(viewing)}
                   >
-                    <Printer /> Reimprimir
+                    <Printer /> {printingSaleId ? "Imprimiendo…" : "Reimprimir"}
                   </Button>
-                  <Button className="w-full" onClick={() => setViewing(null)}>
-                    Cerrar
-                  </Button>
+                  <Button onClick={() => setViewing(null)}>Cerrar</Button>
                 </DialogFooter>
               </DialogContent>
             </Dialog>
