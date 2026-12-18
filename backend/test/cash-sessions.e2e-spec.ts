@@ -62,6 +62,7 @@ describe("Caja diaria", () => {
     const closed = await close(opened.id, 0).expect(200);
     expect(closed.body).toMatchObject({
       openingAmountCents: 0,
+      totalCollectedAmountCents: 0,
       countedAmountCents: 0,
       differenceAmountCents: 0,
     });
@@ -143,7 +144,7 @@ describe("Caja diaria", () => {
     expect((await administrative().expect(200)).body).toEqual(after);
   });
 
-  it("separa las transferencias y el crédito del efectivo y revisa su facturación", async () => {
+  it("separa débito, crédito y transferencia y suma los cobros de todos los medios", async () => {
     const { body: opened } = await open(5000).expect(201);
     const before = new Date(Date.parse(opened.openedAt) - 1000);
     const recordSale = (
@@ -151,6 +152,7 @@ describe("Caja diaria", () => {
       paymentMethodName: string,
       totalAmountCents: number,
       date = new Date(),
+      paymentMethodId?: string,
     ) =>
       db.prisma.sale.create({
         data: {
@@ -158,6 +160,7 @@ describe("Caja diaria", () => {
           date,
           deliveryStatus: "Entregado",
           status: "Confirmada",
+          paymentMethodId,
           paymentMethodName,
           subtotalAmountCents: totalAmountCents,
           totalAmountCents,
@@ -166,7 +169,8 @@ describe("Caja diaria", () => {
     await recordSale("CONTROL-ANTERIOR", "Transferencia", 50_000, before);
     const transfer = await recordSale("CONTROL-TRANSF", "Transferencia", 11_000);
     const credit = await recordSale("CONTROL-CREDITO", "Tarjeta crédito cuotas", 21_000);
-    await recordSale("CONTROL-DEBITO", "Tarjeta débito", 8000);
+    const debit = await recordSale("CONTROL-DEBITO", "Posnet", 8000, new Date(), "pm5");
+    await recordSale("CONTROL-DEBITO-LEGADO", "Tarjeta débito", 4000);
     await recordSale("CONTROL-QR", "QR", 7000);
     const mixed = await recordSale("CONTROL-MIXTO", "Combinado", 10_000);
     await db.prisma.collection.createMany({
@@ -177,6 +181,23 @@ describe("Caja diaria", () => {
         ...part,
         id: `control-${part.paymentMethodId}`,
         saleId: mixed.id,
+        date: "2026-12-15",
+        kind: "Immediate",
+      })),
+    });
+    const mixedCash = await recordSale("CONTROL-MIXTO-EFECTIVO", "Combinado", 12_000);
+    await db.prisma.sale.update({
+      where: { id: mixedCash.id },
+      data: { cashReceivedAmountCents: 2500, changeAmountCents: 500 },
+    });
+    await db.prisma.collection.createMany({
+      data: [
+        { paymentMethodId: "pm1", paymentMethodName: "Efectivo", amountCents: 2000 },
+        { paymentMethodId: "pm5", paymentMethodName: "Tarjeta débito", amountCents: 10_000 },
+      ].map((part) => ({
+        ...part,
+        id: `control-mixto-${part.paymentMethodId}`,
+        saleId: mixedCash.id,
         date: "2026-12-15",
         kind: "Immediate",
       })),
@@ -231,22 +252,31 @@ describe("Caja diaria", () => {
     await authorize(credit.id, "homologation", 102);
     const expected = {
       transfer: { amountCents: 14_000, unbilledAmountCents: 3000 },
+      debit: { amountCents: 22_000, unbilledAmountCents: 22_000 },
       credit: { amountCents: 32_000, unbilledAmountCents: 32_000 },
     };
     expect((await list().expect(200)).body.active).toMatchObject({
-      expectedAmountCents: 5000,
+      cashSalesAmountCents: 2000,
+      expectedAmountCents: 7000,
+      totalCollectedAmountCents: 77_000,
       paymentTotals: expected,
     });
-    const { body: closed } = await close(opened.id, 5000).expect(200);
+    const { body: closed } = await close(opened.id, 7000).expect(200);
     expect(closed).toMatchObject({
       differenceAmountCents: 0,
-      transferredAmountCents: 0,
+      transferredAmountCents: 2000,
+      totalCollectedAmountCents: 77_000,
       paymentTotals: expected,
     });
     await authorize(credit.id, "production", 103);
-    expect((await list().expect(200)).body.history[0].paymentTotals).toEqual({
-      ...expected,
-      credit: { amountCents: 32_000, unbilledAmountCents: 11_000 },
+    await authorize(debit.id, "production", 104);
+    expect((await list().expect(200)).body.history[0]).toMatchObject({
+      totalCollectedAmountCents: 77_000,
+      paymentTotals: {
+        ...expected,
+        debit: { amountCents: 22_000, unbilledAmountCents: 14_000 },
+        credit: { amountCents: 32_000, unbilledAmountCents: 11_000 },
+      },
     });
   });
 

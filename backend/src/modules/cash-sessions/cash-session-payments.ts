@@ -2,10 +2,14 @@ import { Prisma } from "@prisma/client";
 import { INVOICE_C } from "../billing/fiscal-document";
 import { cashTimestamp as timestamp, safeAmount } from "./cash-history";
 
-export function emptyCashSessionPaymentTotals() {
+export function emptyCashSessionPayments() {
   return {
-    transfer: { amountCents: 0, unbilledAmountCents: 0 },
-    credit: { amountCents: 0, unbilledAmountCents: 0 },
+    totalCollectedAmountCents: 0,
+    paymentTotals: {
+      transfer: { amountCents: 0, unbilledAmountCents: 0 },
+      debit: { amountCents: 0, unbilledAmountCents: 0 },
+      credit: { amountCents: 0, unbilledAmountCents: 0 },
+    },
   };
 }
 
@@ -30,27 +34,30 @@ function paymentCategory({
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
   if (methodId === "pm2") return "transfer";
+  if (methodId === "pm5") return "debit";
   if (methodId === "pm6" || methodId === "pm7") return "credit";
   if (
-    ["pm1", "pm4", "pm5"].includes(methodId ?? "") ||
+    methodId === "pm1" ||
+    methodId === "pm4" ||
     cashHandling ||
-    /\b(efectivo|debito)\b/.test(normalized)
+    /\befectivo\b/.test(normalized)
   )
     return null;
+  if (/\bdebito\b/.test(normalized)) return "debit";
   if (supportsInstallments || /\b(tarjeta|credito)\b/.test(normalized))
     return "credit";
   if (/\btransfer(?:encia)?\b/.test(normalized)) return "transfer";
   return null;
 }
 
-export async function cashSessionPaymentTotals(
+export async function cashSessionPayments(
   tx: Prisma.TransactionClient,
   sessionIds?: string[],
   now = new Date(),
 ) {
   const totals = new Map<
     string,
-    ReturnType<typeof emptyCashSessionPaymentTotals>
+    ReturnType<typeof emptyCashSessionPayments>
   >();
   if (sessionIds?.length === 0) return totals;
   const sessionFilter = sessionIds
@@ -69,7 +76,7 @@ export async function cashSessionPaymentTotals(
       SELECT sale."id" AS "saleId", sale."paymentMethodId" AS "methodId",
         sale."paymentMethodName" AS "name", sale."totalAmountCents" AS "amount",
         ${timestamp(Prisma.sql`sale."date"`)} AS "paidAt", NULL AS "reversedAt",
-        0 AS "orderPayment"
+        0 AS "orderPayment", NULL AS "cashSessionId"
       FROM "Sale" sale
       WHERE sale."status" IN ('Confirmada', 'Anulada')
         AND COALESCE(sale."paymentTerms", 'Immediate') <> 'DirectInstallments'
@@ -80,7 +87,7 @@ export async function cashSessionPaymentTotals(
         )
       UNION ALL
       SELECT sale."id", c."paymentMethodId", c."paymentMethodName", c."amountCents",
-        ${timestamp(Prisma.sql`sale."date"`)}, ${timestamp(Prisma.sql`c."reversedAt"`)}, 0
+        ${timestamp(Prisma.sql`sale."date"`)}, ${timestamp(Prisma.sql`c."reversedAt"`)}, 0, NULL
       FROM "Collection" c
       JOIN "Sale" sale ON sale."id" = c."saleId"
       WHERE c."kind" IN ('Immediate', 'Upfront')
@@ -88,7 +95,7 @@ export async function cashSessionPaymentTotals(
       UNION ALL
       SELECT o."saleId", p."paymentMethodId", p."paymentMethodName",
         CASE WHEN p."kind" = 'OrderRefund' THEN -p."amountCents" ELSE p."amountCents" END,
-        ${timestamp(Prisma.sql`p."createdAt"`)}, NULL, 1
+        ${timestamp(Prisma.sql`p."createdAt"`)}, NULL, 1, p."cashSessionId"
       FROM "SalesOrderPayment" p
       JOIN "SalesOrder" o ON o."id" = p."orderId"
     )
@@ -99,7 +106,9 @@ export async function cashSessionPaymentTotals(
       SUM(CASE WHEN sale."status" = 'Confirmada' AND invoice."id" IS NULL
         AND pay."amount" > 0 THEN pay."amount" ELSE 0 END) AS "unbilled"
     FROM sessions session
-    JOIN payments pay ON pay."paidAt" BETWEEN session."opened" AND session."ended"
+    JOIN payments pay ON pay."cashSessionId" = session."id"
+      OR (pay."cashSessionId" IS NULL
+        AND pay."paidAt" BETWEEN session."opened" AND session."ended")
     LEFT JOIN "Sale" sale ON sale."id" = pay."saleId"
     LEFT JOIN "PaymentMethod" method ON method."id" = pay."methodId"
     LEFT JOIN "FiscalDocument" invoice ON invoice."saleId" = sale."id"
@@ -115,16 +124,19 @@ export async function cashSessionPaymentTotals(
   `;
 
   for (const row of rows) {
+    const session = totals.get(row.sessionId) ?? emptyCashSessionPayments();
+    session.totalCollectedAmountCents = safeAmount(
+      BigInt(session.totalCollectedAmountCents) + row.amount,
+    );
+    totals.set(row.sessionId, session);
+
     const category = paymentCategory(row);
     if (!category) continue;
-    const session =
-      totals.get(row.sessionId) ?? emptyCashSessionPaymentTotals();
-    const method = session[category];
+    const method = session.paymentTotals[category];
     method.amountCents = safeAmount(BigInt(method.amountCents) + row.amount);
     method.unbilledAmountCents = safeAmount(
       BigInt(method.unbilledAmountCents) + row.unbilled,
     );
-    totals.set(row.sessionId, session);
   }
   return totals;
 }

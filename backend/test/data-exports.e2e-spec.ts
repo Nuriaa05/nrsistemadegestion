@@ -226,6 +226,8 @@ describe("complete financial exports and backup round trip", () => {
     expect(cell(payments, "Importe ARS")).toBe(50);
     expect(cell(daily, "Señas y saldos netos ARS")).toBe(50);
     expect(cell(daily, "Transferido a caja administrativa ARS")).toBe(50);
+    expect(cell(daily, "Tarjeta de débito ARS")).toBe(0);
+    expect(cell(daily, "Total de caja ARS")).toBe(50);
     expect(
       administrative
         .slice(1)

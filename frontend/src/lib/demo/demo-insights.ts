@@ -73,6 +73,7 @@ function openSession(
     openingAmountCents,
     cashSalesAmountCents: 0,
     cashOrderNetAmountCents: 0,
+    totalCollectedAmountCents: 0,
     paymentTotals: emptyPaymentTotals(),
     expectedAmountCents: openingAmountCents,
     countedAmountCents: null,
@@ -163,12 +164,14 @@ function cashSalesEvents({ sales, orders }: DemoSales): CashMovement[] {
 function emptyPaymentTotals(): CashSession["paymentTotals"] {
   return {
     transfer: { amountCents: 0, unbilledAmountCents: 0 },
+    debit: { amountCents: 0, unbilledAmountCents: 0 },
     credit: { amountCents: 0, unbilledAmountCents: 0 },
   };
 }
 
-function sessionPaymentTotals(session: CashSession, commerce: DemoCommerce) {
-  const totals = emptyPaymentTotals();
+function sessionPayments(session: CashSession, commerce: DemoCommerce) {
+  const paymentTotals = emptyPaymentTotals();
+  let totalCollectedAmountCents = 0;
   const opened = Date.parse(session.openedAt);
   const ended = session.closedAt ? Date.parse(session.closedAt) : Date.now();
   const sales = new Map(commerce.sales.map((sale) => [sale.id, sale]));
@@ -191,6 +194,7 @@ function sessionPaymentTotals(session: CashSession, commerce: DemoCommerce) {
   ) => {
     const paid = Date.parse(date);
     if (paid < opened || paid > ended) return;
+    totalCollectedAmountCents += amountCents;
     const kind = getCheckoutPaymentKind({
       id: "",
       name,
@@ -199,14 +203,19 @@ function sessionPaymentTotals(session: CashSession, commerce: DemoCommerce) {
       surchargeBasisPoints: 0,
     });
     const category = kind === "installments" ? "credit" : kind;
-    if (category !== "transfer" && category !== "credit") return;
-    totals[category].amountCents += amountCents;
+    if (
+      category !== "transfer" &&
+      category !== "debit" &&
+      category !== "credit"
+    )
+      return;
+    paymentTotals[category].amountCents += amountCents;
     if (
       sale?.status === "Confirmada" &&
       !authorized.has(sale.id) &&
       amountCents > 0
     )
-      totals[category].unbilledAmountCents += amountCents;
+      paymentTotals[category].unbilledAmountCents += amountCents;
   };
 
   for (const sale of commerce.sales) {
@@ -250,7 +259,7 @@ function sessionPaymentTotals(session: CashSession, commerce: DemoCommerce) {
         -order.refundAmountCents,
       );
   }
-  return totals;
+  return { paymentTotals, totalCollectedAmountCents };
 }
 
 function withSessionTotals(
@@ -258,8 +267,8 @@ function withSessionTotals(
   events: CashMovement[],
   commerce: DemoCommerce,
 ) {
-  const paymentTotals = sessionPaymentTotals(session, commerce);
-  if (session.closedAt) return { ...session, paymentTotals };
+  const payments = sessionPayments(session, commerce);
+  if (session.closedAt) return { ...session, ...payments };
   const related = events.filter(
     (event) =>
       !event.saleStatus &&
@@ -273,7 +282,7 @@ function withSessionTotals(
     .reduce((sum, event) => sum + event.amountCents, 0);
   return {
     ...session,
-    paymentTotals,
+    ...payments,
     cashSalesAmountCents,
     cashOrderNetAmountCents,
     expectedAmountCents:

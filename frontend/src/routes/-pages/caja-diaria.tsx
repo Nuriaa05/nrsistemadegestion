@@ -30,6 +30,7 @@ import { formatAmountCentsAsARS } from "@/lib/money";
 const amount = formatAmountCentsAsARS;
 const electronicPayments = [
   { key: "transfer", label: "Transferencia bancaria" },
+  { key: "debit", label: "Tarjeta de débito" },
   { key: "credit", label: "Tarjeta de crédito" },
 ] as const;
 
@@ -304,6 +305,18 @@ export function CajaDiariaPage() {
                         </tbody>
                       </table>
                     </div>
+                    <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+                      <div>
+                        <p className="text-sm font-medium">Total de caja</p>
+                        <p className="text-xs text-muted-foreground">
+                          Cobros de ventas y pedidos por todos los medios, sin
+                          fondo de cambio.
+                        </p>
+                      </div>
+                      <p className="shrink-0 text-lg font-semibold tabular-nums">
+                        {amount(active.totalCollectedAmountCents)}
+                      </p>
+                    </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="cash-counted">Efectivo contado</Label>
                       <Input
@@ -367,7 +380,7 @@ export function CajaDiariaPage() {
           <Card>
             <CardHeader title="Consulta de aperturas y cierres" />
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1100px] text-sm">
+              <table className="w-full min-w-[1240px] text-sm">
                 <thead className="border-y text-left">
                   <tr>
                     <th scope="col" className="px-3 py-2 font-medium">
@@ -403,6 +416,12 @@ export function CajaDiariaPage() {
                         {label}
                       </th>
                     ))}
+                    <th
+                      scope="col"
+                      className="px-3 py-2 text-right font-medium"
+                    >
+                      Total de caja
+                    </th>
                     <th
                       scope="col"
                       className="px-3 py-2 text-right font-medium"
@@ -448,6 +467,9 @@ export function CajaDiariaPage() {
                         {amount(active.cashOrderNetAmountCents)}
                       </td>
                       <ElectronicPaymentCells session={active} />
+                      <td className="px-3 py-3 text-right font-medium tabular-nums">
+                        {amount(active.totalCollectedAmountCents)}
+                      </td>
                       <td className="px-3 py-3 text-right tabular-nums">
                         {amount(active.expectedAmountCents)}
                       </td>
@@ -482,6 +504,9 @@ export function CajaDiariaPage() {
                         {amount(session.cashOrderNetAmountCents)}
                       </td>
                       <ElectronicPaymentCells session={session} />
+                      <td className="px-3 py-3 text-right font-medium tabular-nums">
+                        {amount(session.totalCollectedAmountCents)}
+                      </td>
                       <td className="px-3 py-3 text-right tabular-nums">
                         {amount(session.expectedAmountCents)}
                       </td>
@@ -511,7 +536,7 @@ export function CajaDiariaPage() {
                   {history.length === 0 && !(page === 0 && active) && (
                     <tr>
                       <td
-                        colSpan={11}
+                        colSpan={13}
                         className="px-3 py-8 text-center text-muted-foreground"
                       >
                         Todavía no hay registros de caja.

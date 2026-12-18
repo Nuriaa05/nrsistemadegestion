@@ -231,6 +231,8 @@ export class DataExportsService {
         "Transferido a caja administrativa ARS",
         "Efectivo retenido ARS",
         "Faltante de cambio ARS",
+        "Tarjeta de débito ARS",
+        "Total de caja ARS",
       ],
       ...sessions.map((session) => [
         session.id,
@@ -246,6 +248,8 @@ export class DataExportsService {
         pesos(session.transferredAmountCents),
         pesos(session.retainedAmountCents),
         pesos(session.changeShortfallCents),
+        pesos(session.paymentTotals.debit.amountCents),
+        pesos(session.totalCollectedAmountCents),
       ]),
     ];
   }

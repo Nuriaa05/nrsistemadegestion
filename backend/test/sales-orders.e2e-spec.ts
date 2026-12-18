@@ -139,7 +139,10 @@ describe("Pedidos con seña", () => {
         .post(`/api/cash-sessions/${id}/close`)
         .send({ countedAmountCents })
         .expect(200);
-    expect((await close(first.id, 10000)).body.expectedAmountCents).toBe(10000);
+    expect((await close(first.id, 10000)).body).toMatchObject({
+      expectedAmountCents: 10000,
+      totalCollectedAmountCents: 10000,
+    });
 
     await db.prisma.product.update({
       where: { id: "p1" },
@@ -166,10 +169,10 @@ describe("Pedidos con seña", () => {
       reservedStock: 0,
       availableStock: 22,
     });
-    expect(
-      (await close(second.id, saved.balanceAmountCents)).body
-        .expectedAmountCents,
-    ).toBe(saved.balanceAmountCents);
+    expect((await close(second.id, saved.balanceAmountCents)).body).toMatchObject({
+      expectedAmountCents: saved.balanceAmountCents,
+      totalCollectedAmountCents: saved.balanceAmountCents,
+    });
     const { body: history } = await http()
       .get("/api/cash-movements")
       .expect(200);
@@ -220,7 +223,10 @@ describe("Pedidos con seña", () => {
       .post(`/api/cash-sessions/${cash.id}/close`)
       .send({ countedAmountCents: 5000 })
       .expect(200);
-    expect(response.body.expectedAmountCents).toBe(5000);
+    expect(response.body).toMatchObject({
+      expectedAmountCents: 5000,
+      totalCollectedAmountCents: -10000,
+    });
   });
 
   it("filtra los pedidos demorados sin liberar sus reservas hasta anularlos", async () => {

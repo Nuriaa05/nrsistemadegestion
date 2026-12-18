@@ -30,8 +30,10 @@ export type CashSession = {
   openingAmountCents: number;
   cashSalesAmountCents: number;
   cashOrderNetAmountCents: number;
+  totalCollectedAmountCents: number;
   paymentTotals: {
     transfer: CashSessionPaymentTotal;
+    debit: CashSessionPaymentTotal;
     credit: CashSessionPaymentTotal;
   };
   expectedAmountCents: number;

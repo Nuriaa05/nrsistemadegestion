@@ -11,8 +11,8 @@ import {
   safeAmount,
 } from "./cash-history";
 import {
-  cashSessionPaymentTotals,
-  emptyCashSessionPaymentTotals,
+  cashSessionPayments,
+  emptyCashSessionPayments,
 } from "./cash-session-payments";
 
 const administrativeTransfer = {
@@ -27,7 +27,7 @@ function cashSummary(
   cashSales = session.cashSalesAmountCents ?? 0n,
   transfer = session.administrativeTransfer?.amountCents,
   cashOrderNet = 0n,
-  paymentTotals = emptyCashSessionPaymentTotals(),
+  payments = emptyCashSessionPayments(),
 ) {
   const expectedAmountCents = safeAmount(
     session.openingAmountCents + cashSales + cashOrderNet,
@@ -54,7 +54,7 @@ function cashSummary(
     openingAmountCents,
     cashSalesAmountCents: safeAmount(cashSales),
     cashOrderNetAmountCents: safeAmount(cashOrderNet),
-    paymentTotals,
+    ...payments,
     expectedAmountCents,
     countedAmountCents,
     differenceAmountCents:
@@ -92,7 +92,7 @@ export class CashSessionsService {
       const ids = [...(active ? [active.id] : []), ...closed.map(({ id }) => id)];
       const now = new Date();
       const orderTotals = await this.cashOrderTotals(tx, paginated ? ids : undefined);
-      const paymentTotals = await cashSessionPaymentTotals(tx, paginated ? ids : undefined, now);
+      const payments = await cashSessionPayments(tx, paginated ? ids : undefined, now);
       return {
         active: active
           ? cashSummary(
@@ -100,7 +100,7 @@ export class CashSessionsService {
               await this.cashSales(tx, active.openedAt, now),
               undefined,
               orderTotals.get(active.id),
-              paymentTotals.get(active.id),
+              payments.get(active.id),
             )
           : null,
         history: closed.map((session) =>
@@ -109,7 +109,7 @@ export class CashSessionsService {
             undefined,
             undefined,
             orderTotals.get(session.id),
-            paymentTotals.get(session.id),
+            payments.get(session.id),
           ),
         ),
         hasMore: paginated && history.length > HISTORY_PAGE_SIZE,
@@ -154,7 +154,7 @@ export class CashSessionsService {
       });
       if (!session) throw new NotFoundException("No se encontró la caja.");
       const orderTotal = (await this.cashOrderTotals(tx, [id])).get(id);
-      const payments = (await cashSessionPaymentTotals(tx, [id], closedAt)).get(id);
+      const payments = (await cashSessionPayments(tx, [id], closedAt)).get(id);
       if (!changed.count) {
         if (session.countedAmountCents === counted)
           return cashSummary(session, undefined, undefined, orderTotal, payments);
